@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from './LanguageSwitcher';
 import { GithubStarsButton } from './GithubStarsButton';
 import { useWhyMenu } from './WhyMenu';
+import { VNEID_SIGNING_ENABLED } from '@/lib/branding/signingMethods';
 
 /** `usePathname()` may or may not include the trailing slash depending on the
  * router, so compare the path without one. */
@@ -52,6 +53,14 @@ const NAV_ITEMS: {
     matchPath: '/verify',
     kickerKey: 'nav.verifyKicker',
     labelKey: 'nav.verifyLabel',
+  },
+  // Mục 5: a business reviews the workflows it submitted (VNeID flag only).
+  {
+    key: 'requests',
+    href: '/yeu-cau/',
+    matchPath: '/yeu-cau',
+    kickerKey: 'nav.requestsKicker',
+    labelKey: 'nav.requestsLabel',
   },
 ];
 
@@ -111,7 +120,9 @@ export default function Header({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const pathname = usePathname();
   const showWhy = useWhyMenu();
-  const navItems = NAV_ITEMS.filter((item) => item.key !== 'why' || showWhy);
+  const navItems = NAV_ITEMS.filter(
+    (item) => (item.key !== 'why' || showWhy) && (item.key !== 'requests' || VNEID_SIGNING_ENABLED)
+  );
 
   return (
     <>

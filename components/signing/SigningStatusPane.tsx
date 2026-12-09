@@ -40,8 +40,11 @@ export function SigningStatusPane({
   onReopenQr,
   onNewRequest,
   onSignNewDocument,
+  failedNote,
 }: {
   file: File | null;
+  /** Overrides an ended round's default explanation (e.g. a VNeID errorCode's). */
+  failedNote?: string | null;
   pageCount: number | null;
   /** PENDING/ACCEPTED (waiting) or REJECTED/EXPIRED/FAILED (ended). */
   status: string | null;
@@ -90,7 +93,7 @@ export function SigningStatusPane({
           </span>
         </div>
         <p className="mt-1.5 text-text-secondary">
-          {failed ? t(failed.note) : accepted ? t('signStatus.accepted') : t('signStatus.pendingNote')}
+          {failed ? (failedNote ?? t(failed.note)) : accepted ? t('signStatus.accepted') : t('signStatus.pendingNote')}
         </p>
         {!failed && (
           <div className="mt-1">

@@ -22,15 +22,29 @@ info:
     5. (tuỳ chọn) `GET /api/verify/signing-round/{orgIdSigned}` → bản ghi phiên ký từ CAS.
     6. (tuỳ chọn) `POST /api/verify/upload` với file vừa tải → xác minh chữ ký bằng mật mã.
 
+    ## Luồng ký VNeID cá nhân
+
+    Ký bằng chứng thư số trên app **VNeID** thay vì Cas ID. Cần CAS cấp scope `esign:vneid` cho KysoQR (thiếu → `502 VNEID_NOT_PERMITTED`).
+
+    1. `POST /api/vneid/credits/check` với CCCD → `hasCredit`.
+    2. Chưa có lượt: `GET /api/vneid/credits/pricing` → `POST /api/vneid/credits/orders` → hiển thị `qrCode`/`checkoutUrl` →
+       poll `GET /api/vneid/credits/orders/{orderId}` tới khi `PAID` (link hết hạn 15 phút, không có webhook).
+    3. `POST /api/vneid/certs/lookup` → `lookupId` + danh sách chứng thư; người dùng chọn 1 chứng thư có `selectable = true`.
+    4. `POST /api/sign/request` với `provider=VNEID`, `identificationNumber`, `lookupId`, `credentialId` → không có QR;
+       CAS đẩy yêu cầu tới app VNeID và giữ 1 lượt.
+    5. Poll `GET /api/sign/status` và đọc `remoteSign` (`WAITING_USER` tới `expiresAt`, `EXPIRED` → `POST /api/sign/action` `RESEND`, …).
+       `SIGNED` → tải file như luồng Cas ID.
+
     ## Quy ước chung
 
     - **Xác thực:** không có. Mọi route đều public. Không có header CORS, nên trình duyệt chỉ gọi được từ cùng origin; server khác gọi trực tiếp bình thường.
     - **Body lỗi:** `{ error, message, detail? }` (schema `ApiError`). Phân nhánh theo `error`, không theo `message`.
       `detail` chỉ có ở lỗi `502` từ route gọi CAS; vắng mặt khi lỗi không đến từ CAS và không phải timeout.
-    - **Rate limit theo IP** (sign/request 20, sign/status 60, sign/download 20, verify/upload 20, verify/signing-round 10 request / 60 giây và 60 request / giờ).
+    - **Rate limit theo IP** (sign/request 20, sign/status 60, sign/download 20, verify/upload 20, verify/signing-round 10 request / 60 giây và 60 request / giờ;
+      các route VNeID ghi giới hạn riêng trong mô tả).
       Vượt giới hạn → `429 RATE_LIMITED` kèm header `Retry-After`. Có `TRUSTED_IP_HEADER` (VPS sau nginx: `x-real-ip`) thì IP chỉ lấy từ header đó; không có thì từ `CF-Connecting-IP`, rồi phần tử cuối của `X-Forwarded-For`.
-      Bộ đếm nằm trong bộ nhớ từng tiến trình server. Khác với `429 CAS_RATE_LIMITED` (CAS giới hạn tài khoản KysoQR, không có `Retry-After`).
-    - **Thiếu cấu hình CAS:** 4 route gọi CAS trả `500 CAS_NOT_CONFIGURED` nếu server thiếu `CAS_ESIGN_BASE_URL`, `CAS_ESIGN_CLIENT_ID` hoặc `CAS_ESIGN_API_KEY`. `POST /api/verify/upload` không cần các biến này.
+      Bộ đếm nằm trong bộ nhớ từng tiến trình server. Khác với `429 CAS_RATE_LIMITED` (CAS giới hạn tài khoản KysoQR; chỉ có `Retry-After` khi CAS gửi kèm).
+    - **Thiếu cấu hình CAS:** mọi route gọi CAS trả `500 CAS_NOT_CONFIGURED` nếu server thiếu `CAS_ESIGN_BASE_URL`, `CAS_ESIGN_CLIENT_ID` hoặc `CAS_ESIGN_API_KEY`. `POST /api/verify/upload` không cần các biến này.
 
     ## Tích hợp CAS e-sign
 
@@ -43,6 +57,13 @@ info:
     | `GET /api/sign/status` | `POST /esign/request-status` | 10 giây |
     | `GET /api/sign/download` | `POST /esign/download-file` | 30 giây |
     | `GET /api/verify/signing-round/{orgIdSigned}` | `GET /esign/signing-round/{orgIdSigned}` | 10 giây |
+    | `POST /api/sign/action` | `POST /esign/request-action` | 10 giây |
+    | `POST /api/vneid/credits/check` | `POST /esign/credits/check` | 10 giây |
+    | `GET /api/vneid/credits/pricing` | `GET /esign/credits/pricing` | 10 giây |
+    | `POST /api/vneid/credits/orders` | `POST /esign/credits/orders` | 10 giây |
+    | `GET /api/vneid/credits/orders/{orderId}` | `GET /esign/credits/orders/{orderId}` | 10 giây |
+    | `POST /api/vneid/certs/lookup` | `POST /esign/certs/lookup` | 10 giây |
+    | `GET /api/vneid/certs/lookup/{lookupId}` | `GET /esign/certs/lookup/{lookupId}` | 10 giây |
 
     - Header gửi CAS: `x-client-id` = `CAS_ESIGN_CLIENT_ID`, `x-secret-key` = `CAS_ESIGN_API_KEY`. Không retry tự động.
     - Trạng thái CAS chính thức: `NEW`, `ACCEPTED`, `REJECTED`, `COMPLETED`. `FAILED`/`CANCELLED`/`CANCELED`/`EXPIRED` chỉ được xử lý phòng hờ.
@@ -65,6 +86,10 @@ servers:
 tags:
   - name: Ký số
     description: Tạo yêu cầu ký, theo dõi trạng thái và tải file đã ký qua CAS e-sign.
+  - name: Ký VNeID
+    description: Ký bằng chứng thư số trên app VNeID — lượt ký, mua lượt, tra cứu chứng thư, gửi lại/huỷ.
+  - name: Trình ký doanh nghiệp
+    description: Doanh nghiệp trình ký qua VNeID — nhiều người ký theo thứ tự, xác nhận bằng QR Cas ID, xem lại các yêu cầu đã trình.
   - name: Xác minh
     description: Xác minh chữ ký số trong PDF và tra cứu phiên ký.
 
@@ -81,6 +106,16 @@ paths:
         Nếu có `identificationNumber` mà CAS trả `E_SIGN_PERSON_NOT_FOUND` (số CCCD chưa đăng ký Cas ID),
         server tự gửi lại **một lần** chỉ dùng QR, giữ nguyên `signRequestId`; bên gọi vẫn nhận `200`.
 
+        **Ký VNeID** (`provider=VNEID`): bắt buộc CCCD 12 số, `lookupId`, `credentialId` (từ `POST /api/vneid/certs/lookup`);
+        luôn là ký cá nhân (`taxCode` hoặc `signType=BUSINESS` → `400 INVALID_SIGNER_CONFIG`). Không trả `qrContent`:
+        CAS đẩy yêu cầu tới app VNeID, giữ 1 lượt của CCCD, và trả `remoteSign`. Không có bước tự gửi lại dạng chỉ-QR.
+
+        **Trình ký doanh nghiệp** (`steps`): 1–10 bước ký theo thứ tự. Bước `VNEID` là một người ký bằng chứng thư VNeID qua link CAS gửi email
+        (bắt buộc CCCD 12 số không trùng giữa các bước `VNEID` và email). Bước `CASID_ORG` là doanh nghiệp ký bằng Cas ID (không có CCCD/email).
+        Mỗi bước có ô ký riêng; khi đó **không cần** `signatureFields` và bỏ qua `signType`/`taxCode`/`identificationNumber`. Không dùng cùng `provider`.
+        Trả `qrContent` (hạn 3 phút, `qrExpiresAt`) để doanh nghiệp quét bằng Cas ID xác nhận; QR mới qua `REFRESH_QR`. Theo dõi `workflow` ở `GET /api/sign/status`.
+        Danh sách sai → `400 WORKFLOW_STEPS_INVALID`.
+
         **Lưu ý:** gửi thử request này tạo yêu cầu ký thật trên CAS.
 
         Nguồn trong code: `app/api/sign/request/route.ts`, `lib/domain/SignatureField.ts`, `lib/domain/CasSignerConfig.ts`.
@@ -90,7 +125,7 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [file, signatureFields]
+              required: [file]
               properties:
                 file:
                   type: string
@@ -122,7 +157,7 @@ paths:
                   pattern: '^\d{9}$|^\d{12}$'
                   description: |
                     Số CCCD (12 số) hoặc CMND (9 số). Có giá trị thì CAS gửi thêm thông báo đẩy tới app Cas ID của người đó.
-                    Để trống thì chỉ dùng QR. Cố ý không có giá trị mẫu, để lệnh copy từ tài liệu không gửi nhầm thông báo tới người thật.
+                    Để trống thì chỉ dùng QR. Với `provider=VNEID` thì bắt buộc và phải là CCCD 12 số. Cố ý không có giá trị mẫu, để lệnh copy từ tài liệu không gửi nhầm thông báo tới người thật.
                 taxCode:
                   type: string
                   pattern: '^\d{10}$|^\d{10}-\d{3}$'
@@ -140,6 +175,34 @@ paths:
                   enum: [vi, en]
                   default: vi
                   description: Ngôn ngữ hiển thị phía CAS. Giá trị khác → `400 INVALID_LANGUAGE`.
+                provider:
+                  type: string
+                  enum: [VNEID]
+                  description: '`VNEID` = ký bằng chứng thư số trên app VNeID. Không gửi = ký qua Cas ID. Giá trị khác → `400 INVALID_PROVIDER`.'
+                lookupId:
+                  type: string
+                  description: Bắt buộc khi `provider=VNEID`. `lookupId` từ `POST /api/vneid/certs/lookup` (hạn 15 phút). Thiếu/sai → `400 INVALID_VNEID_CREDENTIAL`.
+                credentialId:
+                  type: string
+                  maxLength: 64
+                  description: Bắt buộc khi `provider=VNEID`. `credentialId` của chứng thư người dùng chọn trong phiên tra cứu đó.
+                steps:
+                  type: string
+                  contentMediaType: application/json
+                  contentSchema:
+                    type: array
+                    minItems: 1
+                    maxItems: 10
+                    items:
+                      $ref: '#/components/schemas/WorkflowStepInput'
+                  description: |
+                    Trình ký doanh nghiệp: mảng JSON 1–10 bước theo thứ tự ký (schema `WorkflowStepInput`). Toạ độ ô ký như `signatureFields`.
+                    Có `steps` thì không cần `signatureFields`. Không dùng cùng `provider`.
+                  example: '[{"method":"VNEID","role":"Người lao động","identificationNumber":"001099012345","email":"a@example.com","signatureFields":[{"page":1,"xRatio":0.08,"yRatio":0.78,"widthRatio":0.34,"heightRatio":0.1}]},{"method":"CASID_ORG","role":"Công ty","signatureFields":[{"page":1,"xRatio":0.56,"yRatio":0.78,"widthRatio":0.34,"heightRatio":0.1}]}]'
+                templateKey:
+                  type: string
+                  maxLength: 64
+                  description: 'Mã mẫu quy trình (1–64 ký tự chữ, số, `_`, `-`), hiện trong danh sách xem lại. Chỉ dùng với `steps`.'
             encoding:
               file:
                 contentType: application/pdf
@@ -157,6 +220,21 @@ paths:
                     signRequestId: fd2d7767-29b3-4de3-98f2-31fb1ecfb8f0
                     qrContent: https://scan2grant.bankhub.vn?signToken=eyJhbGciOi...
                     state: NEW
+                vneid:
+                  summary: Ký VNeID — đã đẩy sang app VNeID
+                  value:
+                    signRequestId: fd2d7767-29b3-4de3-98f2-31fb1ecfb8f0
+                    state: NEW
+                    provider: VNEID
+                    remoteSign: { status: SENDING, sendCount: 0, maxSends: 3 }
+                business:
+                  summary: Trình ký doanh nghiệp — chờ doanh nghiệp quét QR xác nhận
+                  value:
+                    signRequestId: fd2d7767-29b3-4de3-98f2-31fb1ecfb8f0
+                    state: NEW
+                    qrContent: https://scan2grant.bankhub.vn?submitToken=Xk7pQ2...
+                    qrExpiresAt: '2026-12-08T03:03:00.000Z'
+                    workflow: { status: AWAITING_AUTH, totalSteps: 3 }
         '400':
           description: Request không hợp lệ.
           content:
@@ -193,12 +271,28 @@ paths:
             - INVALID_SIGNATURE_FIELDS
             - INVALID_SIGNER_CONFIG
             - INVALID_LANGUAGE
+            - INVALID_PROVIDER
+            - INVALID_VNEID_CREDENTIAL
+            - WORKFLOW_STEPS_INVALID
+        '402':
+          $ref: '#/components/responses/VneidCreditRequired'
+        '409':
+          description: '`provider=VNEID`: chứng thư đã chọn không dùng được (`E_SIGN_VNEID_CREDENTIAL_INVALID`). Tra cứu và chọn lại.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_CREDENTIAL_INVALID]
+        '410':
+          $ref: '#/components/responses/VneidLookupExpired'
         '429':
           $ref: '#/components/responses/TooManyRequestsCas'
         '500':
           $ref: '#/components/responses/CasNotConfigured'
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
         '502':
-          description: CAS trả lỗi hoặc không phản hồi kịp.
+          description: CAS trả lỗi hoặc không phản hồi kịp (với `provider=VNEID`, có thể là KysoQR chưa có quyền ký VNeID).
           content:
             application/json:
               schema:
@@ -222,7 +316,7 @@ paths:
                     error: CAS_CERTIFICATE_NOT_FOUND
                     message: Không tìm thấy thông tin người dùng bên CAS.
                     detail: { casErrorCode: E_SIGN_CERTIFICATE_NOT_FOUND }
-          x-error-codes: [CAS_SUBMIT_FAILED, CAS_CERTIFICATE_NOT_FOUND]
+          x-error-codes: [CAS_SUBMIT_FAILED, CAS_CERTIFICATE_NOT_FOUND, VNEID_NOT_PERMITTED]
 
   /api/sign/status:
     get:
@@ -244,6 +338,12 @@ paths:
         | `FAILED`, `CANCELLED`, `CANCELED` (phòng hờ) | `FAILED` | Dừng |
         | `EXPIRED` (phòng hờ) | `EXPIRED` | Dừng |
         | giá trị khác | `PENDING` | Tiếp tục poll |
+
+        Yêu cầu ký VNeID có thêm `remoteSign` (schema `RemoteSign`): hiển thị theo `remoteSign.status`, đếm ngược tới `remoteSign.expiresAt`,
+        gửi lại/huỷ qua `POST /api/sign/action` khi `canResend`/`canCancel`.
+
+        Trình ký doanh nghiệp có thêm `workflow` (schema `Workflow`): trạng thái chung, từng bước, và các thao tác đang mở
+        (`canRefreshQr`, `canCancel`, `canUnlockLink`, `canNewLink`) cho `POST /api/sign/action`.
 
         Nguồn trong code: `app/api/sign/status/route.ts`, `lib/mapCasState.ts`.
       parameters:
@@ -277,6 +377,25 @@ paths:
                 rejected:
                   summary: Người ký từ chối
                   value: { status: REJECTED, rawState: REJECTED, signedAt: null, identityKeyExpiresAt: null }
+                vneid_waiting:
+                  summary: VNeID — chờ người ký xác nhận trên app
+                  value:
+                    status: PENDING
+                    rawState: NEW
+                    signedAt: null
+                    identityKeyExpiresAt: null
+                    remoteSign:
+                      provider: VNEID
+                      status: WAITING_USER
+                      sendCount: 1
+                      maxSends: 3
+                      sentAt: '2026-12-08T02:00:05.000Z'
+                      expiresAt: '2026-12-08T02:05:05.000Z'
+                      canResend: false
+                      canCancel: true
+                      nextSendCredits: 0
+                      errorCode: null
+                      errorMessage: null
         '400':
           description: Thiếu `signRequestId`.
           content:
@@ -376,6 +495,528 @@ paths:
                   summary: CAS không phản hồi kịp
                   value: { error: CAS_DOWNLOAD_FAILED, message: CAS không phản hồi kịp thời. Vui lòng thử lại sau., detail: { timeout: true } }
           x-error-codes: [CAS_DOWNLOAD_FAILED]
+
+  /api/sign/action:
+    post:
+      tags: [Trình ký doanh nghiệp, Ký VNeID]
+      operationId: signRequestAction
+      summary: Thao tác với yêu cầu ký VNeID hoặc trình ký doanh nghiệp
+      description: |
+        Gọi `POST /esign/request-action` của CAS. CAS xử lý bất đồng bộ: kết quả cuối xem ở `remoteSign` của `GET /api/sign/status`.
+
+        - `RESEND`: chỉ khi `remoteSign.canResend = true` (lần gửi trước `EXPIRED` hoặc `FAILED`). Tối đa 3 lần gửi: lần 2 miễn phí,
+          lần 3 trừ 1 lượt (xem `remoteSign.nextSendCredits`); hết lượt → `402 VNEID_CREDIT_REQUIRED`.
+        - `CANCEL`: chỉ khi `remoteSign.canCancel = true`. Lượt đang giữ được hoàn; lần gửi đã tới VNeID không hoàn.
+
+        Với trình ký doanh nghiệp (xem `workflow` ở `GET /api/sign/status`):
+        - `CANCEL`: khi `workflow.canCancel` (đang chờ xác nhận, hoặc đang chạy mà bước hiện tại chưa ký) → `workflow.status = CANCELLING`.
+        - `REFRESH_QR`: khi `workflow.canRefreshQr` (`AWAITING_AUTH`) → `qrContent`, `qrExpiresAt` mới (3 phút).
+        - `UNLOCK_LINK`: khi `workflow.canUnlockLink` — mở lại link của bước VNEID hiện tại bị khoá sau 3 lần nhập sai CCCD → `step.status = ACTIVE`.
+        - `NEW_LINK`: khi `workflow.canNewLink` — gửi email link mới cho bước VNEID hiện tại → `step.status = ACTIVE`.
+
+        Rate limit: 10 request / 60 giây mỗi IP.
+
+        Nguồn trong code: `app/api/sign/action/route.ts`, `lib/vneid/routeSupport.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signRequestId, action]
+              properties:
+                signRequestId:
+                  type: string
+                  maxLength: 50
+                  description: '`signRequestId` nhận từ `POST /api/sign/request` (với `provider=VNEID`).'
+                action:
+                  type: string
+                  enum: [RESEND, CANCEL, REFRESH_QR, UNLOCK_LINK, NEW_LINK]
+            example: { signRequestId: fd2d7767-29b3-4de3-98f2-31fb1ecfb8f0, action: RESEND }
+      responses:
+        '200':
+          description: CAS đã nhận thao tác. `remoteSign.status` là trạng thái chuyển tiếp (`SENDING` sau `RESEND`, `CANCELLING` sau `CANCEL`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignActionResponse'
+        '400':
+          description: Request không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                invalid_action:
+                  summary: action sai
+                  value: { error: INVALID_ACTION, message: 'action must be one of RESEND, CANCEL, REFRESH_QR, UNLOCK_LINK, NEW_LINK' }
+          x-error-codes: [INVALID_JSON, MISSING_SIGN_REQUEST_ID, INVALID_ACTION]
+        '402':
+          $ref: '#/components/responses/VneidCreditRequired'
+        '404':
+          description: CAS không tìm thấy yêu cầu ký.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_REQUEST_NOT_FOUND]
+        '409':
+          description: Yêu cầu ký đang ở trạng thái không cho phép thao tác này (xem `canResend`/`canCancel`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [ACTION_NOT_ALLOWED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi, không phản hồi kịp, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_ACTION_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
+  /api/sign/review:
+    post:
+      tags: [Trình ký doanh nghiệp]
+      operationId: startBusinessReview
+      summary: Tạo QR xem lại yêu cầu đã trình ký
+      description: |
+        Gọi `POST /esign/request-status` của CAS với `review = true`. Trả `reviewToken` và QR (hạn 3 phút) để thành viên doanh nghiệp
+        quét bằng app Cas ID; sau đó poll `GET /api/sign/review/{reviewToken}` tới khi `status = CONFIRMED`.
+
+        Rate limit: 10 request / 60 giây mỗi IP.
+
+        Nguồn trong code: `app/api/sign/review/route.ts`.
+      responses:
+        '200':
+          description: QR xem lại.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [review]
+                properties:
+                  review:
+                    $ref: '#/components/schemas/ReviewStart'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi, không phản hồi kịp, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_REVIEW_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
+  /api/sign/review/{reviewToken}:
+    get:
+      tags: [Trình ký doanh nghiệp]
+      operationId: getBusinessReview
+      summary: Danh sách yêu cầu đã trình ký
+      description: |
+        Gọi `POST /esign/request-status` của CAS với `reviewToken` (+ `page`). Chưa xác nhận trên Cas ID → chỉ có `reviewToken`, `status = PENDING`.
+        Đã xác nhận → `status = CONFIRMED`, `sessionExpiresAt` (phiên xem lại), `business`, `total`, `page`, `items` (mới nhất trước, 50 mỗi trang).
+
+        Rate limit: 60 request / 60 giây mỗi IP.
+
+        Nguồn trong code: `app/api/sign/review/[reviewToken]/route.ts`.
+      parameters:
+        - name: reviewToken
+          in: path
+          required: true
+          description: '`reviewToken` từ `POST /api/sign/review` (16–64 ký tự).'
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          description: Trang, bắt đầu từ 1.
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: Trạng thái phiên xem lại và danh sách (khi đã xác nhận).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [review]
+                properties:
+                  review:
+                    $ref: '#/components/schemas/ReviewList'
+        '400':
+          description: '`reviewToken` hoặc `page` sai định dạng.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_REVIEW_TOKEN, INVALID_PAGE]
+        '404':
+          description: Phiên xem lại không tồn tại hoặc đã hết hạn — tạo QR mới.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [REVIEW_TOKEN_INVALID]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi, không phản hồi kịp, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_REVIEW_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
+  /api/vneid/credits/check:
+    post:
+      tags: [Ký VNeID]
+      operationId: checkVneidCredits
+      summary: Kiểm tra số CCCD còn lượt ký VNeID
+      description: |
+        Gọi `POST /esign/credits/check` của CAS. Chỉ trả có/không, CAS không cho biết số dư.
+        Lượt ký gắn với số CCCD (không cần tài khoản Cas ID); mỗi lần gửi yêu cầu ký sang VNeID dùng 1 lượt.
+
+        Rate limit: 20 request / 60 giây mỗi IP. Số CCCD chỉ được chuyển tiếp, không lưu, không ghi log.
+
+        Nguồn trong code: `app/api/vneid/credits/check/route.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CccdBody'
+      responses:
+        '200':
+          description: Kết quả kiểm tra.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hasCredit]
+                properties:
+                  hasCredit:
+                    type: boolean
+                    description: '`true` khi số CCCD còn đủ lượt cho 1 lần ký VNeID.'
+              example: { hasCredit: false }
+        '400':
+          $ref: '#/components/responses/InvalidCccd'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi, không phản hồi kịp, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_CREDITS_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
+  /api/vneid/credits/pricing:
+    get:
+      tags: [Ký VNeID]
+      operationId: getVneidCreditPricing
+      summary: Bảng giá lượt ký VNeID
+      description: |
+        Gọi `GET /esign/credits/pricing` của CAS. Đơn giá đã gồm VAT 8%. Phản hồi được cache 60 giây (`Cache-Control: public, max-age=60`).
+
+        Rate limit: 30 request / 60 giây mỗi IP.
+
+        Nguồn trong code: `app/api/vneid/credits/pricing/route.ts`.
+      responses:
+        '200':
+          description: Bảng giá.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pricing]
+                properties:
+                  pricing:
+                    $ref: '#/components/schemas/CreditPricing'
+        '409':
+          description: Lượt ký VNeID chưa mở bán (`E_SIGN_CREDIT_NOT_ON_SALE` của CAS).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_CREDIT_NOT_ON_SALE]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi, không phản hồi kịp, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_PRICING_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
+  /api/vneid/credits/orders:
+    post:
+      tags: [Ký VNeID]
+      operationId: createVneidCreditOrder
+      summary: Tạo đơn mua lượt ký VNeID
+      description: |
+        Gọi `POST /esign/credits/orders` của CAS: tạo đơn mua lượt cho 1 số CCCD, trả link thanh toán payOS (`checkoutUrl`)
+        và nội dung VietQR (`qrCode`). Link hết hạn sau 15 phút (`expiredAt`).
+
+        - **Mỗi lần gọi tạo một đơn mới.** Bên gọi phải dùng lại đơn đang `PENDING` (ví dụ sau khi tải lại trang) thay vì gọi lại.
+        - `returnUrl`/`cancelUrl` do server tự dựng (`{PUBLIC_BASE_URL hoặc origin}/vneid/payment-return/` và `…/payment-return/cancelled/`), không nhận từ client.
+          Đường dẫn này phải nằm trong redirect URI đã đăng ký với CAS, nếu không CAS trả lỗi và route trả `502 CAS_ORDER_FAILED`.
+        - Không có webhook: theo dõi bằng `GET /api/vneid/credits/orders/{orderId}`.
+
+        Rate limit: 5 request / 60 giây mỗi IP.
+
+        **Lưu ý:** gửi thử request này tạo đơn thanh toán thật.
+
+        Nguồn trong code: `app/api/vneid/credits/orders/route.ts`, `lib/vneid/routeSupport.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identificationNumber]
+              properties:
+                identificationNumber:
+                  type: string
+                  pattern: '^\d{12}$'
+                  description: Số CCCD nhận lượt ký (12 số, cho phép có dấu cách).
+                quantity:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  default: 1
+                  description: Số lượt mua. Sai → `400 INVALID_QUANTITY`.
+                invoice:
+                  $ref: '#/components/schemas/CreditOrderInvoice'
+      responses:
+        '200':
+          description: Đơn đã tạo, đang `PENDING`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [order]
+                properties:
+                  order:
+                    $ref: '#/components/schemas/CreditOrder'
+        '400':
+          description: Request không hợp lệ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                invalid_quantity:
+                  summary: quantity sai
+                  value: { error: INVALID_QUANTITY, message: quantity must be an integer from 1 to 100 }
+          x-error-codes: [INVALID_JSON, INVALID_IDENTIFICATION_NUMBER, INVALID_QUANTITY, INVALID_INVOICE]
+        '409':
+          description: Lượt ký VNeID chưa mở bán.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_CREDIT_NOT_ON_SALE]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi (gồm cả redirect URI chưa đăng ký), không phản hồi kịp, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_ORDER_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
+  /api/vneid/credits/orders/{orderId}:
+    get:
+      tags: [Ký VNeID]
+      operationId: getVneidCreditOrder
+      summary: Trạng thái đơn mua lượt
+      description: |
+        Gọi `GET /esign/credits/orders/{orderId}` của CAS. Poll 3–5 giây một lần khi `PENDING`/`PROCESSING`.
+        `PAID` = đã cộng lượt vào số CCCD; `UNDERPAID`/`EXPIRED`/`CANCELLED` = dừng.
+
+        Rate limit: 60 request / 60 giây mỗi IP.
+
+        Nguồn trong code: `app/api/vneid/credits/orders/[orderId]/route.ts`.
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          description: '`orderId` nhận từ `POST /api/vneid/credits/orders`.'
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9-]{1,64}$'
+      responses:
+        '200':
+          description: Đơn mua lượt.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [order]
+                properties:
+                  order:
+                    $ref: '#/components/schemas/CreditOrder'
+        '400':
+          description: '`orderId` sai định dạng.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_ORDER_ID]
+        '404':
+          description: CAS không tìm thấy đơn (hoặc đơn thuộc ứng dụng khác).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_ORDER_NOT_FOUND]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi, không phản hồi kịp, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_ORDER_STATUS_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
+  /api/vneid/certs/lookup:
+    post:
+      tags: [Ký VNeID]
+      operationId: lookupVneidCertificates
+      summary: Tra cứu chứng thư số VNeID theo CCCD
+      description: |
+        Gọi `POST /esign/certs/lookup` của CAS (provider `VNEID`). Số CCCD phải còn ít nhất 1 lượt ký, nếu không → `402 VNEID_CREDIT_REQUIRED`.
+
+        Trả `lookupId` (hạn 15 phút) và danh sách chứng thư; số sê-ri và họ tên đã được CAS che. Danh sách rỗng = CCCD chưa có chứng thư số trên VNeID.
+        Chứng thư có `selectable = false` (hết hạn/không còn hiệu lực) không dùng để ký được.
+        Gửi `lookupId` + `credentialId` đã chọn vào `POST /api/sign/request` với `provider=VNEID`.
+
+        CAS giới hạn 60 lần tra cứu mỗi phút cho **toàn bộ** KysoQR, nên mỗi IP chỉ được 6 request / 60 giây và 30 request / giờ.
+
+        Nguồn trong code: `app/api/vneid/certs/lookup/route.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CccdBody'
+      responses:
+        '200':
+          description: Kết quả tra cứu.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [certLookup]
+                properties:
+                  certLookup:
+                    $ref: '#/components/schemas/CertLookup'
+        '400':
+          $ref: '#/components/responses/InvalidCccd'
+        '402':
+          $ref: '#/components/responses/VneidCreditRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi, không phản hồi kịp, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_LOOKUP_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
+  /api/vneid/certs/lookup/{lookupId}:
+    get:
+      tags: [Ký VNeID]
+      operationId: getVneidCertificateLookup
+      summary: Đọc lại kết quả tra cứu chứng thư
+      description: |
+        Gọi `GET /esign/certs/lookup/{lookupId}` của CAS, ví dụ sau khi tải lại trang. Không gia hạn phiên tra cứu;
+        hết 15 phút → `410 VNEID_LOOKUP_EXPIRED`, cần tra cứu lại.
+
+        Rate limit: 30 request / 60 giây mỗi IP.
+
+        Nguồn trong code: `app/api/vneid/certs/lookup/[lookupId]/route.ts`.
+      parameters:
+        - name: lookupId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9-]{1,64}$'
+      responses:
+        '200':
+          description: Kết quả tra cứu.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [certLookup]
+                properties:
+                  certLookup:
+                    $ref: '#/components/schemas/CertLookup'
+        '400':
+          description: '`lookupId` sai định dạng.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_LOOKUP_ID]
+        '410':
+          $ref: '#/components/responses/VneidLookupExpired'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi, không phản hồi kịp, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_LOOKUP_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
 
   /api/verify/upload:
     post:
@@ -604,7 +1245,7 @@ components:
     TooManyRequestsCas:
       description: |
         `RATE_LIMITED`: vượt rate limit của KysoQR (có header `Retry-After`).
-        `CAS_RATE_LIMITED`: CAS giới hạn tài khoản KysoQR (không có `Retry-After`).
+        `CAS_RATE_LIMITED`: CAS giới hạn tài khoản KysoQR (có `Retry-After` chỉ khi CAS gửi kèm, ở các route VNeID).
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
@@ -631,6 +1272,48 @@ components:
               summary: Thiếu cấu hình CAS
               value: { error: CAS_NOT_CONFIGURED, message: Máy chủ chưa được cấu hình đầy đủ để ký số. Vui lòng liên hệ quản trị viên. }
       x-error-codes: [CAS_NOT_CONFIGURED]
+    InvalidCccd:
+      description: Body không phải JSON object, hoặc `identificationNumber` không phải đúng 12 số.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            invalid_cccd:
+              summary: CCCD sai
+              value: { error: INVALID_IDENTIFICATION_NUMBER, message: identificationNumber must be 12 digits }
+      x-error-codes: [INVALID_JSON, INVALID_IDENTIFICATION_NUMBER]
+    VneidCreditRequired:
+      description: Số CCCD chưa có (hoặc đã hết) lượt ký VNeID (`E_SIGN_CREDIT_REQUIRED` của CAS). Mua lượt qua `POST /api/vneid/credits/orders`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            credit_required:
+              summary: Hết lượt
+              value: { error: VNEID_CREDIT_REQUIRED, message: Số CCCD này chưa có lượt ký. Vui lòng mua lượt trước. }
+      x-error-codes: [VNEID_CREDIT_REQUIRED]
+    VneidLookupExpired:
+      description: Phiên tra cứu chứng thư (`lookupId`) đã hết hạn 15 phút hoặc không tồn tại (`E_SIGN_VNEID_LOOKUP_NOT_FOUND`). Gọi lại `POST /api/vneid/certs/lookup`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+      x-error-codes: [VNEID_LOOKUP_EXPIRED]
+    VneidProviderBusy:
+      description: |
+        Nhà cung cấp chứng thư số gián đoạn hoặc hàng đợi của CAS đang bận
+        (`E_SIGN_CERT_PROVIDER_UNAVAILABLE`, `E_SIGN_VNEID_LOOKUP_BUSY`, `E_SIGN_QUEUE_UNAVAILABLE`). Thử lại sau ít phút.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            busy:
+              summary: VNeID bận
+              value: { error: VNEID_PROVIDER_BUSY, message: Hệ thống VNeID đang bận. Vui lòng thử lại sau ít phút. }
+      x-error-codes: [VNEID_PROVIDER_BUSY]
 
   schemas:
     ApiError:
@@ -702,7 +1385,7 @@ components:
 
     SignRequestResponse:
       type: object
-      required: [signRequestId, qrContent, state]
+      required: [signRequestId, state]
       properties:
         signRequestId:
           type: string
@@ -710,10 +1393,38 @@ components:
           description: Mã yêu cầu ký, dùng cho `GET /api/sign/status`.
         qrContent:
           type: string
-          description: Nội dung cần hiển thị thành mã QR, dạng `https://scan2grant.bankhub.vn?signToken=…`.
+          description: Nội dung cần hiển thị thành mã QR, dạng `https://scan2grant.bankhub.vn?signToken=…`. Chỉ có khi ký qua Cas ID.
         state:
           type: string
           description: Trạng thái gốc từ CAS ngay sau khi tạo, thường là `NEW`.
+        provider:
+          type: string
+          enum: [VNEID]
+          description: Chỉ có khi ký VNeID.
+        remoteSign:
+          type: object
+          description: Chỉ có khi ký VNeID — trạng thái gửi ngay sau khi tạo; chi tiết đầy đủ ở `GET /api/sign/status`.
+          properties:
+            status:
+              type: string
+              example: SENDING
+            sendCount:
+              type: integer
+            maxSends:
+              type: integer
+        qrExpiresAt:
+          type: string
+          format: date-time
+          description: 'Hạn của `qrContent` (3 phút). Chỉ có với trình ký doanh nghiệp.'
+        workflow:
+          type: object
+          description: Chỉ có với trình ký doanh nghiệp.
+          properties:
+            status:
+              type: string
+              example: AWAITING_AUTH
+            totalSteps:
+              type: integer
 
     SignStatusResponse:
       type: object
@@ -743,6 +1454,10 @@ components:
         expiresIn:
           type: number
           description: Thời gian còn lại của yêu cầu ký (giây). Chưa được CAS công bố chính thức; có thể vắng mặt.
+        remoteSign:
+          $ref: '#/components/schemas/RemoteSign'
+        workflow:
+          $ref: '#/components/schemas/Workflow'
 
     VerifyUploadResponse:
       type: object
@@ -939,3 +1654,448 @@ components:
         taxOrCitizenId:
           type: [string, 'null']
           description: 'MST hoặc CCCD, có thể có tiền tố `CCCD:`/`MST:`. CCCD bị che chỉ còn 4 số cuối (vd `CCCD:********2345`); MST giữ nguyên. Có thể vắng mặt.'
+
+    CccdBody:
+      type: object
+      required: [identificationNumber]
+      properties:
+        identificationNumber:
+          type: string
+          pattern: '^\d{12}$'
+          description: Số CCCD 12 số (cho phép có dấu cách, server tự bỏ). VNeID không nhận CMND 9 số.
+
+    CreditPricing:
+      type: object
+      required: [unitPrice, currency, minQuantity, maxQuantity]
+      properties:
+        pricingId:
+          type: string
+        name:
+          type: string
+          example: Lượt ký VNeID
+        unitPrice:
+          type: integer
+          description: Đơn giá một lượt (VND, đã gồm VAT 8%).
+          example: 10000
+        currency:
+          type: string
+          example: VND
+        minQuantity:
+          type: integer
+          example: 1
+        maxQuantity:
+          type: integer
+          example: 100
+
+    CreditOrderInvoice:
+      type: object
+      description: Thông tin xuất hoá đơn VAT, không bắt buộc. Không gửi (hoặc mọi trường rỗng) thì không xuất hoá đơn. Sai định dạng → `400 INVALID_INVOICE`.
+      properties:
+        buyerName:
+          type: string
+          maxLength: 255
+        buyerCompanyName:
+          type: string
+          maxLength: 255
+        buyerTaxCode:
+          type: string
+          description: '`0123456789`, `0123456789-001` hoặc 12 số.'
+        buyerAddress:
+          type: string
+          maxLength: 500
+        buyerEmail:
+          type: string
+          format: email
+          maxLength: 255
+        buyerPhone:
+          type: string
+          description: 8–15 số, có thể bắt đầu bằng `+`.
+
+    CreditOrder:
+      type: object
+      required: [orderId, status, quantity, amount, currency]
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, PROCESSING, PAID, UNDERPAID, EXPIRED, CANCELLED]
+          description: |
+            `PENDING` chờ thanh toán · `PROCESSING` đã thanh toán, đang cộng lượt · `PAID` đã cộng lượt ·
+            `UNDERPAID` chuyển thiếu · `EXPIRED` link hết hạn · `CANCELLED` đã huỷ.
+        quantity:
+          type: integer
+        amount:
+          type: integer
+          description: Tổng tiền (VND, đã gồm VAT 8%).
+        currency:
+          type: string
+        checkoutUrl:
+          type: [string, 'null']
+          description: Trang thanh toán payOS.
+        qrCode:
+          type: [string, 'null']
+          description: Nội dung VietQR để tự vẽ mã QR.
+        bin:
+          type: [string, 'null']
+          description: Mã BIN ngân hàng nhận.
+        accountNumber:
+          type: [string, 'null']
+        accountName:
+          type: [string, 'null']
+        expiredAt:
+          type: [string, 'null']
+          format: date-time
+          description: Hạn thanh toán (15 phút sau khi tạo).
+        paidAt:
+          type: [string, 'null']
+          format: date-time
+        creditedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Thời điểm cộng lượt.
+
+    VneidCertificate:
+      type: object
+      required: [credentialId, serialNumber, selectable]
+      properties:
+        credentialId:
+          type: string
+          description: Mã tạm của chứng thư, chỉ dùng trong phiên tra cứu này.
+        serialNumber:
+          type: string
+          description: Số sê-ri đã che.
+          example: 5401****0718
+        holderName:
+          type: [string, 'null']
+          description: Họ tên chủ chứng thư đã che.
+          example: NGUYỄN *** AN
+        issuer:
+          type: [string, 'null']
+          description: Tổ chức phát hành.
+        provider:
+          type: [string, 'null']
+        validFrom:
+          type: [string, 'null']
+          format: date-time
+        validTo:
+          type: [string, 'null']
+          format: date-time
+        selectable:
+          type: boolean
+          description: '`false` khi chứng thư hết hạn hoặc không còn hiệu lực: không dùng để ký được.'
+
+    CertLookup:
+      type: object
+      required: [lookupId, total, certificates]
+      properties:
+        lookupId:
+          type: string
+          format: uuid
+          description: Mã phiên tra cứu (hạn 15 phút), gửi kèm khi tạo yêu cầu ký.
+        provider:
+          type: string
+          example: VNEID
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+        total:
+          type: integer
+        certificates:
+          type: array
+          items:
+            $ref: '#/components/schemas/VneidCertificate'
+
+    RemoteSign:
+      type: object
+      description: Trạng thái gửi yêu cầu ký sang app VNeID. Chỉ có với yêu cầu tạo bằng `provider=VNEID`.
+      properties:
+        provider:
+          type: string
+          example: VNEID
+        status:
+          type: string
+          description: |
+            `SENDING` đang gửi · `WAITING_USER` chờ người ký xác nhận trên app VNeID · `EXPIRED` quá hạn chờ, có thể gửi lại ·
+            `PROCESSING` đã nhận chữ ký, đang gắn vào tài liệu · `COMPLETED` ký xong · `REJECTED` người ký từ chối ·
+            `FAILED` thất bại, xem `errorCode` · `CANCELLED` đã huỷ · `CANCELLING` đang huỷ (chỉ ngay sau `CANCEL`).
+        sendCount:
+          type: [integer, 'null']
+          description: Số lần đã gửi.
+        maxSends:
+          type: [integer, 'null']
+          description: Số lần gửi tối đa (3).
+        sentAt:
+          type: [string, 'null']
+          format: date-time
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Hạn để người ký xác nhận trên app VNeID.
+        canResend:
+          type: boolean
+        canCancel:
+          type: boolean
+        nextSendCredits:
+          type: [integer, 'null']
+          description: Số lượt sẽ trừ nếu gửi lại (`0` = miễn phí).
+        errorCode:
+          type: [string, 'null']
+          description: |
+            Khi `FAILED`/`REJECTED`: `SIGN_CREDIT_INSUFFICIENT`, `VNEID_CERT_NOT_FOUND`, `VNEID_CERT_NOT_ACTIVATED`, `VNEID_CERT_INVALID`,
+            `VNEID_CITIZEN_INFO_INVALID`, `VNEID_REQUEST_IN_PROGRESS`, `ESIGN_VNEID_REJECTED`, `ESIGN_VNEID_EXPIRED`,
+            `ESIGN_CERT_PROVIDER_UNAVAILABLE`, `ESIGN_EMBED_FAILED` (lượt đã được hoàn).
+        errorMessage:
+          type: [string, 'null']
+      example:
+        provider: VNEID
+        status: WAITING_USER
+        sendCount: 1
+        maxSends: 3
+        sentAt: '2026-12-08T02:00:05.000Z'
+        expiresAt: '2026-12-08T02:05:05.000Z'
+        canResend: false
+        canCancel: true
+        nextSendCredits: 0
+        errorCode: null
+        errorMessage: null
+
+    SignActionResponse:
+      type: object
+      required: [signRequestId, action]
+      properties:
+        signRequestId:
+          type: string
+        action:
+          type: string
+          enum: [RESEND, CANCEL, REFRESH_QR, UNLOCK_LINK, NEW_LINK]
+        remoteSign:
+          oneOf:
+            - $ref: '#/components/schemas/RemoteSign'
+            - type: 'null'
+        workflow:
+          type: [object, 'null']
+          description: 'Sau `CANCEL` trình ký doanh nghiệp: `CANCELLING`.'
+          properties:
+            status:
+              type: string
+        step:
+          type: [object, 'null']
+          description: Sau `UNLOCK_LINK`/`NEW_LINK`.
+          properties:
+            order:
+              type: integer
+            status:
+              type: string
+        qrContent:
+          type: [string, 'null']
+          description: QR mới sau `REFRESH_QR`.
+        qrExpiresAt:
+          type: [string, 'null']
+          format: date-time
+
+    WorkflowStepInput:
+      type: object
+      description: Một bước của trình ký doanh nghiệp.
+      required: [method, signatureFields]
+      properties:
+        method:
+          type: string
+          enum: [VNEID, CASID_ORG]
+          description: '`VNEID`: cá nhân ký bằng chứng thư VNeID qua link gửi email. `CASID_ORG`: doanh nghiệp ký bằng Cas ID.'
+        role:
+          type: string
+          maxLength: 100
+          description: 'Vai trò hiển thị cho người ký, ví dụ "Người lao động".'
+        identificationNumber:
+          type: string
+          pattern: '^\d{12}$'
+          description: 'CCCD 12 số. Bắt buộc với `VNEID`, không trùng giữa các bước `VNEID`; không gửi với `CASID_ORG`.'
+        email:
+          type: string
+          maxLength: 255
+          format: email
+          description: 'Email nhận link ký. Bắt buộc với `VNEID`; không gửi với `CASID_ORG`.'
+        signatureFields:
+          type: array
+          minItems: 1
+          description: Ô ký của bước này, ít nhất 1.
+          items:
+            $ref: '#/components/schemas/SignatureFieldInput'
+
+    Workflow:
+      type: object
+      description: Trình ký doanh nghiệp. Chỉ có với yêu cầu tạo bằng `steps`.
+      properties:
+        kind:
+          type: string
+          example: BUSINESS
+        status:
+          type: string
+          description: '`AWAITING_AUTH` chờ doanh nghiệp quét QR xác nhận · `RUNNING` đang ký · `COMPLETED` hoàn tất · `STOPPED` có người từ chối · `EXPIRED` hết hạn · `CANCELLED` đã huỷ · `CANCELLING` đang huỷ.'
+        currentStep:
+          type: integer
+          description: Bước đang ký (0 trước khi xác nhận).
+        totalSteps:
+          type: integer
+        creditsUsed:
+          type: [integer, 'null']
+          description: Số lượt đã dùng.
+        business:
+          description: Doanh nghiệp đã xác nhận; `null` trước khi xác nhận.
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowBusiness'
+            - type: 'null'
+        confirmedAt:
+          type: [string, 'null']
+          format: date-time
+        stopReason:
+          type: [string, 'null']
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowStep'
+        canRefreshQr:
+          type: boolean
+        canCancel:
+          type: boolean
+        canUnlockLink:
+          type: boolean
+        canNewLink:
+          type: boolean
+
+    WorkflowBusiness:
+      type: object
+      properties:
+        name:
+          type: [string, 'null']
+        taxCode:
+          type: [string, 'null']
+
+    WorkflowStep:
+      type: object
+      properties:
+        order:
+          type: integer
+        role:
+          type: [string, 'null']
+        method:
+          type: string
+          enum: [VNEID, CASID_ORG]
+        status:
+          type: string
+          description: '`WAITING` chờ tới lượt · `ACTIVE` đã gửi link, chờ ký · `LOCKED` link bị khoá sau 3 lần nhập sai CCCD · `SENT` đã gửi sang VNeID · `SIGNED` đã ký · `REJECTED` từ chối · `EXPIRED` hết hạn · `CANCELLED` đã huỷ.'
+        signer:
+          type: [string, 'null']
+          description: 'CCCD đã che, ví dụ `001******345`.'
+        email:
+          type: [string, 'null']
+          description: 'Email đã che, ví dụ `a***@example.com`.'
+        signedAt:
+          type: [string, 'null']
+          format: date-time
+        rejectReason:
+          type: [string, 'null']
+        locked:
+          type: boolean
+        linkExpiresAt:
+          type: [string, 'null']
+          format: date-time
+        remoteSign:
+          type: [object, 'null']
+          properties:
+            status:
+              type: [string, 'null']
+            sentAt:
+              type: [string, 'null']
+              format: date-time
+            expiresAt:
+              type: [string, 'null']
+              format: date-time
+            errorCode:
+              type: [string, 'null']
+
+    ReviewStart:
+      type: object
+      description: QR xem lại (hạn 3 phút).
+      required: [reviewToken, status]
+      properties:
+        reviewToken:
+          type: string
+        status:
+          type: string
+          enum: [PENDING]
+        qrContent:
+          type: [string, 'null']
+        qrExpiresAt:
+          type: [string, 'null']
+          format: date-time
+
+    ReviewList:
+      type: object
+      description: Phiên xem lại. `PENDING` tới khi doanh nghiệp xác nhận trên Cas ID.
+      required: [reviewToken, status, total, page, items]
+      properties:
+        reviewToken:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, CONFIRMED]
+        sessionExpiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Hạn phiên xem lại.
+        business:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowBusiness'
+            - type: 'null'
+        total:
+          type: integer
+        page:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReviewItem'
+
+    ReviewItem:
+      type: object
+      description: Một yêu cầu trình ký trong danh sách xem lại.
+      properties:
+        signRequestId:
+          type: string
+        documentName:
+          type: string
+        templateKey:
+          type: [string, 'null']
+        status:
+          type: string
+        currentStep:
+          type: integer
+        totalSteps:
+          type: integer
+        createdAt:
+          type: [string, 'null']
+          format: date-time
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              order:
+                type: integer
+              role:
+                type: [string, 'null']
+              method:
+                type: string
+              status:
+                type: string
+              signer:
+                type: [string, 'null']
+              signedAt:
+                type: [string, 'null']
+                format: date-time

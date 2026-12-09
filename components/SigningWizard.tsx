@@ -11,6 +11,39 @@ import { ReviewSignedPane } from '@/components/signing/ReviewSignedPane';
 import { QrSignDialog } from '@/components/signing/QrSignDialog';
 import { SigningStatusPane } from '@/components/signing/SigningStatusPane';
 import { SignFailedModal } from '@/components/signing/SignFailedModal';
+import { SignMethodDialog, type SignMethod } from '@/components/signing/vneid/SignMethodDialog';
+import {
+  VneidSignerPanel,
+  type VneidSubmitError,
+  type VneidSubmitInput,
+} from '@/components/signing/vneid/VneidSignerPanel';
+import { VneidWaitingPane, type VneidAction } from '@/components/signing/vneid/VneidWaitingPane';
+import { BusinessComposePanel } from '@/components/signing/business/BusinessComposePanel';
+import { BusinessStatusPane } from '@/components/signing/business/BusinessStatusPane';
+import { BusinessWorkflowDialog } from '@/components/signing/business/BusinessWorkflowDialog';
+import type { TimelineStep, WorkflowAction } from '@/components/signing/business/WorkflowTimeline';
+import { VNEID_SIGNING_ENABLED } from '@/lib/branding/signingMethods';
+import {
+  DEFAULT_TEMPLATE_KEY,
+  ROLE_COLORS,
+  buildStepsPayload,
+  draftFromTemplate,
+  parseStoredSigners,
+  toStoredSigners,
+  type ComposeDraft,
+  type PlacedField,
+  type StoredSigner,
+} from '@/lib/business/workflows';
+import { workflowOutcome } from '@/lib/business/workflowStatus';
+import {
+  maskCccd,
+  postJson,
+  vneidErrorKey,
+  remoteSignErrorKey,
+  remoteSignOutcome,
+  vneidFetch,
+  type RemoteSignState,
+} from '@/lib/vneid/client';
 import { SigningCard } from '@/components/signing/SigningCard';
 import { SigningStepHeader } from '@/components/signing/SigningStepHeader';
 import { ButtonSpinner, InlineSpinner } from '@/components/signing/Spinners';
@@ -58,7 +91,7 @@ import {
   setSessionItem,
 } from '@/lib/signingSessionStorage';
 import { lookupSigningRound } from '@/lib/signingRoundLookup';
-import type { SigningRoundDetail } from '@/lib/cas/CasProvider';
+import type { CreditPricing, SigningRoundDetail, WorkflowView } from '@/lib/cas/CasProvider';
 import type { VerificationResult } from '@/lib/verification/verifyPdfSignatures';
 
 /**
@@ -108,6 +141,11 @@ const LS_KEYS = {
   documentName: SESSION_KEYS.documentName,
   createdAt: SESSION_KEYS.createdAt,
   qrContent: SESSION_KEYS.qrContent,
+  provider: SESSION_KEYS.provider,
+  vneidCccd: SESSION_KEYS.vneidCccd,
+  vneidIssuer: SESSION_KEYS.vneidIssuer,
+  qrExpiresAt: SESSION_KEYS.qrExpiresAt,
+  businessSigners: SESSION_KEYS.businessSigners,
 } as const;
 
 const TERMINAL_STATUSES = new Set(['SIGNED', 'REJECTED', 'FAILED', 'EXPIRED']);
@@ -167,6 +205,11 @@ function clearRoundKeepPendingIdentity() {
   removeSessionItem(LS_KEYS.orgIdSigned);
   removeSessionItem(LS_KEYS.createdAt);
   removeSessionItem(LS_KEYS.qrContent);
+  removeSessionItem(LS_KEYS.provider);
+  removeSessionItem(LS_KEYS.vneidCccd);
+  removeSessionItem(LS_KEYS.vneidIssuer);
+  removeSessionItem(LS_KEYS.qrExpiresAt);
+  removeSessionItem(LS_KEYS.businessSigners);
 }
 
 /**
@@ -351,6 +394,48 @@ export function SigningWizard({
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // --- VNeID (personal) -------------------------------------------------
+  /** How this document is signed: chosen in SignMethodDialog (C2) once a
+   * PDF is loaded; null = not chosen yet (the dialog shows). Only asked
+   * when VNeID signing is switched on -- otherwise always Cas ID. */
+  const [signMethod, setSignMethod] = useState<SignMethod | null>(
+    VNEID_SIGNING_ENABLED ? null : 'CASID'
+  );
+  /** "Đổi cách ký" reopened the dialog. */
+  const [methodDialogOpen, setMethodDialogOpen] = useState(false);
+  /** VND per VNeID credit (from /api/vneid/credits/pricing). */
+  const [vneidPricing, setVneidPricing] = useState<CreditPricing | null>(null);
+  /** The round on screen was sent to VNeID (no QR: VneidWaitingPane), or
+   * is a business workflow (BusinessStatusPane + its popup). */
+  const [roundProvider, setRoundProvider] = useState<'VNEID' | 'BUSINESS' | null>(null);
+  const [remoteSign, setRemoteSign] = useState<RemoteSignState | null>(null);
+  const [vneidMaskedCccd, setVneidMaskedCccd] = useState<string | null>(null);
+  /** remoteSign.errorCode of a VNeID round that ended without a signature. */
+  const [vneidErrorCode, setVneidErrorCode] = useState<string | null>(null);
+  const [vneidAction, setVneidAction] = useState<VneidAction | null>(null);
+  const [vneidActionError, setVneidActionError] = useState<string | null>(null);
+  /** Bumped to re-poll right away (the VNeID countdown reached 0). */
+  const [pollNonce, setPollNonce] = useState(0);
+  /** The last VNeID submit, for "Thử lại" in SignRequestErrorModal. */
+  const lastVneidSubmitRef = useRef<VneidSubmitInput | null>(null);
+
+  // --- Business workflow ("Doanh nghiệp · Trình ký qua VNeID") ----------
+  /** Template, signers in order, their CCCD/email -- kept in memory only. */
+  const [businessDraft, setBusinessDraft] = useState<ComposeDraft>(() => draftFromTemplate(DEFAULT_TEMPLATE_KEY));
+  /** The signer the toolbar's "Chọn vị trí ký" adds boxes for. */
+  const [activeSignerId, setActiveSignerId] = useState<string | null>('s1');
+  /** The submitted round's signers (order/roles/methods), for colors after
+   * submitting and after a reload (the draft itself isn't stored). */
+  const [roundSigners, setRoundSigners] = useState<StoredSigner[] | null>(null);
+  const [workflow, setWorkflow] = useState<WorkflowView | null>(null);
+  /** Deadline of the business's confirm QR (`qrContent`). */
+  const [qrExpiresAt, setQrExpiresAt] = useState<string | null>(null);
+  const [businessDialogOpen, setBusinessDialogOpen] = useState(false);
+  const [businessAction, setBusinessAction] = useState<WorkflowAction | null>(null);
+  /** i18n keys: the last action's success note / error. */
+  const [businessNotice, setBusinessNotice] = useState<string | null>(null);
+  const [businessError, setBusinessError] = useState<string | null>(null);
+
   // Signed PDF is fetched from CAS via identityKey EXACTLY ONCE (it has a
   // hard ~5-use budget) and kept only as an in-memory blob URL — both the
   // inline preview and the download button reuse this same blob, never
@@ -393,8 +478,18 @@ export function SigningWizard({
   const currentStepIndex =
     (step === 'done' && !signFailed) || review ? 3 : step === 'scan' || signFailed ? 2 : file ? 1 : 0;
   const steps = useMemo(
-    () => DISPLAY_STEP_KEYS.map((key) => ({ key, label: t(`home.steps.${key}.title`) })),
-    [t]
+    () =>
+      DISPLAY_STEP_KEYS.map((key) => ({
+        key,
+        // VNeID has no QR: step 3 is confirming in the VNeID app.
+        label:
+          key === 'sign' && signMethod === 'VNEID'
+            ? t('vneid.stepSign')
+            : key === 'sign' && signMethod === 'BUSINESS'
+              ? t('business.stepSign')
+              : t(`home.steps.${key}.title`),
+      })),
+    [t, signMethod]
   );
   const progressLabel = t('steps.progressLabel', {
     current: currentStepIndex + 1,
@@ -416,9 +511,26 @@ export function SigningWizard({
     if (savedId && savedStatus && !TERMINAL_STATUSES.has(savedStatus)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setSignRequestId(savedId);
-      setQrContent(getSessionItem(LS_KEYS.qrContent));
       setStep('scan');
-      setQrDialogOpen(true);
+      const savedProvider = getSessionItem(LS_KEYS.provider);
+      if (savedProvider === 'VNEID') {
+        // Sent to the VNeID app: no QR -- the waiting pane comes back.
+        setRoundProvider('VNEID');
+        setSignMethod('VNEID');
+        setVneidMaskedCccd(getSessionItem(LS_KEYS.vneidCccd));
+      } else if (savedProvider === 'BUSINESS') {
+        // A business workflow: its status pane, and the popup (the confirm
+        // QR while the business hasn't confirmed yet).
+        setRoundProvider('BUSINESS');
+        setSignMethod('BUSINESS');
+        setQrContent(getSessionItem(LS_KEYS.qrContent));
+        setQrExpiresAt(getSessionItem(LS_KEYS.qrExpiresAt));
+        setRoundSigners(parseStoredSigners(getSessionItem(LS_KEYS.businessSigners)));
+        setBusinessDialogOpen(true);
+      } else {
+        setQrContent(getSessionItem(LS_KEYS.qrContent));
+        setQrDialogOpen(true);
+      }
       // The document itself (kept in IndexedDB at submit) so the locked
       // workspace behind the QR popup still shows it after a reload.
       const savedName = getSessionItem(LS_KEYS.documentName) || 'document.pdf';
@@ -558,6 +670,7 @@ export function SigningWizard({
   /** "Xoá tệp" in the signer pane: back to an empty placement step (the
    * dropzone shows again in the PDF area) without leaving the wizard. */
   const handleRemoveFile = () => {
+    setSignMethod(VNEID_SIGNING_ENABLED ? null : 'CASID');
     clearActiveSession();
     setReview(null);
     setFile(null);
@@ -596,6 +709,49 @@ export function SigningWizard({
   // Once "Ký" is pressed the placement is frozen: no adding/moving/removing
   // boxes until the user starts a new request.
   const locked = step !== 'upload';
+  /** C2: asked once per document (not in review mode), and again from "Đổi cách ký". */
+  const methodDialogVisible =
+    VNEID_SIGNING_ENABLED &&
+    step === 'upload' &&
+    Boolean(file) &&
+    !review &&
+    (signMethod === null || methodDialogOpen);
+  const vneidFailedNoteKey = roundProvider === 'VNEID' ? remoteSignErrorKey(vneidErrorCode) : null;
+  const vneidFailedNote = vneidFailedNoteKey ? t(vneidFailedNoteKey) : null;
+
+  /** The business round's signers: the draft while composing, the
+   * submitted snapshot afterwards (it survives a reload; the draft doesn't). */
+  const businessSigners: StoredSigner[] = useMemo(
+    () => (roundProvider === 'BUSINESS' && roundSigners ? roundSigners : businessDraft.signers),
+    [roundProvider, roundSigners, businessDraft.signers]
+  );
+  const businessColors = useMemo(() => businessSigners.map((s) => ROLE_COLORS[s.roleKey]), [businessSigners]);
+  const plannedSteps: TimelineStep[] = useMemo(
+    () =>
+      businessSigners.map((signer, index) => ({
+        order: index + 1,
+        role: t(`business.roles.${signer.roleKey}`),
+        method: signer.method,
+        status: 'WAITING',
+        signer: null,
+        signedAt: null,
+      })),
+    [businessSigners, t]
+  );
+  /** Business workflow: each box in its signer's color, labelled with the role. */
+  const fieldAppearance = useMemo(() => {
+    if (signMethod !== 'BUSINESS') return undefined;
+    const byId = new Map(businessSigners.map((signer) => [signer.id, signer]));
+    return (field: SignatureFieldProps) => {
+      const signer = byId.get((field as PlacedField).signer ?? '');
+      if (!signer) return null;
+      return {
+        color: ROLE_COLORS[signer.roleKey],
+        label: t(`business.roles.${signer.roleKey}`),
+        subLabel: t(`business.method.${signer.method}`),
+      };
+    };
+  }, [signMethod, businessSigners, t]);
   const showToolbarControls = showWorkspace && Boolean(file);
 
   // The left pane's "Vị trí ký vừa thêm" list -- numbered exactly like the
@@ -689,6 +845,200 @@ export function SigningWizard({
     }
   }, [file, signatureFields, signerConfig, i18n.language]);
 
+  // The VNeID price shown in SignMethodDialog / the no-credit state.
+  useEffect(() => {
+    if (!VNEID_SIGNING_ENABLED) return;
+    let cancelled = false;
+    vneidFetch<{ pricing?: CreditPricing }>('/api/vneid/credits/pricing')
+      .then((res) => {
+        const pricing = res.data.pricing;
+        if (!cancelled && res.ok && typeof pricing?.unitPrice === 'number') setVneidPricing(pricing);
+      })
+      .catch((err) => console.warn('[vneid] pricing failed', err));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** "Gửi yêu cầu ký" in the VNeID certificate picker: same request as Cas
+   * ID's "Ký" plus provider=VNEID + the lookup session + the chosen
+   * certificate; CAS pushes it to the person's VNeID app (no QR). Returns
+   * the error code the VNeID panel handles itself (re-check needed), null
+   * otherwise -- any other failure shows in SignRequestErrorModal. */
+  const handleVneidSubmit = useCallback(
+    async (input: VneidSubmitInput): Promise<VneidSubmitError> => {
+      if (!file) return null;
+      lastVneidSubmitRef.current = input;
+      setSubmitting(true);
+      setSubmitError(null);
+      try {
+        const form = new FormData();
+        form.append('file', file);
+        form.append('signatureFields', JSON.stringify(signatureFields));
+        form.append('provider', 'VNEID');
+        form.append('identificationNumber', input.identificationNumber);
+        form.append('lookupId', input.lookupId);
+        form.append('credentialId', input.credentialId);
+        form.append('language', i18n.language?.startsWith('en') ? 'en' : 'vi');
+
+        const res = await fetch('/api/sign/request', { method: 'POST', body: form });
+        const data = await parseJsonSafely(res);
+        if (!res.ok) {
+          console.warn('[sign:request] VNeID failed', data);
+          const code = typeof data.error === 'string' ? data.error : undefined;
+          if (
+            code === 'VNEID_CREDIT_REQUIRED' ||
+            code === 'VNEID_LOOKUP_EXPIRED' ||
+            code === 'VNEID_CREDENTIAL_INVALID'
+          ) {
+            return code;
+          }
+          const key = vneidErrorKey(code);
+          setSubmitError(
+            key === 'vneid.errors.generic'
+              ? (data.message ?? t(key))
+              : t(key, { time: res.headers.get('Retry-After') ?? '60' })
+          );
+          return null;
+        }
+
+        const masked = maskCccd(input.identificationNumber);
+        setSessionItem(LS_KEYS.signRequestId, data.signRequestId);
+        setSessionItem(LS_KEYS.status, 'NEW');
+        setSessionItem(LS_KEYS.documentName, file.name);
+        setSessionItem(LS_KEYS.createdAt, new Date().toISOString());
+        removeSessionItem(LS_KEYS.qrContent);
+        setSessionItem(LS_KEYS.provider, 'VNEID');
+        setSessionItem(LS_KEYS.vneidCccd, masked);
+        if (input.issuer) setSessionItem(LS_KEYS.vneidIssuer, input.issuer);
+        else removeSessionItem(LS_KEYS.vneidIssuer);
+
+        const code = pendingCode(data.signRequestId);
+        void saveSignedPdf(code, file);
+        const remote: RemoteSignState | null = data.remoteSign ?? null;
+        addRecentSignature({
+          code,
+          status: 'pending',
+          signatureFields,
+          name: file.name,
+          signedAt: new Date().toISOString(),
+          signRequestId: data.signRequestId,
+          provider: 'VNEID',
+          ...(input.issuer ? { issuer: input.issuer } : {}),
+          ...(remote?.expiresAt ? { expiresAt: remote.expiresAt } : {}),
+        });
+        clearActiveSession();
+
+        setSignRequestId(data.signRequestId);
+        setQrContent(null);
+        setRoundProvider('VNEID');
+        setRemoteSign(remote);
+        setVneidMaskedCccd(masked);
+        setVneidErrorCode(null);
+        setVneidActionError(null);
+        setStatus('PENDING');
+        setStep('scan');
+        return null;
+      } catch (err) {
+        setSubmitError(err instanceof Error ? err.message : String(err));
+        return null;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [file, signatureFields, i18n.language, t]
+  );
+
+  /** "+ Ô ký" next to a signer: that signer becomes the one new boxes go to,
+   * and gets a box right away. */
+  const handleBusinessAddField = useCallback((signerId: string) => {
+    setActiveSignerId(signerId);
+    signaturePlacementRef.current?.addField({ signer: signerId });
+  }, []);
+
+  /** Another template: a fresh draft -- its boxes belonged to the old signers. */
+  const handleBusinessTemplateChange = useCallback((templateKey: string) => {
+    const draft = draftFromTemplate(templateKey);
+    setBusinessDraft(draft);
+    setActiveSignerId(draft.signers[0]?.id ?? null);
+    setSignatureFields([]);
+  }, []);
+
+  /** "Trình ký qua VNeID": the document plus the ordered `steps` (each
+   * signer's boxes); CAS answers with the QR the business confirms with on
+   * Cas ID (3 minutes). Nothing is sent to a signer before that. */
+  const handleBusinessSubmit = useCallback(async () => {
+    if (!file) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const steps = buildStepsPayload(businessDraft, signatureFields, (roleKey) => t(`business.roles.${roleKey}`));
+      const form = new FormData();
+      form.append('file', file);
+      form.append('steps', JSON.stringify(steps));
+      form.append('templateKey', businessDraft.templateKey);
+      form.append('language', i18n.language?.startsWith('en') ? 'en' : 'vi');
+
+      const res = await fetch('/api/sign/request', { method: 'POST', body: form });
+      const data = await parseJsonSafely(res);
+      if (!res.ok) {
+        console.warn('[sign:request] business workflow failed', data);
+        const code = typeof data.error === 'string' ? data.error : undefined;
+        const key = code === 'WORKFLOW_STEPS_INVALID' ? 'business.errors.WORKFLOW_STEPS_INVALID' : vneidErrorKey(code);
+        setSubmitError(
+          key === 'vneid.errors.generic'
+            ? (data.message ?? t(key))
+            : t(key, { time: res.headers.get('Retry-After') ?? '60' })
+        );
+        return;
+      }
+
+      const signers = toStoredSigners(businessDraft);
+      setSessionItem(LS_KEYS.signRequestId, data.signRequestId);
+      setSessionItem(LS_KEYS.status, 'NEW');
+      setSessionItem(LS_KEYS.documentName, file.name);
+      setSessionItem(LS_KEYS.createdAt, new Date().toISOString());
+      if (data.qrContent) setSessionItem(LS_KEYS.qrContent, data.qrContent);
+      else removeSessionItem(LS_KEYS.qrContent);
+      if (data.qrExpiresAt) setSessionItem(LS_KEYS.qrExpiresAt, data.qrExpiresAt);
+      else removeSessionItem(LS_KEYS.qrExpiresAt);
+      setSessionItem(LS_KEYS.provider, 'BUSINESS');
+      setSessionItem(LS_KEYS.businessSigners, JSON.stringify(signers));
+      removeSessionItem(LS_KEYS.vneidCccd);
+      removeSessionItem(LS_KEYS.vneidIssuer);
+
+      const code = pendingCode(data.signRequestId);
+      void saveSignedPdf(code, file);
+      addRecentSignature({
+        code,
+        status: 'pending',
+        signatureFields,
+        name: file.name,
+        signedAt: new Date().toISOString(),
+        signRequestId: data.signRequestId,
+        provider: 'BUSINESS',
+        ...(data.qrContent ? { qrContent: data.qrContent } : {}),
+      });
+      clearActiveSession();
+
+      setSignRequestId(data.signRequestId);
+      setQrContent(data.qrContent ?? null);
+      setQrExpiresAt(data.qrExpiresAt ?? null);
+      setRoundProvider('BUSINESS');
+      setRoundSigners(signers);
+      setWorkflow(null);
+      setBusinessNotice(null);
+      setBusinessError(null);
+      setStatus('PENDING');
+      setStep('scan');
+      setBusinessDialogOpen(true);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }, [file, businessDraft, signatureFields, i18n.language, t]);
+
   /** Shared fetch+error-handling for /api/sign/download — used both to show
    * the inline preview (fetchSignedPdfOnce, below) and to feed a fresh File
    * back into the wizard for "Tiếp tục ký" (handleContinueSigning). Callers
@@ -766,8 +1116,39 @@ export function SigningWizard({
           return;
         }
         setStatusError(null);
+        if (roundProvider === 'VNEID') {
+          const remote: RemoteSignState | null = data.remoteSign ?? null;
+          setRemoteSign(remote);
+          // A VNeID round can be over on VNeID's side (declined, failed,
+          // cancelled, or expired with no resend left) while CAS's overall
+          // state is still open: end it here like the matching Cas ID end
+          // state, keeping CAS's errorCode for the message.
+          const outcome = remoteSignOutcome(remote);
+          if (!TERMINAL_STATUSES.has(data.status) && outcome.kind === 'failed') {
+            data.status = outcome.status;
+          }
+          if (TERMINAL_STATUSES.has(data.status) && data.status !== 'SIGNED') {
+            setVneidErrorCode(remote?.errorCode ?? null);
+          }
+          // Resends move the deadline: keep the home page's chip in step.
+          if (remote?.expiresAt) {
+            const pending = getRecentSignatures().find((e) => e.code === pendingCode(signRequestId));
+            if (pending && pending.expiresAt !== remote.expiresAt) {
+              updateRecentSignature(pending.code, { expiresAt: remote.expiresAt });
+            }
+          }
+        }
+        if (roundProvider === 'BUSINESS') {
+          // The workflow decides: CAS's overall state can stay open after
+          // someone refused, it expired, or it was cancelled.
+          const wf: WorkflowView | null = data.workflow ?? null;
+          setWorkflow(wf);
+          const outcome = workflowOutcome(wf);
+          if (outcome.kind === 'ended' && !TERMINAL_STATUSES.has(data.status)) data.status = outcome.status;
+          if (wf && wf.status !== 'AWAITING_AUTH') removeSessionItem(LS_KEYS.qrContent);
+        }
         setStatus(data.status);
-        if (data.expiresIn) {
+        if (data.expiresIn && roundProvider === null) {
           const expiry = new Date(Date.now() + data.expiresIn * 1000).toISOString();
           setExpiresAt(expiry);
           // Once, so the home page can drop the "Đang chờ ký" chip by itself
@@ -779,6 +1160,14 @@ export function SigningWizard({
         }
 
         if (TERMINAL_STATUSES.has(data.status)) {
+          // Read before the round's keys are cleared below.
+          const vneidIssuer = getSessionItem(LS_KEYS.vneidIssuer);
+          const providerFields: Pick<RecentSignature, 'provider' | 'issuer'> =
+            roundProvider === 'VNEID'
+              ? { provider: 'VNEID', ...(vneidIssuer ? { issuer: vneidIssuer } : {}) }
+              : roundProvider === 'BUSINESS'
+                ? { provider: 'BUSINESS' }
+                : {};
           if (data.status === 'SIGNED' && data.identityKey) {
             // Keep identityKey (+ its CAS expiry, + documentName) a little
             // longer on purpose — everything else about this round is done
@@ -802,6 +1191,7 @@ export function SigningWizard({
                 signedAt: new Date().toISOString(),
                 identityKey: data.identityKey,
                 identityKeyExpiresAt: data.identityKeyExpiresAt,
+                ...providerFields,
               });
             }
           } else {
@@ -814,6 +1204,9 @@ export function SigningWizard({
             setFailedNoticeOpen(true);
           }
           setQrDialogOpen(false);
+          // A business workflow that ended keeps its popup closed; the
+          // status pane explains it.
+          if (roundProvider === 'BUSINESS' && data.status !== 'SIGNED') setBusinessDialogOpen(false);
           if (data.status === 'SIGNED' && data.identityKey && data.orgIdSigned) {
             // Refresh the workspace in place with the signed PDF (review
             // mode: "Ký thành công", code, "Tải tài liệu về"/"Ký tiếp"). The
@@ -826,6 +1219,7 @@ export function SigningWizard({
               signedAt: new Date().toISOString(),
               identityKey: data.identityKey,
               identityKeyExpiresAt: data.identityKeyExpiresAt ?? undefined,
+              ...providerFields,
             };
             void fetchSignedPdfOnce(data.identityKey, data.orgIdSigned).then((fetched) => {
               if (!fetched) {
@@ -859,7 +1253,7 @@ export function SigningWizard({
       cancelled = true;
       clearTimeout(timeoutId);
     };
-  }, [step, signRequestId, fetchSignedPdfOnce]);
+  }, [step, signRequestId, fetchSignedPdfOnce, roundProvider, pollNonce]);
 
   const handleSyncStatus = useCallback(async () => {
     if (!signRequestId) return;
@@ -913,8 +1307,106 @@ export function SigningWizard({
     setStatusError(null);
     setOrgIdSigned(null);
     setSubmitError(null);
+    setRoundProvider(null);
+    setRemoteSign(null);
+    setVneidMaskedCccd(null);
+    setVneidErrorCode(null);
+    setVneidAction(null);
+    setVneidActionError(null);
+    setWorkflow(null);
+    setQrExpiresAt(null);
+    setBusinessDialogOpen(false);
+    setBusinessNotice(null);
+    setBusinessError(null);
     setStep('upload');
   }, [signRequestId]);
+
+  /** The VNeID countdown reached 0: poll now -- CAS says whether it can be
+   * sent again (1.10) or is over. */
+  const handleVneidCountdownDone = useCallback(() => setPollNonce((n) => n + 1), []);
+
+  /** "Gửi lại" / "Huỷ yêu cầu" on the VNeID waiting pane. A cancelled round
+   * goes back to the same file and boxes, like "Ký yêu cầu mới". */
+  const handleVneidAction = useCallback(
+    async (action: VneidAction) => {
+      if (!signRequestId || vneidAction) return;
+      setVneidAction(action);
+      setVneidActionError(null);
+      try {
+        const res = await postJson<{ remoteSign?: RemoteSignState | null }>('/api/sign/action', {
+          signRequestId,
+          action,
+        });
+        if (!res.ok) {
+          console.warn('[sign:action] failed', res.status, res.data);
+          // 409 = the round moved on meanwhile: re-poll to show where it is.
+          if (res.status === 409) setPollNonce((n) => n + 1);
+          setVneidActionError(vneidErrorKey(res.data.error));
+          return;
+        }
+        if (action === 'CANCEL') {
+          handleBackToPlacement();
+          return;
+        }
+        if (res.data.remoteSign) setRemoteSign(res.data.remoteSign);
+        setPollNonce((n) => n + 1);
+      } catch (err) {
+        console.warn('[sign:action] request failed', err);
+        setVneidActionError('vneid.errors.generic');
+      } finally {
+        setVneidAction(null);
+      }
+    },
+    [signRequestId, vneidAction, handleBackToPlacement]
+  );
+
+  /** Business workflow actions: a new confirm QR, unlock / re-send the
+   * current signer's link, cancel the request. CAS applies them
+   * asynchronously, so the status is polled again right after. */
+  const handleBusinessAction = useCallback(
+    async (action: WorkflowAction) => {
+      if (!signRequestId || businessAction) return;
+      setBusinessAction(action);
+      setBusinessNotice(null);
+      setBusinessError(null);
+      try {
+        const res = await postJson<{
+          qrContent?: string | null;
+          qrExpiresAt?: string | null;
+          workflow?: { status?: string } | null;
+        }>('/api/sign/action', { signRequestId, action });
+        if (!res.ok) {
+          console.warn('[sign:action] business failed', res.status, res.data);
+          if (res.status === 409) {
+            setBusinessError('business.errors.ACTION_NOT_ALLOWED');
+          } else {
+            setBusinessError(vneidErrorKey(res.data.error));
+          }
+          setPollNonce((n) => n + 1);
+          return;
+        }
+        if (action === 'REFRESH_QR') {
+          if (res.data.qrContent) {
+            setQrContent(res.data.qrContent);
+            setSessionItem(LS_KEYS.qrContent, res.data.qrContent);
+          }
+          setQrExpiresAt(res.data.qrExpiresAt ?? null);
+          if (res.data.qrExpiresAt) setSessionItem(LS_KEYS.qrExpiresAt, res.data.qrExpiresAt);
+        } else if (action === 'CANCEL') {
+          setWorkflow((current) => (current ? { ...current, status: 'CANCELLING', canCancel: false } : current));
+        } else {
+          setBusinessNotice(action === 'UNLOCK_LINK' ? 'business.status.unlocked' : 'business.status.linkSent');
+        }
+        setPollNonce((n) => n + 1);
+      } catch (err) {
+        console.warn('[sign:action] business request failed', err);
+        setBusinessError('vneid.errors.generic');
+      } finally {
+        setBusinessAction(null);
+      }
+    },
+    [signRequestId, businessAction]
+  );
 
   /** QR countdown hit 0 before the signer confirmed: the round is over --
    * same result screen as a polled EXPIRED (leaving the scan step also stops
@@ -971,6 +1463,21 @@ export function SigningWizard({
     setSignedPdfUrl(null);
     setSignedPdfError(null);
     setShowDownloadReminder(false);
+    setRoundProvider(null);
+    setRemoteSign(null);
+    setVneidMaskedCccd(null);
+    setVneidErrorCode(null);
+    setVneidAction(null);
+    setVneidActionError(null);
+    setWorkflow(null);
+    setQrExpiresAt(null);
+    setRoundSigners(null);
+    setBusinessDialogOpen(false);
+    setBusinessNotice(null);
+    setBusinessError(null);
+    setBusinessDraft(draftFromTemplate(DEFAULT_TEMPLATE_KEY));
+    setActiveSignerId('s1');
+    setSignMethod(VNEID_SIGNING_ENABLED ? null : 'CASID');
   };
 
   const triggerDownload = useCallback(
@@ -1117,6 +1624,21 @@ export function SigningWizard({
     setStatusError(null);
     setOrgIdSigned(null);
     setSubmitError(null);
+    setRoundProvider(null);
+    setRemoteSign(null);
+    setVneidMaskedCccd(null);
+    setVneidErrorCode(null);
+    setVneidAction(null);
+    setVneidActionError(null);
+    setWorkflow(null);
+    setQrExpiresAt(null);
+    setRoundSigners(null);
+    setBusinessDialogOpen(false);
+    setBusinessNotice(null);
+    setBusinessError(null);
+    setBusinessDraft(draftFromTemplate(DEFAULT_TEMPLATE_KEY));
+    setActiveSignerId('s1');
+    setSignMethod(VNEID_SIGNING_ENABLED ? null : 'CASID');
     setStep('upload');
   };
 
@@ -1285,7 +1807,13 @@ export function SigningWizard({
                     {!review && !locked && (
                     <button
                       type="button"
-                      onClick={() => signaturePlacementRef.current?.addField()}
+                      onClick={() =>
+                        signaturePlacementRef.current?.addField(
+                          signMethod === 'BUSINESS'
+                            ? { signer: activeSignerId ?? businessDraft.signers[0]?.id }
+                            : undefined
+                        )
+                      }
                       disabled={!placementCanAddField}
                       className="ml-auto inline-flex items-center justify-center whitespace-nowrap rounded-full bg-primary px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -1301,6 +1829,8 @@ export function SigningWizard({
                   {file ? (
                     <SignaturePlacement
                       ref={signaturePlacementRef}
+                      fieldSubLabel={signMethod === 'VNEID' ? t('vneid.fieldSubLabel') : undefined}
+                      fieldAppearance={fieldAppearance}
                       file={file}
                       // A round that ended without a signature doesn't show
                       // its old boxes (they come back with "Ký lại").
@@ -1374,8 +1904,37 @@ export function SigningWizard({
                   className="max-lg:order-3 max-lg:scroll-mt-[calc(var(--sticky-offset)+0.75rem)]"
                   bodyClassName="flex flex-col gap-4"
                 >
-                  {locked && !review ? (
+                  {locked && !review && roundProvider === 'BUSINESS' && (step === 'scan' || signFailed) ? (
+                    <BusinessStatusPane
+                      file={file}
+                      pageCount={placementPageCount}
+                      workflow={workflow}
+                      plannedSteps={plannedSteps}
+                      colors={businessColors}
+                      statusError={statusError}
+                      busy={businessAction}
+                      notice={businessNotice}
+                      error={businessError}
+                      onAction={(action) => void handleBusinessAction(action)}
+                      onOpenDetails={() => setBusinessDialogOpen(true)}
+                      onRestart={handleBackToPlacement}
+                      onSignNewDocument={handleSignNewDocument}
+                    />
+                  ) : locked && !review && roundProvider === 'VNEID' && step === 'scan' ? (
+                    <VneidWaitingPane
+                      file={file}
+                      pageCount={placementPageCount}
+                      maskedCccd={vneidMaskedCccd}
+                      remoteSign={remoteSign}
+                      expired={remoteSignOutcome(remoteSign).kind === 'expired'}
+                      action={vneidAction}
+                      actionError={vneidActionError}
+                      onCountdownDone={handleVneidCountdownDone}
+                      onAction={(action) => void handleVneidAction(action)}
+                    />
+                  ) : locked && !review ? (
                     <SigningStatusPane
+                      failedNote={vneidFailedNote}
                       file={file}
                       pageCount={placementPageCount}
                       // SIGNED here = the signed PDF is still being loaded
@@ -1464,7 +2023,36 @@ export function SigningWizard({
                     </div>
                   )}
 
-                  {hasSignatureFields ? (
+                  {file && signMethod === 'BUSINESS' ? (
+                    <div className="rounded-xl border border-border-subtle bg-surface-soft px-3 py-2.5">
+                      <div className="mb-2 flex items-center justify-between gap-2 border-b border-border-subtle pb-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-text-main">
+                          <Icon icon="lucide:building-2" className="h-4 w-4 text-primary-strong" />
+                          {t('business.currentMethod')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setMethodDialogOpen(true)}
+                          disabled={submitting}
+                          className="font-semibold text-primary-strong hover:underline disabled:opacity-50"
+                        >
+                          {t('vneid.method.change')}
+                        </button>
+                      </div>
+                      <BusinessComposePanel
+                        draft={businessDraft}
+                        onDraftChange={setBusinessDraft}
+                        onTemplateChange={handleBusinessTemplateChange}
+                        fields={signatureFields}
+                        activeSignerId={activeSignerId}
+                        onAddField={handleBusinessAddField}
+                        submitting={submitting}
+                        onSubmit={() => void handleBusinessSubmit()}
+                      />
+                    </div>
+                  ) : hasSignatureFields || (file && signMethod === 'VNEID') ? (
+                    // VNeID: shown as soon as a file is loaded; its button
+                    // stays disabled (red note) until a box is placed.
                     <>
                       {/* Next-step cue after a field is placed: a pulsing
                           ring on its own overlay (pulsing the box itself
@@ -1480,12 +2068,45 @@ export function SigningWizard({
                             className="pointer-events-none absolute -inset-1 animate-pulse rounded-xl ring-2 ring-primary"
                           />
                         )}
-                        <SignerConfigPanel value={signerConfig} onChange={setSignerConfig} />
+                        {VNEID_SIGNING_ENABLED && signMethod && (
+                          <div className="mb-2 flex items-center justify-between gap-2 border-b border-border-subtle pb-2 text-xs">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-text-main">
+                              {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+                              <img
+                                src={signMethod === 'VNEID' ? '/brand/vneid.svg' : '/cas-id-logo.webp'}
+                                alt=""
+                                className="h-4 w-4"
+                              />
+                              {signMethod === 'VNEID'
+                                ? t('vneid.method.currentVneid')
+                                : t('vneid.method.currentCasId')}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setMethodDialogOpen(true)}
+                              disabled={submitting}
+                              className="font-semibold text-primary-strong hover:underline disabled:opacity-50"
+                            >
+                              {t('vneid.method.change')}
+                            </button>
+                          </div>
+                        )}
+                        {signMethod === 'VNEID' ? (
+                          <VneidSignerPanel
+                            canSign={Boolean(file) && hasSignatureFields}
+                            submitting={submitting}
+                            pricing={vneidPricing}
+                            onSubmit={handleVneidSubmit}
+                          />
+                        ) : (
+                          <SignerConfigPanel value={signerConfig} onChange={setSignerConfig} />
+                        )}
                       </div>
 
                       {/* The ripple is box-shadow based (`animate-ky-ripple`,
                           app/globals.css) so it can't cause horizontal
                           scroll. */}
+                      {signMethod !== 'VNEID' && (
                       <button
                         type="button"
                         onClick={handleSubmit}
@@ -1497,6 +2118,7 @@ export function SigningWizard({
                         {submitting && <ButtonSpinner />}
                         {submitting ? t('common.submitting') : t('sign.submit')}
                       </button>
+                      )}
                     </>
                   ) : (
                     file && (
@@ -1657,7 +2279,23 @@ export function SigningWizard({
         </div>
       </main>
 
-      {step === 'scan' && qrDialogOpen && (
+      {step === 'scan' && businessDialogOpen && roundProvider === 'BUSINESS' && (
+        <BusinessWorkflowDialog
+          workflow={workflow}
+          qrContent={qrContent}
+          qrExpiresAt={qrExpiresAt}
+          credits={businessSigners.filter((signer) => signer.method === 'VNEID').length}
+          colors={businessColors}
+          plannedSteps={plannedSteps}
+          busy={businessAction}
+          notice={businessNotice}
+          error={businessError}
+          onAction={(action) => void handleBusinessAction(action)}
+          onClose={() => setBusinessDialogOpen(false)}
+        />
+      )}
+
+      {step === 'scan' && qrDialogOpen && roundProvider === null && (
         <QrSignDialog
           qrContent={qrContent}
           expiresAt={expiresAt}
@@ -1683,12 +2321,36 @@ export function SigningWizard({
         </button>
       )}
 
-      {signFailed && failedNoticeOpen && (
+      {signFailed && failedNoticeOpen && roundProvider !== 'BUSINESS' && (
         <SignFailedModal
           status={status}
+          note={vneidFailedNote}
           onRetry={handleBackToPlacement}
           onSignNewDocument={handleSignNewDocument}
           onClose={() => setFailedNoticeOpen(false)}
+        />
+      )}
+
+      {methodDialogVisible && (
+        <SignMethodDialog
+          onChoose={(method) => {
+            setSignMethod(method);
+            setMethodDialogOpen(false);
+            if (method === 'BUSINESS') {
+              // Boxes placed before choosing go to the first signer.
+              const first = businessDraft.signers[0]?.id;
+              setActiveSignerId((current) => current ?? first ?? null);
+              if (first) {
+                setSignatureFields((current) =>
+                  current.map((field) => ((field as PlacedField).signer ? field : { ...field, signer: first }))
+                );
+              }
+            }
+          }}
+          onClose={() => {
+            setSignMethod((current) => current ?? 'CASID');
+            setMethodDialogOpen(false);
+          }}
         />
       )}
 
@@ -1708,7 +2370,13 @@ export function SigningWizard({
           message={submitError}
           onRetry={() => {
             setSubmitError(null);
-            void handleSubmit();
+            if (signMethod === 'VNEID' && lastVneidSubmitRef.current) {
+              void handleVneidSubmit(lastVneidSubmitRef.current);
+            } else if (signMethod === 'BUSINESS') {
+              void handleBusinessSubmit();
+            } else {
+              void handleSubmit();
+            }
           }}
           onDismiss={() => setSubmitError(null)}
         />

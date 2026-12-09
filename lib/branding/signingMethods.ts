@@ -2,8 +2,8 @@
  * Signing methods and signature providers shown in the landing page's Casso
  * branding section (components/home/SigningMethodsSection.tsx).
  *
- * Only `casid` is actually usable on KysoQR today -- the other two are shown
- * as "in development". Adding or removing a provider only means editing this
+ * `casid` is usable on KysoQR; `vneid` too where VNEID_SIGNING_ENABLED is on
+ * (personal signing); the rest are shown as "in development". Adding or removing a provider only means editing this
  * file. Logo files live in public/brand/ (sources: public/brand/SOURCES.md);
  * replacing a logo keeps the same file name so nothing here changes.
  */
@@ -44,6 +44,11 @@ export const CAS_ID_GUIDE_VIDEO_EMBED_URL =
 export const LANDING_GUIDE_VIDEO_EMBED_URL =
   'https://www.youtube-nocookie.com/embed/rXRDglNGrGo?rel=0';
 
+/** Personal VNeID signing (CAS eSign `provider=VNEID`) is switched on per
+ * deployment with NEXT_PUBLIC_VNEID_ENABLED=1 -- off until CAS has granted
+ * this KysoQR client the `esign:vneid` scope. Inlined at build time. */
+export const VNEID_SIGNING_ENABLED = process.env.NEXT_PUBLIC_VNEID_ENABLED === '1';
+
 export const SIGNING_METHODS: SigningMethod[] = [
   {
     key: 'casid',
@@ -58,7 +63,8 @@ export const SIGNING_METHODS: SigningMethod[] = [
   {
     key: 'vneid',
     logo: '/brand/vneid.svg',
-    available: false,
+    // Personal signing only for now (business routing comes later).
+    available: VNEID_SIGNING_ENABLED,
     providers: [
       { name: 'VNPT SmartCA', logo: '/brand/providers/vnpt-smartca.svg' },
       { name: 'Viettel MySign', logo: '/brand/providers/viettel.svg', caption: 'MySign' },

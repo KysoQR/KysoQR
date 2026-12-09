@@ -96,6 +96,12 @@ export function ReviewSignedPane({
           {roundData?.signer.displayName && (
             <InfoRow label={t('review.signer')}>{roundData.signer.displayName}</InfoRow>
           )}
+          {review.provider === 'VNEID' && (
+            <InfoRow label={t('vneid.methodLabel')}>
+              {t('vneid.methodValue')}
+              {review.issuer ? ` · ${review.issuer}` : ''}
+            </InfoRow>
+          )}
           {roundData?.authMethod && (
             <InfoRow label={t('review.authMethod')}>{roundData.authMethod}</InfoRow>
           )}

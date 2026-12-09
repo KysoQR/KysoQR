@@ -57,6 +57,12 @@ export async function GET(request: Request): Promise<Response> {
       identityKeyExpiresAt: result.identityKeyExpiresAt,
       orgIdSigned: result.orgIdSigned ?? undefined,
       expiresIn: result.expiresIn ?? undefined,
+      // VNeID personal signing only: where the push to the VNeID app stands
+      // (SENDING / WAITING_USER / EXPIRED / ...), deadline, resend/cancel.
+      remoteSign: result.remoteSign ?? undefined,
+      // Business workflow only: overall status, the steps, and which
+      // actions (REFRESH_QR / CANCEL / UNLOCK_LINK / NEW_LINK) are open.
+      workflow: result.workflow ?? undefined,
     });
   } catch (error) {
     if (casProvider.isRateLimitedError(error)) {

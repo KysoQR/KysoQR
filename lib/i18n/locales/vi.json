@@ -17,7 +17,8 @@
       },
       "sign": {
         "title": "Quét QR bằng Cas ID để ký",
-        "description": "Người ký rà soát nội dung tài liệu và chấp thuận yêu cầu ký."
+        "description": "Người ký rà soát nội dung tài liệu và chấp thuận yêu cầu ký.",
+        "titleWithVneid": "Ký bằng Cas ID hoặc VNeID"
       },
       "download": {
         "title": "Nhận tệp PDF đã ký",
@@ -34,7 +35,8 @@
     "githubStars_other": "{{count}} sao",
     "supportedSignatures": {
       "sign": {
-        "summary": "Ký bằng chữ ký số từ xa trên app Cas ID"
+        "summary": "Ký bằng chữ ký số từ xa trên app Cas ID",
+        "summaryWithVneid": "Ký bằng chữ ký số từ xa trên app Cas ID hoặc VNeID"
       },
       "verify": {
         "summary": "Xác minh được chữ ký USB Token, HSM / ký từ xa, SIM PKI"
@@ -73,7 +75,8 @@
         "vneid": {
           "name": "VNeID",
           "title": "VNeID",
-          "description": "Ký bằng chữ ký số cá nhân đã kích hoạt trên ứng dụng định danh điện tử VNeID."
+          "description": "Ký bằng chữ ký số cá nhân đã kích hoạt trên ứng dụng định danh điện tử VNeID.",
+          "price": "{{price}}/lượt ký · ký cá nhân"
         },
         "usbtoken": {
           "name": "USB Token",
@@ -92,7 +95,9 @@
     "apiLabel": "Ký hàng loạt",
     "verifyKicker": "Xác minh",
     "verifyLabel": "Tài liệu ký",
-    "comingSoon": "Sắp có"
+    "comingSoon": "Sắp có",
+    "requestsKicker": "Doanh nghiệp",
+    "requestsLabel": "Yêu cầu đã trình ký"
   },
   "verifyPage": {
     "title": "Xác minh tài liệu ký",
@@ -499,5 +504,354 @@
     "rejectedTitle": "Yêu cầu ký đã bị từ chối",
     "expiredTitle": "Yêu cầu ký đã hết hạn",
     "failedTitle": "Ký không thành công"
+  },
+  "vneid": {
+    "method": {
+      "dialogTitle": "Bạn muốn ký tài liệu này thế nào?",
+      "personalPrice": "{{price}}/lượt ký",
+      "change": "Đổi cách ký",
+      "currentVneid": "Ký cá nhân bằng VNeID",
+      "currentCasId": "Ký bằng Cas ID",
+      "dialogSubtitle": "Chọn một cách phù hợp, bạn vẫn đổi được trước khi ký.",
+      "feeLabel": "Phí",
+      "choose": "Chọn cách này",
+      "options": {
+        "vneid": {
+          "title": "Tự ký qua VNeID",
+          "audiences": [
+            "Cá nhân"
+          ],
+          "desc": "Cá nhân muốn ký nhanh tài liệu thông qua các chứng thư số mua trên ứng dụng VNeID. Xác thực ký bằng VNeID.",
+          "fee": "10.000đ/lượt ký",
+          "feeNote": "Miễn phí lượt ký đầu tiên trên kysoqr.com"
+        },
+        "business": {
+          "title": "Trình ký qua VNeID",
+          "audiences": [
+            "Doanh nghiệp",
+            "Cá nhân"
+          ],
+          "desc": "Doanh nghiệp muốn trình ký tài liệu cho nhân viên qua VNeID. Nhân viên xác thực ký bằng VNeID, doanh nghiệp xác thực ký bằng Cas ID.",
+          "fee": "10.000đ/lượt ký",
+          "feeNote": "Miễn phí lượt ký đầu tiên trên kysoqr.com"
+        }
+      },
+      "casIdLink": "Hoặc ký qua Cas ID",
+      "casIdLinkNote": "· Miễn phí lượt ký, dùng chứng thư số đã mua trên Cas ID"
+    },
+    "cccdLabel": "CCCD người ký",
+    "cccdHint": "12 số trên căn cước công dân của người ký.",
+    "cccdIncomplete": "CCCD phải đủ 12 số.",
+    "checkFirst": "Nhập CCCD rồi bấm Ký qua VNeID. KysoQR sẽ kiểm tra lượt ký và mở danh sách chứng thư số để bạn chọn.",
+    "result": {
+      "certCount_one": "Có {{count}} chứng thư số trên VNeID",
+      "certCount_other": "Có {{count}} chứng thư số trên VNeID"
+    },
+    "noCert": {
+      "title": "Chưa có chứng thư số trên VNeID",
+      "body": "Số CCCD này chưa có chứng thư số dùng được trên ứng dụng VNeID. Đăng ký rồi kiểm tra lại:",
+      "step1": "Mở ứng dụng VNeID, vào mục Chữ ký số.",
+      "step2": "Chọn nhà cung cấp và làm theo hướng dẫn để được cấp chứng thư số.",
+      "step3": "Quay lại đây và bấm Kiểm tra lại.",
+      "creditKept": "Lượt ký vẫn còn trên CCCD này, chưa bị trừ.",
+      "recheck": "Kiểm tra lại",
+      "recheckIn": "Kiểm tra lại sau {{time}}"
+    },
+    "submit": "Ký qua VNeID",
+    "picker": {
+      "title": "Chọn chứng thư số để ký",
+      "intro": "Các chứng thư số trên VNeID của CCCD {{cccd}}:",
+      "serial": "Số serial",
+      "validTo": "Hết hạn",
+      "unavailable": "Không dùng được",
+      "cancel": "Huỷ",
+      "send": "Gửi yêu cầu ký"
+    },
+    "waiting": {
+      "title": "Chờ xác nhận trên VNeID",
+      "intro": "Yêu cầu ký đã được gửi tới ứng dụng VNeID của CCCD {{cccd}}.",
+      "introNoCccd": "Yêu cầu ký đã được gửi tới ứng dụng VNeID của người ký.",
+      "step1": "Mở ứng dụng VNeID trên điện thoại.",
+      "step2": "Mở thông báo yêu cầu ký số.",
+      "step3": "Xác nhận và nhập mã PIN chữ ký số.",
+      "noDocName": "Thông báo trên VNeID không ghi tên tài liệu.",
+      "sending": "Đang gửi tới VNeID…",
+      "processing": "Đã xác nhận, đang hoàn tất ký…",
+      "remaining": "còn lại",
+      "sendCount": "Lần gửi {{count}}/{{max}}",
+      "notReceived": "Chưa nhận được thông báo?",
+      "notReceivedHint": "Kiểm tra kết nối mạng và bật thông báo cho ứng dụng VNeID. Hết thời gian chờ, bạn có thể gửi lại yêu cầu.",
+      "cancel": "Huỷ yêu cầu",
+      "cancelling": "Đang huỷ…"
+    },
+    "expired": {
+      "title": "Hết thời gian chờ xác nhận",
+      "body": "Người ký chưa xác nhận trên VNeID trong thời gian cho phép. Bạn có thể gửi lại yêu cầu.",
+      "resendFree": "Gửi lại (miễn phí)",
+      "resendPaid_one": "Gửi lại (tốn {{count}} lượt ký)",
+      "resendPaid_other": "Gửi lại (tốn {{count}} lượt ký)",
+      "resending": "Đang gửi lại…"
+    },
+    "errors": {
+      "SIGN_CREDIT_INSUFFICIENT": "Số CCCD này đã hết lượt ký.",
+      "VNEID_CERT_NOT_FOUND": "Không tìm thấy chứng thư số trên VNeID.",
+      "VNEID_CERT_NOT_ACTIVATED": "Chứng thư số trên VNeID chưa được kích hoạt.",
+      "VNEID_CERT_INVALID": "Chứng thư số không hợp lệ hoặc đã hết hạn.",
+      "VNEID_CITIZEN_INFO_INVALID": "Thông tin công dân không khớp với chứng thư số.",
+      "VNEID_REQUEST_IN_PROGRESS": "CCCD này đang có một yêu cầu ký khác chờ xác nhận. Hãy xử lý yêu cầu đó trước.",
+      "ESIGN_VNEID_REJECTED": "Người ký đã từ chối trên ứng dụng VNeID nên tài liệu chưa được ký.",
+      "ESIGN_VNEID_EXPIRED": "Người ký không xác nhận trên VNeID kịp thời nên tài liệu chưa được ký.",
+      "ESIGN_CERT_PROVIDER_UNAVAILABLE": "Nhà cung cấp chứng thư số đang gián đoạn. Lượt ký đã được hoàn lại, vui lòng thử lại sau.",
+      "ESIGN_EMBED_FAILED": "Có lỗi khi gắn chữ ký vào tài liệu. Lượt ký đã được hoàn lại, vui lòng thử lại.",
+      "rateLimited": "Bạn thao tác quá nhanh. Thử lại sau {{time}}.",
+      "providerBusy": "Hệ thống VNeID đang bận. Vui lòng thử lại sau ít phút.",
+      "notPermitted": "KysoQR chưa được CAS cấp quyền ký VNeID. Vui lòng thử lại sau hoặc ký bằng Cas ID.",
+      "lookupExpired": "Kết quả kiểm tra đã hết hạn. Vui lòng bấm Ký qua VNeID để kiểm tra lại.",
+      "credentialInvalid": "Chứng thư số đã chọn không còn dùng được. Vui lòng kiểm tra lại.",
+      "creditRequired": "Số CCCD này chưa có lượt ký. Vui lòng mua lượt trước.",
+      "generic": "Không kết nối được tới hệ thống ký. Vui lòng thử lại."
+    },
+    "methodLabel": "Phương thức",
+    "methodValue": "VNeID",
+    "recentBadge": "VNeID",
+    "fieldSubLabel": "Người ký xác nhận trên VNeID",
+    "stepSign": "Xác nhận trên VNeID để ký",
+    "payment": {
+      "title": "Mua lượt ký VNeID",
+      "forCccd": "Cho CCCD {{cccd}}",
+      "quantity": "Số lượt",
+      "decrease": "Bớt 1 lượt",
+      "increase": "Thêm 1 lượt",
+      "unitPrice": "{{price}}/lượt (đã gồm VAT)",
+      "total": "Tổng tiền",
+      "noteLabel": "Lưu ý:",
+      "note": "Lượt ký sẽ được gắn với CCCD này, bạn có thể dùng lại nếu chưa ký hết.",
+      "invoiceToggle": "Cần xuất hoá đơn VAT",
+      "invoice": {
+        "buyerName": "Họ tên người mua",
+        "buyerCompanyName": "Tên đơn vị",
+        "buyerTaxCode": "Mã số thuế",
+        "buyerAddress": "Địa chỉ",
+        "buyerEmail": "Email nhận hoá đơn",
+        "buyerPhone": "Số điện thoại"
+      },
+      "create": "Tạo mã thanh toán",
+      "creating": "Đang tạo mã thanh toán…",
+      "scanHint": "Quét mã VietQR bằng ứng dụng ngân hàng để thanh toán.",
+      "amount": "Số tiền",
+      "account": "Tài khoản nhận",
+      "orderId": "Mã đơn",
+      "expiresIn": "Mã thanh toán hết hạn sau {{time}}",
+      "openPayos": "Mở trang thanh toán payOS",
+      "waiting": "Đang chờ thanh toán…",
+      "processing": "Đã nhận tiền, đang cộng lượt ký…",
+      "checkNow": "Tôi đã thanh toán",
+      "paidTitle": "Thanh toán thành công",
+      "paidBody_one": "Đã cộng {{count}} lượt ký vào CCCD này. Đang kiểm tra chứng thư số…",
+      "paidBody_other": "Đã cộng {{count}} lượt ký vào CCCD này. Đang kiểm tra chứng thư số…",
+      "continue": "Tiếp tục ký",
+      "expiredTitle": "Mã thanh toán đã hết hạn",
+      "expiredBody": "Bạn chưa thanh toán trong 15 phút. Tài liệu, ô ký và CCCD vẫn được giữ nguyên.",
+      "cancelledTitle": "Đơn thanh toán đã huỷ",
+      "cancelledBody": "Bạn chưa bị trừ tiền. Tài liệu, ô ký và CCCD vẫn được giữ nguyên.",
+      "newCode": "Tạo mã thanh toán mới",
+      "underpaidTitle": "Số tiền chuyển chưa đủ",
+      "underpaidBody": "Hệ thống nhận được ít hơn số tiền của đơn nên chưa cộng lượt ký. Vui lòng liên hệ bộ phận hỗ trợ và gửi kèm mã đơn {{orderId}}.",
+      "close": "Đóng",
+      "errors": {
+        "notOnSale": "Lượt ký VNeID tạm thời chưa mở bán. Vui lòng thử lại sau.",
+        "invalidInvoice": "Thông tin hoá đơn chưa hợp lệ: {{detail}}",
+        "orderNotFound": "Không tìm thấy đơn thanh toán. Vui lòng tạo mã mới.",
+        "taxCode": "Mã số thuế phải là 10 số, 10 số kèm -3 số, hoặc 12 số.",
+        "email": "Email chưa đúng định dạng.",
+        "phone": "Số điện thoại phải có 8–15 chữ số."
+      }
+    },
+    "paymentReturn": {
+      "kicker": "Thanh toán lượt ký VNeID",
+      "checking": "Đang kiểm tra kết quả thanh toán…",
+      "paidTitle": "Thanh toán thành công",
+      "paidBody": "Lượt ký đã được cộng vào số CCCD đã chọn. Quay lại tab ký tài liệu để tiếp tục — trang ký sẽ tự cập nhật.",
+      "pendingTitle": "Chưa nhận được thanh toán",
+      "pendingBody": "Nếu bạn vừa chuyển khoản, vui lòng chờ trong giây lát. Trang này tự cập nhật.",
+      "cancelledTitle": "Bạn đã huỷ thanh toán",
+      "cancelledBody": "Bạn chưa bị trừ tiền. Quay lại tab ký tài liệu để tạo mã thanh toán mới hoặc chọn cách ký khác.",
+      "expiredTitle": "Mã thanh toán đã hết hạn",
+      "expiredBody": "Quay lại tab ký tài liệu để tạo mã thanh toán mới.",
+      "underpaidTitle": "Số tiền chuyển chưa đủ",
+      "unknownTitle": "Không tìm thấy đơn thanh toán",
+      "unknownBody": "Nếu bạn đã thanh toán, lượt ký đã được cộng vào số CCCD. Quay lại trang ký, nhập CCCD và bấm Ký qua VNeID.",
+      "backToSign": "Về trang ký tài liệu"
+    },
+    "checking": "Đang kiểm tra…",
+    "placeFieldFirst": "Vui lòng chọn vị trí ký trên tài liệu trước.",
+    "creditsLeft": {
+      "label": "Số lượt ký còn lại:",
+      "some": "còn lượt ký",
+      "none": "0 lượt"
+    }
+  },
+  "business": {
+    "templates": {
+      "labor_contract": "Hợp đồng lao động",
+      "contract_annex": "Phụ lục hợp đồng",
+      "handover_minutes": "Biên bản bàn giao"
+    },
+    "roles": {
+      "employee": "Người lao động",
+      "director": "Giám đốc",
+      "company": "Công ty",
+      "handoverFrom": "Bên giao",
+      "handoverTo": "Bên nhận"
+    },
+    "method": {
+      "VNEID": "Ký trên VNeID",
+      "CASID_ORG": "Ký bằng Cas ID"
+    },
+    "currentMethod": "Trình ký doanh nghiệp qua VNeID",
+    "stepSign": "Xác nhận & ký",
+    "recentBadge": "Trình ký",
+    "compose": {
+      "templateLabel": "Mẫu quy trình",
+      "signersTitle": "Người ký theo thứ tự",
+      "reorderHint": "Kéo thả hoặc dùng mũi tên để đổi thứ tự ký.",
+      "dragHandle": "Kéo để đổi thứ tự",
+      "moveUp": "Đưa {{role}} lên trước",
+      "moveDown": "Đưa {{role}} xuống sau",
+      "stepBadge": "Bước {{n}}",
+      "addField": "Ô ký",
+      "addFieldAria": "Thêm ô ký cho {{role}}",
+      "fieldCount_one": "{{count}} ô ký",
+      "fieldCount_other": "{{count}} ô ký",
+      "cccdLabel": "Số CCCD của {{role}}",
+      "emailLabel": "Email nhận link ký của {{role}}",
+      "emailPlaceholder": "ten@congty.vn",
+      "companyNote": "Xác thực bằng Cas ID khi bấm Trình ký",
+      "credits": "Lượt cần dùng: {{count}} lượt ({{count}} người ký VNeID)",
+      "creditsNote": "Trừ lượt ký trên Cas ID của doanh nghiệp",
+      "emailNote": "Mỗi người ký VNeID nhận link ký qua email, lần lượt theo thứ tự.",
+      "submit": "Trình ký qua VNeID",
+      "fixFirst": "Cần CCCD không trùng, email hợp lệ và mỗi người ít nhất 1 ô ký.",
+      "unassigned": "{{count}} ô ký chưa gán người ký. Xoá ô đó rồi thêm lại bằng nút “+ Ô ký” của từng người.",
+      "switchConfirm": "Đổi mẫu sẽ xoá CCCD, email và ô ký đã đặt. Tiếp tục?",
+      "addingFor": "Ô ký mới thuộc: {{role}}"
+    },
+    "issues": {
+      "cccdMissing": "Nhập số CCCD.",
+      "cccdIncomplete": "CCCD phải đủ 12 số.",
+      "cccdDuplicate": "Trùng CCCD với bước {{step}}.",
+      "emailMissing": "Nhập email nhận link ký.",
+      "emailInvalid": "Email không hợp lệ.",
+      "noField": "Chưa có ô ký."
+    },
+    "qr": {
+      "title": "Xác thực doanh nghiệp để trình ký",
+      "instruction": "Người có quyền của doanh nghiệp quét mã này bằng app Cas ID.",
+      "step1": "Mở app Cas ID, chọn Quét QR",
+      "step2": "Chọn doanh nghiệp trình ký",
+      "step3": "Xác nhận để bắt đầu gửi cho người ký",
+      "expiresIn": "Mã hết hạn sau {{time}}",
+      "expired": "Mã QR đã hết hạn.",
+      "refresh": "Làm mới mã QR",
+      "credits": "Lượt cần dùng: {{count}} lượt · trừ trên Cas ID của doanh nghiệp",
+      "lockWarning": "Sau khi xác nhận, quy trình bị khoá: không sửa được người ký, thứ tự hay ô ký.",
+      "waiting": "Đang chờ doanh nghiệp xác nhận…"
+    },
+    "workflowStatus": {
+      "AWAITING_AUTH": "Chờ doanh nghiệp xác nhận",
+      "RUNNING": "Đang ký",
+      "COMPLETED": "Hoàn tất",
+      "STOPPED": "Đã dừng",
+      "EXPIRED": "Hết hạn",
+      "CANCELLED": "Đã huỷ",
+      "CANCELLING": "Đang huỷ…"
+    },
+    "stepStatus": {
+      "WAITING": "Chờ tới lượt",
+      "ACTIVE": "Đã gửi link, chờ ký",
+      "LOCKED": "Link bị khoá",
+      "SENT": "Đang xác nhận trên VNeID",
+      "SIGNED": "Đã ký",
+      "REJECTED": "Từ chối ký",
+      "EXPIRED": "Hết hạn",
+      "CANCELLED": "Đã huỷ"
+    },
+    "status": {
+      "dialogTitle": "Trạng thái trình ký",
+      "progress": "Đang ký {{current}}/{{total}}",
+      "progressDone": "Đã ký {{total}}/{{total}}",
+      "business": "Doanh nghiệp: {{name}}",
+      "businessPending": "Doanh nghiệp xác thực bằng Cas ID",
+      "emailSent": "Đã gửi email tới {{email}}",
+      "signer": "CCCD {{cccd}}",
+      "signedAt": "Ký lúc {{time}}",
+      "rejectReason": "Lý do: {{reason}}",
+      "lockedHint": "Người ký nhập sai CCCD 3 lần nên link bị khoá.",
+      "unlock": "Mở khoá",
+      "newLink": "Tạo link mới",
+      "unlocked": "Đã mở khoá link.",
+      "linkSent": "Đã gửi link mới qua email.",
+      "cancel": "Huỷ yêu cầu",
+      "cancelConfirm": "Huỷ yêu cầu trình ký này? Người chưa ký sẽ không ký được nữa.",
+      "cancelYes": "Huỷ yêu cầu",
+      "cancelNo": "Không huỷ",
+      "creditsUsed": "Đã dùng {{count}} lượt",
+      "viewDetails": "Xem thông tin ký",
+      "reopenQr": "Mở lại mã QR",
+      "endedTitle": "Quy trình đã kết thúc",
+      "stoppedBody": "Có người ký từ chối nên quy trình đã dừng.",
+      "expiredBody": "Quy trình đã hết hạn trước khi ký xong.",
+      "cancelledBody": "Yêu cầu trình ký đã bị huỷ.",
+      "restart": "Trình ký lại từ đầu",
+      "signNewDocument": "Ký tài liệu mới",
+      "finishing": "Đã ký đủ. Đang tải tài liệu đã ký…",
+      "statusError": "Chưa cập nhật được trạng thái, đang thử lại…"
+    },
+    "errors": {
+      "WORKFLOW_STEPS_INVALID": "Danh sách người ký không hợp lệ. Vui lòng kiểm tra lại CCCD, email và ô ký.",
+      "ACTION_NOT_ALLOWED": "Quy trình đã chuyển sang trạng thái khác. Đang cập nhật…",
+      "REVIEW_TOKEN_INVALID": "Phiên xem lại đã hết hạn. Vui lòng quét lại mã QR."
+    },
+    "review": {
+      "entry": "Yêu cầu đã trình ký",
+      "homeLink": "Doanh nghiệp đã trình ký? Xem lại yêu cầu đã trình",
+      "title": "Yêu cầu đã trình ký",
+      "intro": "Xem lại các yêu cầu doanh nghiệp đã trình ký qua KysoQR. Người có quyền của doanh nghiệp quét mã bằng app Cas ID để mở danh sách.",
+      "qrTitle": "Quét mã bằng Cas ID để xem lại",
+      "qrSteps": "Mở app Cas ID → Quét QR → chọn doanh nghiệp → Xác nhận",
+      "waiting": "Đang chờ xác nhận trên Cas ID…",
+      "qrExpired": "Mã QR đã hết hạn.",
+      "newQr": "Tạo mã mới",
+      "session": "Phiên còn {{time}}",
+      "expiredTitle": "Phiên xem lại đã hết hạn",
+      "expiredBody": "Vì bảo mật, mỗi phiên xem lại chỉ dùng được trong thời gian giới hạn.",
+      "rescan": "Quét lại mã QR",
+      "tabs": {
+        "all": "Tất cả",
+        "running": "Đang ký",
+        "completed": "Hoàn tất",
+        "stopped": "Dừng"
+      },
+      "columns": {
+        "document": "Tài liệu",
+        "step": "Bước",
+        "status": "Trạng thái",
+        "date": "Ngày"
+      },
+      "empty": "Doanh nghiệp chưa trình ký yêu cầu nào qua KysoQR.",
+      "emptyTab": "Không có yêu cầu nào ở mục này.",
+      "total": "{{count}} yêu cầu",
+      "pageOf": "Trang {{page}}/{{pages}}",
+      "prev": "Trang trước",
+      "next": "Trang sau",
+      "back": "Quay lại danh sách",
+      "track": "Mở theo dõi",
+      "completedAt": "Hoàn tất lúc {{time}}",
+      "createdAt": "Trình ký lúc {{time}}",
+      "error": "Không tải được dữ liệu. Vui lòng thử lại.",
+      "retry": "Thử lại",
+      "taxCode": "MST {{taxCode}}",
+      "backHome": "Về trang chủ"
+    }
   }
 }

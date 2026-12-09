@@ -37,6 +37,9 @@ build/
 
 # Test / coverage
 coverage/
+# Playwright (npm run test:e2e)
+test-results/
+playwright-report/
 
 # Scratch/test files used while developing locally against CAS sandbox —
 # never real product assets, must never be committed (may contain real

@@ -1,7 +1,9 @@
 'use client';
 
+import { VNEID_SIGNING_ENABLED } from '@/lib/branding/signingMethods';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import Header from './Header';
@@ -68,7 +70,13 @@ export function HomeLanding({
   // mount effect defers this until after that first render/hydration is
   // already committed, matching the same pattern this codebase already
   // uses for `SigningWizard.tsx`'s own `existingSignatures`.
-  const homeSteps = HOME_STEP_KEYS.map((key) => ({ key, label: t(`home.steps.${key}.title`) }));
+  const homeSteps = HOME_STEP_KEYS.map((key) => ({
+    key,
+    label:
+      key === 'sign' && VNEID_SIGNING_ENABLED
+        ? t('home.steps.sign.titleWithVneid')
+        : t(`home.steps.${key}.title`),
+  }));
   const [recentSignatures, setRecentSignatures] = useState<RecentSignature[]>([]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -150,6 +158,24 @@ export function HomeLanding({
       setSessionItem(SESSION_KEYS.documentName, entry.name);
       if (entry.qrContent) setSessionItem(SESSION_KEYS.qrContent, entry.qrContent);
       else removeSessionItem(SESSION_KEYS.qrContent);
+      // A VNeID round resumes on its waiting pane (no QR). The masked CCCD
+      // lives only in the tab that sent it, so it isn't shown here. A
+      // business workflow resumes on its status pane; its signers' roles
+      // live only in the tab that sent it too (the status lists CAS's own).
+      if (entry.provider === 'VNEID') {
+        setSessionItem(SESSION_KEYS.provider, 'VNEID');
+        if (entry.issuer) setSessionItem(SESSION_KEYS.vneidIssuer, entry.issuer);
+        else removeSessionItem(SESSION_KEYS.vneidIssuer);
+      } else if (entry.provider === 'BUSINESS') {
+        setSessionItem(SESSION_KEYS.provider, 'BUSINESS');
+        removeSessionItem(SESSION_KEYS.vneidIssuer);
+      } else {
+        removeSessionItem(SESSION_KEYS.provider);
+        removeSessionItem(SESSION_KEYS.vneidIssuer);
+      }
+      removeSessionItem(SESSION_KEYS.vneidCccd);
+      removeSessionItem(SESSION_KEYS.qrExpiresAt);
+      removeSessionItem(SESSION_KEYS.businessSigners);
       onResumePending();
       return;
     }
@@ -272,6 +298,16 @@ export function HomeLanding({
                           />
                         )}
                         <span className="max-w-[130px] truncate">{entry.name}</span>
+                        {entry.provider === 'VNEID' && (
+                          <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-px text-[10px] font-semibold text-red-600">
+                            {t('vneid.recentBadge')}
+                          </span>
+                        )}
+                        {entry.provider === 'BUSINESS' && (
+                          <span className="shrink-0 rounded-full bg-surface-soft-strong px-1.5 py-px text-[10px] font-semibold text-primary-strong">
+                            {t('business.recentBadge')}
+                          </span>
+                        )}
                         {pending && (
                           <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-amber-700">
                             {t('home.recentSignatures.pending')}
@@ -390,7 +426,11 @@ export function HomeLanding({
               </div>
               <p className="inline-flex items-center justify-center gap-1.5 text-center text-[12px] leading-snug text-text-secondary sm:whitespace-nowrap">
                 <Icon icon="lucide:info" className="h-3.5 w-3.5 shrink-0" />
-                <span>{t('home.supportedSignatures.sign.summary')}</span>
+                <span>
+                  {VNEID_SIGNING_ENABLED
+                    ? t('home.supportedSignatures.sign.summaryWithVneid')
+                    : t('home.supportedSignatures.sign.summary')}
+                </span>
               </p>
             </div>
 
@@ -398,6 +438,17 @@ export function HomeLanding({
               <div className="mx-2 mt-2 rounded-md border border-error-border bg-error-bg px-3 py-2 text-sm text-error-text">
                 {uploadError}
               </div>
+            )}
+            {VNEID_SIGNING_ENABLED && (
+              <p className="mt-3 text-center text-sm">
+                <Link
+                  href="/yeu-cau/"
+                  className="inline-flex items-center gap-1.5 font-semibold text-primary-strong hover:underline"
+                >
+                  <Icon icon="lucide:building-2" className="h-4 w-4" />
+                  {t('business.review.homeLink')}
+                </Link>
+              </p>
             )}
           </div>
         </div>

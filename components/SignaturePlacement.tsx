@@ -55,7 +55,7 @@ if (!GlobalWorkerOptions.workerSrc) {
  * Also supports manual +/- zoom (`zoomFactor`, independent of the
  * container-width auto-fit scale) -- zooming in makes rendered pages wider
  * than the stage; each page's wrapper gets an explicit pixel width
- * (`containerWidth * zoomFactor`) rather than `w-full` so its CSS
+ * (`containerWidth * BASE_PAGE_SCALE * zoomFactor`) rather than `w-full` so its CSS
  * `aspect-ratio`-derived height keeps matching the (now wider) canvas
  * instead of clipping it.
  *
@@ -88,12 +88,28 @@ type SignaturePlacementProps = {
    * `topInset` then applies. With a scroll root, the visible area and
    * page jumps are measured against that element instead. */
   scrollRoot?: HTMLElement | null;
+  /** Second line inside each box; defaults to "Người ký duyệt trên Cas ID". */
+  fieldSubLabel?: string;
+  /** Per-box color + label (business workflow: one color per signer). A box
+   * it returns null for keeps the default look. */
+  fieldAppearance?: (field: SignatureFieldProps) => FieldAppearance | null;
+};
+
+export type FieldAppearance = {
+  /** Any CSS color, e.g. "#2563eb". */
+  color: string;
+  /** Replaces "Chữ ký #N" -- shown as "{label} · #N". */
+  label: string;
+  /** Replaces `fieldSubLabel` for this box. */
+  subLabel?: string;
 };
 
 export type SignaturePlacementHandle = {
   zoomIn: () => void;
   zoomOut: () => void;
-  addField: () => void;
+  /** `extra` is merged into the new box (e.g. the signer it belongs to);
+   * moves/resizes keep it. */
+  addField: (extra?: Record<string, unknown>) => void;
   goToPage: (page: number) => void;
   /** Select a box and scroll it into view (the wizard's field list). */
   focusField: (index: number) => void;
@@ -136,6 +152,12 @@ export const ZOOM_MAX = 2.5;
 const ZOOM_STEP = 0.25;
 /** 100% = the page fits the stage's inner width (see renderPage). */
 const DEFAULT_ZOOM = 1;
+/**
+ * What "100%" means: a page this fraction of the stage width, so a page at
+ * the default zoom leaves some grey around it instead of filling the whole
+ * stage. The toolbar still labels it 100%; +/- zoom scales from here.
+ */
+const BASE_PAGE_SCALE = 0.9;
 
 function SignaturePlacementInner(
   {
@@ -149,6 +171,8 @@ function SignaturePlacementInner(
     onCanAddFieldChange,
     topInset = 0,
     scrollRoot = null,
+    fieldSubLabel,
+    fieldAppearance,
   }: SignaturePlacementProps,
   ref: React.Ref<SignaturePlacementHandle>
 ) {
@@ -234,7 +258,7 @@ function SignaturePlacementInner(
     const stageWidth = stage.clientWidth - horizontalPadding || baseViewport.width;
     setContainerWidth((current) => (current === stageWidth ? current : stageWidth));
     const fitScale = stageWidth / baseViewport.width;
-    const scale = Math.min(fitScale * zoomFactorRef.current, 5);
+    const scale = Math.min(fitScale * BASE_PAGE_SCALE * zoomFactorRef.current, 5);
     const viewport = page.getViewport({ scale });
     const context = canvas.getContext('2d');
     if (!context) return;
@@ -459,16 +483,17 @@ function SignaturePlacementInner(
     [scrollRoot, topInset]
   );
 
-  const addFieldToPage = useCallback(() => {
+  const addFieldToPage = useCallback((extra?: Record<string, unknown>) => {
     const metrics = pageMetrics[visiblePage];
     if (disabled || !metrics) return;
     // Lands in the part of the page the user is looking at (not a fixed
     // slot near the page bottom, which made the view jump down).
-    const next = makeAvailableField(
+    const placed = makeAvailableField(
       visiblePage,
       fieldsOnVisiblePage.map(({ field }) => field),
       visibleBandOf(visiblePage)
     );
+    const next: SignatureFieldProps = extra ? { ...extra, ...placed } : placed;
     onFieldsChange((current) => [...current, next]);
     setSelectedIndex(fields.length);
     pendingScrollIndexRef.current = fields.length;
@@ -701,14 +726,14 @@ function SignaturePlacementInner(
         // page (phones) does the vertical scrolling. `overflow-x-auto`:
         // zoomed past 100% a page is wider than the stage; scroll it
         // sideways here instead of letting it spill over the signer pane.
-        className="relative mx-auto w-full max-w-none space-y-4 overflow-x-auto rounded-xl border border-border-subtle bg-gray-100 p-2"
+        className="relative mx-auto w-full max-w-none space-y-4 overflow-x-auto rounded-xl border border-border-subtle bg-gray-100 p-2 pt-5"
       >
         {pageNumbers.map((pageNumber) => (
           <PdfPageBlock
             key={pageNumber}
             pageNumber={pageNumber}
             aspect={pageAspect[pageNumber]}
-            widthPx={containerWidth ? containerWidth * zoomFactor : undefined}
+            widthPx={containerWidth ? containerWidth * BASE_PAGE_SCALE * zoomFactor : undefined}
             metrics={pageMetrics[pageNumber]}
             fieldsHere={fieldsByPage.get(pageNumber) ?? []}
             ordinalByIndex={ordinalByIndex}
@@ -722,6 +747,8 @@ function SignaturePlacementInner(
             onFieldPointerDown={startGesture}
             onFieldSelect={setSelectedIndex}
             onFieldRemove={removeField}
+            fieldSubLabel={fieldSubLabel ?? t('sign.fieldSubLabel')}
+            fieldAppearance={fieldAppearance}
           />
         ))}
       </div>
@@ -749,6 +776,8 @@ function PdfPageBlock({
   onFieldPointerDown,
   onFieldSelect,
   onFieldRemove,
+  fieldSubLabel,
+  fieldAppearance,
 }: {
   pageNumber: number;
   aspect: number | undefined;
@@ -775,6 +804,8 @@ function PdfPageBlock({
   ) => void;
   onFieldSelect: (index: number) => void;
   onFieldRemove: (index: number) => void;
+  fieldSubLabel: string;
+  fieldAppearance?: (field: SignatureFieldProps) => FieldAppearance | null;
 }) {
   const { t } = useTranslation();
   return (
@@ -816,6 +847,7 @@ function PdfPageBlock({
               // Near the top edge of the page, the toolbar goes below the
               // box instead so it isn't clipped by the page/canvas above.
               const toolbarBelow = box.topPx < 28;
+              const look = fieldAppearance?.(field) ?? null;
               return (
                 <div
                   key={`field-${index}`}
@@ -824,17 +856,29 @@ function PdfPageBlock({
                   tabIndex={disabled ? -1 : 0}
                   aria-label={t('sign.aria.signaturePlacement')}
                   aria-pressed={isSelected}
+                  data-field-label={look?.label}
                   className={`pointer-events-auto absolute left-0 top-0 touch-none rounded-md border-2 border-dashed transition-colors ${
-                    // Near-opaque fill so the PDF text underneath doesn't
-                    // bleed through and make the box's own label unreadable.
-                    isSelected
-                      ? 'z-10 border-primary bg-surface-soft-strong/95 shadow-lg shadow-primary/20'
-                      : 'border-primary/70 bg-surface-soft/90 hover:border-primary hover:bg-surface-soft-strong/95'
+                    look
+                      ? isSelected
+                        ? 'z-10 shadow-lg'
+                        : ''
+                      : // Near-opaque fill so the PDF text underneath doesn't
+                        // bleed through and make the box's own label unreadable.
+                        isSelected
+                        ? 'z-10 border-primary bg-surface-soft-strong/95 shadow-lg shadow-primary/20'
+                        : 'border-primary/70 bg-surface-soft/90 hover:border-primary hover:bg-surface-soft-strong/95'
                   } ${disabled ? 'cursor-not-allowed' : isDragging && isSelected ? 'cursor-grabbing' : 'cursor-grab'}`}
                   style={{
                     width: box.widthPx,
                     height: box.heightPx,
                     transform: `translate(${box.leftPx}px, ${box.topPx}px)`,
+                    ...(look
+                      ? {
+                          borderColor: look.color,
+                          // ~93% white over the signer's color: readable, still tinted.
+                          backgroundColor: `color-mix(in srgb, ${look.color} ${isSelected ? 14 : 8}%, white)`,
+                        }
+                      : {}),
                   }}
                   onPointerDown={(event) => onFieldPointerDown(event, index, 'move')}
                   onClick={(event) => {
@@ -842,14 +886,23 @@ function PdfPageBlock({
                     onFieldSelect(index);
                   }}
                 >
-                  <div className="pointer-events-none flex h-full w-full flex-col items-center justify-center gap-0.5 overflow-hidden px-1 text-center text-primary-strong">
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold leading-tight">
+                  <div
+                    className="pointer-events-none flex h-full w-full flex-col items-center justify-center gap-0.5 overflow-hidden px-1 text-center text-primary-strong"
+                    style={look ? { color: look.color } : undefined}
+                  >
+                    <span className="inline-flex max-w-full items-center gap-1 whitespace-nowrap text-xs font-semibold leading-tight">
                       <Icon icon="lucide:pen-line" className="h-3.5 w-3.5 shrink-0" />
-                      {compact ? `#${ordinal}` : t('sign.fieldLabel', { n: ordinal })}
+                      <span className="truncate">
+                        {compact
+                          ? `#${ordinal}`
+                          : look
+                            ? `${look.label} · #${ordinal}`
+                            : t('sign.fieldLabel', { n: ordinal })}
+                      </span>
                     </span>
                     {!compact && (
-                      <span className="whitespace-nowrap text-[10px] leading-tight text-primary-strong/70">
-                        {t('sign.fieldSubLabel')}
+                      <span className="whitespace-nowrap text-[10px] leading-tight opacity-70">
+                        {look?.subLabel ?? fieldSubLabel}
                       </span>
                     )}
                   </div>

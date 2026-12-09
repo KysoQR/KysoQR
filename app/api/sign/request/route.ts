@@ -13,6 +13,8 @@ import {
   type SignType,
 } from '@/lib/domain/CasSignerConfig';
 import { checkRateLimit, clientIpFromRequest, rateLimitedResponse } from '@/lib/rateLimit';
+import { casErrorCode, readCccd, vneidCasErrorResponse } from '@/lib/vneid/routeSupport';
+import { parseWorkflowSteps, TEMPLATE_KEY_PATTERN } from '@/lib/business/workflowSteps';
 
 export const runtime = 'nodejs';
 
@@ -52,6 +54,19 @@ function logCasSubmitError(error: unknown): void {
  * >10MB before ever calling CAS, generates `signRequestId` here (not CAS),
  * and falls back to QR-only once if a supplied CCCD isn't a registered
  * Cas ID user.
+ *
+ * `provider=VNEID` signs with the person's VNeID certificate instead: needs
+ * a 12-digit CCCD plus `lookupId` + `credentialId` from
+ * `POST /api/vneid/certs/lookup`, always personal (no tax code, no
+ * signType BUSINESS), no QR -- CAS pushes the request to the VNeID app and
+ * holds 1 credit of that CCCD; progress is `remoteSign` in /api/sign/status.
+ *
+ * `steps` (JSON) starts a business workflow ("trình ký doanh nghiệp"): 1..10
+ * ordered steps, each `VNEID` (a person, CCCD + email, signs via the link
+ * CAS emails) or `CASID_ORG` (the business, via Cas ID), each with its own
+ * boxes -- the top-level signatureFields/signType/taxCode/CCCD are then not
+ * used. The answer is a QR (3 minutes, `qrExpiresAt`) the business scans
+ * with Cas ID to confirm; progress is `workflow` in /api/sign/status.
  */
 export async function POST(request: Request): Promise<Response> {
   const rateLimit = checkRateLimit(`sign-request:${clientIpFromRequest(request)}`, {
@@ -78,6 +93,8 @@ export async function POST(request: Request): Promise<Response> {
   if (buffer.byteLength > CAS_MAX_FILE_BYTES) {
     return badRequest('DOCUMENT_TOO_LARGE_FOR_CAS', 'File exceeds the 10MB limit CAS enforces');
   }
+
+  if (form.get('steps') !== null) return submitWorkflow(form, buffer, file.name);
 
   let signatureFieldsRaw: unknown;
   try {
@@ -113,6 +130,39 @@ export async function POST(request: Request): Promise<Response> {
   }
   const signType: SignType | null = signTypeRaw;
 
+  const providerRaw = form.get('provider') || null;
+  if (providerRaw !== null && providerRaw !== 'VNEID') {
+    return badRequest('INVALID_PROVIDER', 'provider must be "VNEID" (omit it to sign with Cas ID)');
+  }
+  let vneid: { identificationNumber: string; lookupId: string; credentialId: string } | null = null;
+  if (providerRaw === 'VNEID') {
+    if (signType === 'BUSINESS' || form.get('taxCode')) {
+      return badRequest(
+        'INVALID_SIGNER_CONFIG',
+        'provider=VNEID signs personally: taxCode and signType=BUSINESS are not allowed'
+      );
+    }
+    const identificationNumber = readCccd(form.get('identificationNumber'));
+    if (!identificationNumber) {
+      return badRequest('INVALID_SIGNER_CONFIG', 'provider=VNEID requires a 12-digit identificationNumber');
+    }
+    const lookupId = form.get('lookupId');
+    const credentialId = form.get('credentialId');
+    if (
+      typeof lookupId !== 'string' ||
+      !/^[A-Za-z0-9-]{1,64}$/.test(lookupId) ||
+      typeof credentialId !== 'string' ||
+      !credentialId ||
+      credentialId.length > 64
+    ) {
+      return badRequest(
+        'INVALID_VNEID_CREDENTIAL',
+        'provider=VNEID requires lookupId and credentialId from POST /api/vneid/certs/lookup'
+      );
+    }
+    vneid = { identificationNumber, lookupId, credentialId };
+  }
+
   const languageRaw = form.get('language') || 'vi';
   if (languageRaw !== 'vi' && languageRaw !== 'en') {
     return badRequest('INVALID_LANGUAGE', 'language must be "vi" or "en"');
@@ -123,7 +173,8 @@ export async function POST(request: Request): Promise<Response> {
   try {
     signerConfig = CasSignerConfig.create({
       signType,
-      identificationNumber: form.get('identificationNumber') as string | null,
+      // VNeID: the CCCD already normalized above (the UI groups it 4-4-4).
+      identificationNumber: vneid?.identificationNumber ?? (form.get('identificationNumber') as string | null),
       taxCode: form.get('taxCode') as string | null,
       organizationName: form.get('organizationName') as string | null,
       representativeName: form.get('representativeName') as string | null,
@@ -169,6 +220,48 @@ export async function POST(request: Request): Promise<Response> {
     language,
     file: { buffer, filename: `${documentName}.pdf`, contentType: 'application/pdf' },
   };
+
+  if (vneid) {
+    let submittedVneid;
+    try {
+      submittedVneid = await casProvider.submitDocument({
+        ...shared,
+        signType: null,
+        taxCode: null,
+        provider: 'VNEID',
+        ...vneid,
+      });
+    } catch (error) {
+      if (casProvider.isCreditRequiredError(error)) {
+        return Response.json(
+          { error: 'VNEID_CREDIT_REQUIRED', message: 'Số CCCD này chưa có lượt ký. Vui lòng mua lượt trước.' },
+          { status: 402 }
+        );
+      }
+      if (casProvider.isLookupNotFoundError(error)) {
+        return Response.json(
+          { error: 'VNEID_LOOKUP_EXPIRED', message: 'Phiên tra cứu chứng thư đã hết hạn. Vui lòng tra cứu lại.' },
+          { status: 410 }
+        );
+      }
+      if (casErrorCode(error) === 'E_SIGN_VNEID_CREDENTIAL_INVALID') {
+        return Response.json(
+          { error: 'VNEID_CREDENTIAL_INVALID', message: 'Chứng thư số đã chọn không dùng được. Vui lòng chọn lại.' },
+          { status: 409 }
+        );
+      }
+      return vneidCasErrorResponse(error, casProvider, 'sign:request', {
+        error: 'CAS_SUBMIT_FAILED',
+        message: 'Không thể gửi yêu cầu ký tới VNeID. Vui lòng thử lại sau.',
+      });
+    }
+    return Response.json({
+      signRequestId: submittedVneid.signRequestId,
+      state: submittedVneid.state,
+      provider: 'VNEID',
+      remoteSign: submittedVneid.remoteSign ?? { status: 'SENDING' },
+    });
+  }
 
   const identificationNumber = signerConfig.identificationNumber;
   let submitted;
@@ -228,5 +321,89 @@ export async function POST(request: Request): Promise<Response> {
     signRequestId: submitted.signRequestId,
     qrContent: submitted.qrContent,
     state: submitted.state,
+  });
+}
+
+/** The business-workflow branch of POST /api/sign/request (`steps` given). */
+async function submitWorkflow(form: FormData, buffer: Buffer, fileName: string): Promise<Response> {
+  if (form.get('provider')) {
+    return badRequest('WORKFLOW_STEPS_INVALID', 'steps cannot be combined with provider');
+  }
+  let stepsRaw: unknown;
+  try {
+    stepsRaw = JSON.parse(String(form.get('steps')));
+  } catch {
+    return badRequest('WORKFLOW_STEPS_INVALID', 'steps must be a JSON array');
+  }
+  const parsed = parseWorkflowSteps(stepsRaw);
+  if (!parsed.ok) return badRequest('WORKFLOW_STEPS_INVALID', parsed.message);
+
+  const templateKeyRaw = form.get('templateKey') || null;
+  if (templateKeyRaw !== null && (typeof templateKeyRaw !== 'string' || !TEMPLATE_KEY_PATTERN.test(templateKeyRaw))) {
+    return badRequest('WORKFLOW_STEPS_INVALID', 'templateKey must be 1..64 letters, digits, "_" or "-"');
+  }
+  const languageRaw = form.get('language') || 'vi';
+  if (languageRaw !== 'vi' && languageRaw !== 'en') {
+    return badRequest('INVALID_LANGUAGE', 'language must be "vi" or "en"');
+  }
+
+  let casProvider;
+  try {
+    casProvider = getCasProvider();
+  } catch (error) {
+    console.error(
+      '[sign:request] CAS provider unavailable',
+      sanitizeLogText(error instanceof Error ? error.message : String(error))
+    );
+    return Response.json(
+      {
+        error: 'CAS_NOT_CONFIGURED',
+        message: 'Máy chủ chưa được cấu hình đầy đủ để ký số. Vui lòng liên hệ quản trị viên.',
+      },
+      { status: 500 }
+    );
+  }
+
+  const documentName = normalizeDocumentName(fileName.replace(/\.pdf$/i, ''));
+  let submitted;
+  try {
+    submitted = await casProvider.submitDocument({
+      signRequestId: randomUUID(),
+      signatureFields: [],
+      documentName,
+      language: languageRaw,
+      templateKey: templateKeyRaw as string | null,
+      steps: parsed.steps.map((step) => ({
+        method: step.method,
+        role: step.role,
+        identificationNumber: step.identificationNumber,
+        email: step.email,
+        signatureFields: step.signatureFields.map((field) => field.toCasConvention()),
+      })),
+      file: { buffer, filename: `${documentName}.pdf`, contentType: 'application/pdf' },
+    });
+  } catch (error) {
+    if (casProvider.isWorkflowStepsInvalidError(error)) {
+      logCasSubmitError(error);
+      return Response.json(
+        {
+          error: 'WORKFLOW_STEPS_INVALID',
+          message: 'Danh sách người ký không hợp lệ. Vui lòng kiểm tra lại.',
+          detail: casErrorDetail(error),
+        },
+        { status: 400 }
+      );
+    }
+    return vneidCasErrorResponse(error, casProvider, 'sign:request', {
+      error: 'CAS_SUBMIT_FAILED',
+      message: 'Không thể tạo yêu cầu trình ký. Vui lòng thử lại sau.',
+    });
+  }
+  return Response.json({
+    signRequestId: submitted.signRequestId,
+    state: submitted.state,
+    qrContent: submitted.qrContent ?? null,
+    qrExpiresAt: submitted.qrExpiresAt ?? null,
+    workflow: submitted.workflow ?? { status: 'AWAITING_AUTH', totalSteps: parsed.steps.length },
   });
 }

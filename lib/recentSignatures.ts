@@ -36,6 +36,11 @@ export interface RecentSignature {
    * credential for the signed file, so it shouldn't linger in storage. */
   identityKey?: string;
   identityKeyExpiresAt?: string;
+  /** 'VNEID' for a round signed (or waiting) on VNeID, 'BUSINESS' for a
+   * business workflow ("trình ký"); missing = Cas ID. */
+  provider?: 'VNEID' | 'BUSINESS';
+  /** VNeID rounds: the chosen certificate's issuer, for "Phương thức". */
+  issuer?: string;
 }
 
 /** List/storage key for a round still waiting for the signer. */
