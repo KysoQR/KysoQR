@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { VerificationResultCard } from '@/components/VerificationResultCard';
 import { InlineSpinner } from '@/components/signing/Spinners';
+import { SignerMethodLogo } from '@/components/signing/business/SignerMethodLogo';
+import type { WorkflowStepMethod } from '@/lib/cas/CasProvider';
 import type { VerificationResult } from '@/lib/verification/verifyPdfSignatures';
 
 /**
@@ -33,6 +35,16 @@ export interface PlacedFieldItem {
   /** Number shown on the box ("Chữ ký #n"), see `fieldOrdinals`. */
   ordinal: number;
   page: number;
+  /** Business workflow: the signer (FieldGroup.id) the box belongs to. */
+  groupId?: string;
+}
+
+/** Business workflow: one signer, the boxes are listed under them. */
+export interface FieldGroup {
+  id: string;
+  label: string;
+  color: string;
+  method: WorkflowStepMethod;
 }
 
 interface SignatureHistorySidebarProps {
@@ -46,6 +58,10 @@ interface SignatureHistorySidebarProps {
   showNewFields?: boolean;
   /** True once "Ký" was pressed: boxes can only be focused, not removed. */
   readOnly?: boolean;
+  /** Replaces "Vị trí ký vừa thêm" (e.g. the sign link page's "Ô ký của bạn"). */
+  newFieldsTitle?: string;
+  /** Business workflow: list the boxes per signer, in signing order. */
+  fieldGroups?: FieldGroup[];
 }
 
 function SectionTitle({ children, count }: { children: ReactNode; count: number }) {
@@ -67,8 +83,49 @@ export function SignatureHistorySidebar({
   onRemoveField,
   showNewFields = true,
   readOnly = false,
+  newFieldsTitle,
+  fieldGroups,
 }: SignatureHistorySidebarProps) {
   const { t } = useTranslation();
+
+  const renderField = (field: PlacedFieldItem, color?: string) => (
+    <li
+      key={field.index}
+      className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface-soft pr-1 transition-colors hover:border-primary"
+    >
+      <button
+        type="button"
+        onClick={() => onFocusField(field.index)}
+        className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left"
+      >
+        <Icon
+          icon="lucide:pen-line"
+          className={`h-4 w-4 shrink-0 ${color ? '' : 'text-primary-strong'}`}
+          style={color ? { color } : undefined}
+        />
+        <span className="truncate text-xs font-semibold text-text-main">
+          {t('sign.fieldLabel', { n: field.ordinal })}
+        </span>
+        <span className="ml-auto shrink-0 text-[11px] text-text-muted">
+          {t('common.page')} {field.page}
+        </span>
+      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          onClick={() => onRemoveField(field.index)}
+          aria-label={t('sign.removeField')}
+          title={t('sign.removeField')}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-white hover:text-red-600"
+        >
+          <Icon icon="lucide:x" className="h-4 w-4" />
+        </button>
+      )}
+    </li>
+  );
+
+  const groupIds = new Set(fieldGroups?.map((group) => group.id));
+  const ungrouped = fieldGroups ? fields.filter((f) => !f.groupId || !groupIds.has(f.groupId)) : [];
 
   // When a box is added, bring "Vị trí ký vừa thêm" into view -- with many
   // existing signatures it sits far below the fold. Only inside the pane's
@@ -126,42 +183,54 @@ export function SignatureHistorySidebar({
           instead of it sitting right on the pane's bottom edge. */}
       {showNewFields && (
       <section ref={newFieldsRef} className="border-t border-border-subtle pb-3 pt-4">
-        <SectionTitle count={fields.length}>{t('signatureHistory.newFieldsTitle')}</SectionTitle>
-        {fields.length === 0 ? (
+        <SectionTitle count={fields.length}>
+          {newFieldsTitle ?? t('signatureHistory.newFieldsTitle')}
+        </SectionTitle>
+        {fields.length === 0 && !fieldGroups ? (
           <p className="mt-2 text-xs text-text-muted">{t('signatureHistory.newFieldsEmpty')}</p>
+        ) : fieldGroups ? (
+          <div className="mt-2 flex flex-col gap-3">
+            {fieldGroups.map((group) => {
+              const own = fields.filter((f) => f.groupId === group.id);
+              return (
+                <div key={group.id} data-field-group={group.label}>
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-text-main">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: group.color }}
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 truncate">{group.label}</span>
+                    <span className="text-[11px] font-normal text-text-muted">({own.length})</span>
+                    <SignerMethodLogo method={group.method} className="ml-auto h-4 w-4" />
+                  </div>
+                  {own.length === 0 ? (
+                    <p className="mt-1 pl-4 text-[11px] text-text-muted">
+                      {t('signatureHistory.groupEmpty')}
+                    </p>
+                  ) : (
+                    <ul className="mt-1.5 flex flex-col gap-1.5">
+                      {own.map((field) => renderField(field, group.color))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+            {ungrouped.length > 0 && (
+              <div>
+                <div className="text-xs font-semibold text-text-main">
+                  {t('signatureHistory.ungrouped')}{' '}
+                  <span className="text-[11px] font-normal text-text-muted">({ungrouped.length})</span>
+                </div>
+                <ul className="mt-1.5 flex flex-col gap-1.5">
+                  {ungrouped.map((field) => renderField(field))}
+                </ul>
+              </div>
+            )}
+          </div>
         ) : (
           <ul className="mt-2 flex flex-col gap-1.5">
-            {fields.map((field) => (
-              <li
-                key={field.index}
-                className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface-soft pr-1 transition-colors hover:border-primary"
-              >
-                <button
-                  type="button"
-                  onClick={() => onFocusField(field.index)}
-                  className="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left"
-                >
-                  <Icon icon="lucide:pen-line" className="h-4 w-4 shrink-0 text-primary-strong" />
-                  <span className="truncate text-xs font-semibold text-text-main">
-                    {t('sign.fieldLabel', { n: field.ordinal })}
-                  </span>
-                  <span className="ml-auto shrink-0 text-[11px] text-text-muted">
-                    {t('common.page')} {field.page}
-                  </span>
-                </button>
-                {!readOnly && (
-                <button
-                  type="button"
-                  onClick={() => onRemoveField(field.index)}
-                  aria-label={t('sign.removeField')}
-                  title={t('sign.removeField')}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-white hover:text-red-600"
-                >
-                  <Icon icon="lucide:x" className="h-4 w-4" />
-                </button>
-                )}
-              </li>
-            ))}
+            {fields.map((field) => renderField(field))}
           </ul>
         )}
       </section>

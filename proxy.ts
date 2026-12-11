@@ -33,6 +33,17 @@ export function proxy(request: NextRequest) {
     return redirectTo(request, `${pathname}/`);
   }
 
+  // Signing links (`/s/{linkToken}/`): the token in the URL guards the
+  // signer's file, so it must never leak through a Referer, a cache or a
+  // search index.
+  if (pathname.startsWith('/s/')) {
+    const response = NextResponse.next();
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    response.headers.set('Cache-Control', 'no-store');
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    return response;
+  }
+
   return NextResponse.next();
 }
 

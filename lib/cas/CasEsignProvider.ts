@@ -4,6 +4,7 @@ import type {
   CasProvider,
   CertLookupResult,
   CreateCreditOrderInput,
+  CreditCheck,
   CreditOrder,
   CreditPricing,
   DownloadFileResult,
@@ -14,6 +15,11 @@ import type {
   ReviewItem,
   ReviewList,
   ReviewStart,
+  SignLinkError,
+  SignLinkField,
+  SignLinkStatus,
+  SubmitStepVneidInput,
+  SubmitStepVneidResult,
   SigningRoundDetail,
   SigningRoundResult,
   SubmitDocumentInput,
@@ -22,6 +28,8 @@ import type {
   WorkflowStepView,
   WorkflowView,
 } from './CasProvider';
+import { methodTakesCccd } from './CasProvider';
+import { fromCasConvention } from '../domain/SignatureField';
 
 /** Small JSON calls (status check, signing-round lookup) -- should be fast;
  * no reason to wait as long as an upload/download for these to fail. */
@@ -39,6 +47,13 @@ const CAS_ERR_LOOKUP_NOT_FOUND = 'E_SIGN_VNEID_LOOKUP_NOT_FOUND';
 const CAS_ERR_LOOKUP_BUSY = 'E_SIGN_VNEID_LOOKUP_BUSY';
 const CAS_ERR_WORKFLOW_STEPS_INVALID = 'E_SIGN_WORKFLOW_STEPS_INVALID';
 const CAS_ERR_REVIEW_TOKEN_INVALID = 'E_SIGN_REVIEW_TOKEN_INVALID';
+/** `download-file` by `linkToken`: why CAS refused the emailed link. */
+const CAS_SIGN_LINK_ERRORS: Record<string, SignLinkError> = {
+  E_SIGN_LINK_INVALID: 'INVALID',
+  E_SIGN_LINK_EXPIRED: 'EXPIRED',
+  E_SIGN_LINK_LOCKED: 'LOCKED',
+  E_SIGN_SIGNER_MISMATCH: 'SIGNER_MISMATCH',
+};
 const CAS_PROVIDER_BUSY_CODES = new Set([
   'E_SIGN_CERT_PROVIDER_UNAVAILABLE',
   CAS_ERR_LOOKUP_BUSY,
@@ -52,6 +67,8 @@ export class CasESignError extends Error {
   readonly casRequestId?: string;
   /** From CAS's `X-RateLimit-Retry-After` header on a 429, when present. */
   readonly retryAfterSeconds?: number;
+  /** CAS's own `errorMessage` (Vietnamese, user-facing), when it sent one. */
+  readonly casMessage?: string;
 
   constructor(
     message: string,
@@ -61,6 +78,7 @@ export class CasESignError extends Error {
       errorType?: string;
       casRequestId?: string;
       retryAfterSeconds?: number;
+      casMessage?: string;
     } = {}
   ) {
     super(message);
@@ -70,6 +88,7 @@ export class CasESignError extends Error {
     this.errorType = details.errorType;
     this.casRequestId = details.casRequestId;
     this.retryAfterSeconds = details.retryAfterSeconds;
+    this.casMessage = details.casMessage;
   }
 }
 
@@ -116,6 +135,7 @@ export function toRemoteSignState(raw: unknown): RemoteSignState | null {
     canResend: r.canResend === true,
     canCancel: r.canCancel === true,
     nextSendCredits: int(r.nextSendCredits),
+    canSend: r.canSend === true,
     errorCode: str(r.errorCode),
     errorMessage: str(r.errorMessage),
   };
@@ -142,9 +162,11 @@ function toWorkflowStep(r: Record<string, unknown>, index: number): WorkflowStep
     signer: str(r.signer),
     email: str(r.email),
     signedAt: str(r.signedAt),
+    orgIdSigned: str(r.orgIdSigned),
     rejectReason: str(r.rejectReason),
     locked: r.locked === true,
     linkExpiresAt: str(r.linkExpiresAt),
+    notifyChannel: str(r.notifyChannel),
     remoteSign: rs
       ? { status: str(rs.status), sentAt: str(rs.sentAt), expiresAt: str(rs.expiresAt), errorCode: str(rs.errorCode) }
       : null,
@@ -198,6 +220,58 @@ function toReviewItem(r: Record<string, unknown>): ReviewItem | null {
         signedAt: str(s.signedAt),
       }))
       .sort((a, b) => a.order - b.order),
+  };
+}
+
+/** A signing-link step's `signatureFields`, flipped to the UI convention;
+ * malformed items are skipped. */
+function toSignLinkFields(raw: unknown): SignLinkField[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    const field = fromCasConvention(item);
+    if (!field) return [];
+    const fieldType = str((item as Record<string, unknown>).fieldType) ?? 'SIGNATURE';
+    return [{ ...field, fieldType }];
+  });
+}
+
+/** `signRequestStatus` of a request-status call by `linkToken`, every field defaulted. */
+export function toSignLinkStatus(raw: unknown): SignLinkStatus {
+  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const signRequestId = str(r.signRequestId);
+  if (!signRequestId) throw new Error('CAS signing-link status carried no signRequestId');
+  const step = r.step && typeof r.step === 'object' ? (r.step as Record<string, unknown>) : null;
+  const rs = r.remoteSign && typeof r.remoteSign === 'object' ? (r.remoteSign as Record<string, unknown>) : null;
+  return {
+    mode: str(r.mode) ?? 'SIGN',
+    signRequestId,
+    parentSignRequestId: str(r.parentSignRequestId),
+    documentName: str(r.documentName),
+    business: toBusiness(r.business),
+    step: step
+      ? {
+          order: int(step.order),
+          totalSteps: int(step.totalSteps),
+          role: str(step.role),
+          signer: str(step.signer),
+          status: str(step.status),
+          linkExpiresAt: str(step.linkExpiresAt),
+          orgIdSigned: str(step.orgIdSigned),
+          signatureFields: toSignLinkFields(step.signatureFields),
+        }
+      : null,
+    workflowStatus: str(r.workflowStatus),
+    remoteSign: rs
+      ? {
+          status: str(rs.status) ?? 'NOT_SENT',
+          sentAt: str(rs.sentAt),
+          expiresAt: str(rs.expiresAt),
+          errorCode: str(rs.errorCode),
+          sendCount: int(rs.sendCount),
+          maxSends: int(rs.maxSends),
+          canSend: rs.canSend === true,
+        }
+      : null,
   };
 }
 
@@ -303,6 +377,7 @@ export class CasEsignProvider implements CasProvider {
         errorType: err.errorType,
         casRequestId: err.requestId,
         retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
+        casMessage: typeof err.errorMessage === 'string' ? err.errorMessage : undefined,
       }
     );
   }
@@ -347,9 +422,16 @@ export class CasEsignProvider implements CasProvider {
     const form = new FormData();
     form.append('signRequestId', input.signRequestId);
     form.append('documentName', input.documentName);
-    // Business workflow: boxes live in each step; CAS ignores the top-level
-    // signatureFields/taxCode/signType/identificationNumber, so none are sent.
+    // CAS no longer infers the flow from the fields sent: `flow` must name it,
+    // and each flow rejects (E_SIGN_FLOW_INVALID) fields that belong to
+    // another. SUBMIT = business workflow, VNEID_SELF = personal VNeID,
+    // omitted = Cas ID (which must not carry provider/lookupId/credentialId).
     const workflow = input.steps && input.steps.length > 0 ? input.steps : null;
+    const vneidSelf = !workflow && input.provider === 'VNEID';
+    if (workflow) form.append('flow', 'SUBMIT');
+    else if (vneidSelf) form.append('flow', 'VNEID_SELF');
+    // Business workflow: boxes live in each step; the top-level
+    // signatureFields/taxCode/signType/identificationNumber are not allowed.
     if (workflow) {
       form.append(
         'steps',
@@ -357,9 +439,8 @@ export class CasEsignProvider implements CasProvider {
           workflow.map((step) => ({
             method: step.method,
             ...(step.role ? { role: step.role } : {}),
-            ...(step.method === 'VNEID'
-              ? { identificationNumber: step.identificationNumber, email: step.email }
-              : {}),
+            ...(methodTakesCccd(step.method) ? { identificationNumber: step.identificationNumber } : {}),
+            ...(step.method === 'VNEID' ? { email: step.email } : {}),
             signatureFields: step.signatureFields,
           }))
         )
@@ -369,13 +450,18 @@ export class CasEsignProvider implements CasProvider {
       form.append('signatureFields', JSON.stringify(input.signatureFields));
     }
     if (input.organizationName) form.append('organizationName', input.organizationName);
-    if (!workflow && input.signType) form.append('signType', input.signType);
-    if (!workflow && input.taxCode) form.append('taxCode', input.taxCode);
+    // VNEID_SELF accepts no taxCode and signType PERSONAL only.
+    if (!workflow && input.signType && !(vneidSelf && input.signType !== 'PERSONAL')) {
+      form.append('signType', input.signType);
+    }
+    if (!workflow && !vneidSelf && input.taxCode) form.append('taxCode', input.taxCode);
     if (input.language) form.append('language', input.language);
     if (!workflow && input.identificationNumber) form.append('identificationNumber', input.identificationNumber);
-    if (input.provider) form.append('provider', input.provider);
-    if (input.lookupId) form.append('lookupId', input.lookupId);
-    if (input.credentialId) form.append('credentialId', input.credentialId);
+    if (vneidSelf) {
+      form.append('provider', 'VNEID');
+      if (input.lookupId) form.append('lookupId', input.lookupId);
+      if (input.credentialId) form.append('credentialId', input.credentialId);
+    }
     form.append(
       'file',
       new Blob([input.file.buffer as unknown as BlobPart], {
@@ -451,11 +537,16 @@ export class CasEsignProvider implements CasProvider {
     };
   }
 
-  async checkCredits(identificationNumber: string): Promise<{ hasCredit: boolean }> {
-    const response = await this.postJson<{ hasCredit?: unknown }>('/esign/credits/check', {
-      identificationNumber,
-    });
-    return { hasCredit: response.hasCredit === true };
+  async checkCredits(identificationNumber: string): Promise<CreditCheck> {
+    const response = await this.postJson<{ hasCredit?: unknown; availableCredits?: unknown }>(
+      '/esign/credits/check',
+      { identificationNumber }
+    );
+    const available = int(response.availableCredits);
+    return {
+      hasCredit: response.hasCredit === true,
+      availableCredits: available !== null && available >= 0 ? Math.floor(available) : null,
+    };
   }
 
   async getCreditPricing(): Promise<CreditPricing> {
@@ -494,12 +585,41 @@ export class CasEsignProvider implements CasProvider {
     return toCreditOrder(response.order);
   }
 
-  async lookupCertificates(identificationNumber: string): Promise<CertLookupResult> {
+  async lookupCertificates(identificationNumber: string, stepSignRequestId?: string): Promise<CertLookupResult> {
     const response = await this.postJson<{ certLookup?: unknown }>('/esign/certs/lookup', {
       provider: 'VNEID',
       identificationNumber,
+      // Business-workflow VNeID step only (no credit check: the business paid).
+      ...(stepSignRequestId ? { signRequestId: stepSignRequestId } : {}),
     });
     return toCertLookup(response.certLookup);
+  }
+
+  async submitStepVneid(input: SubmitStepVneidInput): Promise<SubmitStepVneidResult> {
+    const path = '/esign/request-document';
+    // Multipart like every request-document call, but with no file: CAS signs
+    // the copy the step is waiting on. Only these fields -- any other one is
+    // E_SIGN_FLOW_INVALID for VNEID_STEP.
+    const form = new FormData();
+    form.append('flow', 'VNEID_STEP');
+    form.append('provider', 'VNEID');
+    form.append('signRequestId', input.signRequestId);
+    form.append('identificationNumber', input.identificationNumber);
+    form.append('lookupId', input.lookupId);
+    form.append('credentialId', input.credentialId);
+    const response = await fetchWithTimeout(
+      this.buildUrl(path),
+      { method: 'POST', headers: this.buildHeaders(), body: form },
+      CAS_JSON_TIMEOUT_MS
+    );
+    const parsed = (await this.parseResponse(response)) as CasRequestDocumentResponse;
+    if (!response.ok) throw this.toError(path, response, parsed);
+    const raw = (parsed.pushSignRequestDocument ?? parsed.signRequestDocument ?? {}) as unknown as Record<string, unknown>;
+    return {
+      signRequestId: str(raw.signRequestId) ?? input.signRequestId,
+      state: str(raw.state),
+      remoteSign: toRemoteSignState(raw.remoteSign),
+    };
   }
 
   async getCertificateLookup(lookupId: string): Promise<CertLookupResult> {
@@ -528,14 +648,41 @@ export class CasEsignProvider implements CasProvider {
     };
   }
 
+  async rejectStep(stepSignRequestId: string, identificationNumber: string, reason: string | null): Promise<void> {
+    await this.postJson('/esign/request-action', {
+      signRequestId: stepSignRequestId,
+      action: 'REJECT',
+      identificationNumber,
+      ...(reason ? { reason } : {}),
+    });
+  }
+
   async downloadFile(identityKey: string): Promise<DownloadFileResult> {
+    return this.postForPdf({ identityKey });
+  }
+
+  async downloadFileByLink(linkToken: string, identificationNumber: string): Promise<DownloadFileResult> {
+    return this.postForPdf({ linkToken, identificationNumber });
+  }
+
+  async getSignLinkStatus(linkToken: string, identificationNumber: string): Promise<SignLinkStatus> {
+    const response = await this.postJson<{ signRequestStatus?: unknown }>('/esign/request-status', {
+      linkToken,
+      identificationNumber,
+    });
+    return toSignLinkStatus(response.signRequestStatus);
+  }
+
+  /** `download-file`: by `identityKey`, or by an emailed `linkToken` + the
+   * signer's CCCD. Same response either way (PDF, or a JSON error). */
+  private async postForPdf(body: Record<string, string>): Promise<DownloadFileResult> {
     const path = '/esign/download-file';
     const response = await fetchWithTimeout(
       this.buildUrl(path),
       {
         method: 'POST',
         headers: this.buildHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ identityKey }),
+        body: JSON.stringify(body),
       },
       CAS_FILE_TIMEOUT_MS
     );
@@ -602,6 +749,23 @@ export class CasEsignProvider implements CasProvider {
 
   isReviewTokenInvalidError(error: unknown): boolean {
     return error instanceof CasESignError && error.errorCode === CAS_ERR_REVIEW_TOKEN_INVALID;
+  }
+
+  isCredentialInvalidError(error: unknown): boolean {
+    return error instanceof CasESignError && error.errorCode === 'E_SIGN_VNEID_CREDENTIAL_INVALID';
+  }
+
+  isSendLimitError(error: unknown): boolean {
+    return error instanceof CasESignError && error.errorCode === 'E_SIGN_VNEID_SEND_LIMIT';
+  }
+
+  isActionNotAllowedError(error: unknown): boolean {
+    return error instanceof CasESignError && error.errorCode === 'E_SIGN_ACTION_NOT_ALLOWED';
+  }
+
+  signLinkError(error: unknown): SignLinkError | null {
+    if (!(error instanceof CasESignError) || !error.errorCode) return null;
+    return CAS_SIGN_LINK_ERRORS[error.errorCode] ?? null;
   }
 
   isProviderBusyError(error: unknown): boolean {

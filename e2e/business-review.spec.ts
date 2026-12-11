@@ -65,12 +65,14 @@ test('TC-XL-002/003 · QR → confirmed on Cas ID → list with business, sessio
   const rows = page.locator('tbody tr');
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText('HĐLĐ Nguyễn A.pdf');
-  await expect(rows.first()).toContainText('Hợp đồng lao động');
+  await expect(rows.first()).toContainText('Nhân viên ký - Giám đốc ký - Công ty ký');
   await expect(rows.first()).toContainText('Đang ký');
 
   await page.getByRole('tab', { name: 'Hoàn tất' }).click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Phụ lục B.pdf');
+  // Rounds created with a former template keep their label.
+  await expect(rows.first()).toContainText('Phụ lục hợp đồng');
   await page.getByRole('tab', { name: 'Dừng' }).click();
   await expect(rows.first()).toContainText('Bàn giao C.pdf');
   await page.getByRole('tab', { name: 'Đang ký' }).click();
@@ -80,15 +82,10 @@ test('TC-XL-002/003 · QR → confirmed on Cas ID → list with business, sessio
   expect(stored).not.toContain('rv-e2e-token');
 });
 
-test('TC-XL-004 · a row opens its steps; "Mở theo dõi" shows the live status with actions', async ({
+test('TC-XL-004 · opening a row reads its live status at once, with actions', async ({
   page,
 }) => {
   await openConfirmed(page);
-  await page.getByRole('button', { name: 'HĐLĐ Nguyễn A.pdf' }).click();
-  const detail = page.getByTestId('review-detail');
-  await expect(detail).toContainText('Người lao động');
-  await expect(detail).toContainText('Đã gửi link, chờ ký');
-
   cas.workflow = {
     kind: 'BUSINESS',
     status: 'RUNNING',
@@ -101,9 +98,11 @@ test('TC-XL-004 · a row opens its steps; "Mở theo dõi" shows the live status
     steps: ITEMS[0]!.steps.map((s) => ({
       ...s,
       email: s.order === 1 ? 'n***@example.com' : null,
+      orgIdSigned: null,
       rejectReason: null,
       locked: s.order === 1,
       linkExpiresAt: null,
+      notifyChannel: s.order === 1 ? 'EMAIL' : null,
       remoteSign: null,
       status: s.order === 1 ? 'LOCKED' : s.status,
     })),
@@ -112,7 +111,10 @@ test('TC-XL-004 · a row opens its steps; "Mở theo dõi" shows the live status
     canUnlockLink: true,
     canNewLink: true,
   };
-  await detail.getByRole('button', { name: 'Mở theo dõi' }).click();
+  // No "Mở theo dõi": opening the row reads the status (GET /api/sign/status) by itself.
+  await page.getByRole('button', { name: 'HĐLĐ Nguyễn A.pdf' }).click();
+  const detail = page.getByTestId('review-detail');
+  await expect(detail).toContainText('Nhân viên');
   await expect(detail.getByText('Link bị khoá', { exact: true })).toBeVisible();
   await detail.getByRole('button', { name: 'Mở khoá' }).click();
   await expect(detail.getByText('Đã mở khoá link.')).toBeVisible();

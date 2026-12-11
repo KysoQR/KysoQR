@@ -17,11 +17,12 @@ const errorCode = (error: unknown) => (error as { errorCode?: string })?.errorCo
 vi.mock('@/lib/cas/getCasProvider', () => ({
   getCasProvider: () => ({
     submitDocument,
-    isPersonNotFoundError: () => false,
+    isPersonNotFoundError: (e: unknown) => errorCode(e) === 'E_SIGN_PERSON_NOT_FOUND',
     isRateLimitedError: () => false,
     isCertificateNotFoundError: () => false,
     isCreditRequiredError: (e: unknown) => errorCode(e) === 'E_SIGN_CREDIT_REQUIRED',
     isLookupNotFoundError: (e: unknown) => errorCode(e) === 'E_SIGN_VNEID_LOOKUP_NOT_FOUND',
+    isCredentialInvalidError: (e: unknown) => errorCode(e) === 'E_SIGN_VNEID_CREDENTIAL_INVALID',
     isProviderBusyError: () => false,
     isWorkflowStepsInvalidError: (e: unknown) => errorCode(e) === 'E_SIGN_WORKFLOW_STEPS_INVALID',
   }),
@@ -32,7 +33,9 @@ const { POST } = await import('./route');
 const PDF = new File([new TextEncoder().encode('%PDF-1.4\n%%EOF\n')], 'hop-dong.pdf', {
   type: 'application/pdf',
 });
-const FIELDS = JSON.stringify([{ page: 1, xRatio: 0.5, yRatio: 0.7, widthRatio: 0.3, heightRatio: 0.1 }]);
+const FIELDS = JSON.stringify([
+  { page: 1, xRatio: 0.5, yRatio: 0.7, widthRatio: 0.3, heightRatio: 0.1 },
+]);
 
 let ipCounter = 0;
 async function post(fields: Record<string, string>) {
@@ -87,7 +90,10 @@ describe('POST /api/sign/request -- signType', () => {
   it('an unknown signType is a 400, CAS is never called', async () => {
     const { response, body } = await post({ signType: 'individual' });
     expect(response.status).toBe(400);
-    expect(body).toEqual({ error: 'INVALID_SIGNER_CONFIG', message: 'signType must be "PERSONAL" or "BUSINESS"' });
+    expect(body).toEqual({
+      error: 'INVALID_SIGNER_CONFIG',
+      message: 'signType must be "PERSONAL" or "BUSINESS"',
+    });
     expect(submitDocument).not.toHaveBeenCalled();
   });
 
@@ -116,12 +122,15 @@ describe('POST /api/sign/request -- provider=VNEID', () => {
   };
 
   it('forwards provider, the 12-digit CCCD, lookupId and credentialId; no signType, no QR back', async () => {
-    submitDocument.mockImplementationOnce(async (input: SubmitDocumentInput) => ({
-      signRequestId: input.signRequestId,
-      state: 'NEW',
-      provider: 'VNEID',
-      remoteSign: { status: 'SENDING', sendCount: 0, maxSends: 3 },
-    }) as never);
+    submitDocument.mockImplementationOnce(
+      async (input: SubmitDocumentInput) =>
+        ({
+          signRequestId: input.signRequestId,
+          state: 'NEW',
+          provider: 'VNEID',
+          remoteSign: { status: 'SENDING', sendCount: 0, maxSends: 3 },
+        }) as never
+    );
     const { response, body } = await post({ ...VNEID, signType: 'PERSONAL' });
     expect(response.status).toBe(200);
     expect(sent()).toMatchObject({
@@ -207,7 +216,9 @@ describe('POST /api/sign/request -- business workflow (steps)', () => {
       qrExpiresAt: '2026-12-08T03:03:00.000Z',
       workflow: { status: 'AWAITING_AUTH', totalSteps: 2 },
     }));
-    const { response, body } = await postSteps([vneidStep('0010 9901 2345'), orgStep], { templateKey: 'hdld' });
+    const { response, body } = await postSteps([vneidStep('0010 9901 2345'), orgStep], {
+      templateKey: 'hdld',
+    });
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
       qrContent: 'https://example.test/confirm',
@@ -218,10 +229,48 @@ describe('POST /api/sign/request -- business workflow (steps)', () => {
     expect(input.templateKey).toBe('hdld');
     expect(input.signType).toBeUndefined();
     expect(input.steps).toHaveLength(2);
-    expect(input.steps?.[0]).toMatchObject({ method: 'VNEID', identificationNumber: '001099012345', email: 'a@b.vn' });
-    expect(input.steps?.[1]).toMatchObject({ method: 'CASID_ORG', identificationNumber: null, email: null });
+    expect(input.steps?.[0]).toMatchObject({
+      method: 'VNEID',
+      identificationNumber: '001099012345',
+      email: 'a@b.vn',
+    });
+    expect(input.steps?.[1]).toMatchObject({
+      method: 'CASID_ORG',
+      identificationNumber: null,
+      email: null,
+    });
     // Y flipped to CAS's bottom-left origin: 1 - 0.7 - 0.1.
     expect(input.steps?.[0]?.signatureFields[0]?.yRatio).toBeCloseTo(0.2);
+  });
+
+  const casIdStep = {
+    method: 'CAS_ID',
+    role: 'Nhân viên',
+    identificationNumber: '0010 9901 2345',
+    signatureFields: [box],
+  };
+
+  it('a CAS_ID step (employee signing with Cas ID) forwards its CCCD, no email', async () => {
+    const { response } = await postSteps([casIdStep, orgStep]);
+    expect(response.status).toBe(200);
+    const input = sent()!;
+    expect(input.steps?.[0]).toMatchObject({
+      method: 'CAS_ID',
+      identificationNumber: '001099012345',
+      email: null,
+    });
+    expect(input.steps?.[1]).toMatchObject({ method: 'CASID_ORG', identificationNumber: null });
+  });
+
+  it('CAS E_SIGN_PERSON_NOT_FOUND (CCCD without a Cas ID account) → 400 WORKFLOW_SIGNER_NOT_FOUND', async () => {
+    const { CasESignError } = await import('@/lib/cas/CasEsignProvider');
+    submitDocument.mockImplementationOnce(async () => {
+      throw new CasESignError('x', { status: 400, errorCode: 'E_SIGN_PERSON_NOT_FOUND' });
+    });
+    const { response, body } = await postSteps([casIdStep, orgStep]);
+    expect(response.status).toBe(400);
+    expect(body.error).toBe('WORKFLOW_SIGNER_NOT_FOUND');
+    expect(submitDocument).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -234,6 +283,20 @@ describe('POST /api/sign/request -- business workflow (steps)', () => {
     ['VNEID bad email', [vneidStep('001099012345', 'a@b')]],
     ['duplicate CCCD', [vneidStep('001099012345'), vneidStep('001099012345', 'c@d.vn')]],
     ['CASID_ORG with CCCD', [{ ...orgStep, identificationNumber: '001099012345' }]],
+    ['CASID_ORG with email', [{ ...orgStep, email: 'a@b.vn' }]],
+    ['CAS_ID without CCCD', [{ ...orgStep, method: 'CAS_ID' }]],
+    ['CAS_ID bad CCCD', [{ ...orgStep, method: 'CAS_ID', identificationNumber: '12345' }]],
+    [
+      'CAS_ID with email',
+      [{ ...orgStep, method: 'CAS_ID', identificationNumber: '001099012345', email: 'a@b.vn' }],
+    ],
+    [
+      'CCCD repeated between VNEID and CAS_ID',
+      [
+        vneidStep('001099012345'),
+        { ...orgStep, method: 'CAS_ID', identificationNumber: '001099012345' },
+      ],
+    ],
     ['a step without boxes', [{ ...orgStep, signatureFields: [] }]],
     ['role too long', [{ ...orgStep, role: 'x'.repeat(101) }]],
   ])('%s → 400 WORKFLOW_STEPS_INVALID, CAS never called', async (_name, steps) => {

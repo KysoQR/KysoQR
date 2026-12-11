@@ -12,9 +12,9 @@ export const runtime = 'nodejs';
 
 /**
  * POST /api/vneid/credits/check -- does this CCCD have at least 1 VNeID
- * signing credit left? Proxies CAS `POST /esign/credits/check`, which
- * answers yes/no only (never the balance). The CCCD is forwarded, never
- * stored or logged.
+ * signing credit left, and how many can it use right now? Proxies CAS
+ * `POST /esign/credits/check` (`availableCredits` is left out when CAS
+ * doesn't send it). The CCCD is forwarded, never stored or logged.
  */
 export async function POST(request: Request): Promise<Response> {
   const rateLimit = checkRateLimit(`vneid-credits-check:${clientIpFromRequest(request)}`, {
@@ -33,8 +33,11 @@ export async function POST(request: Request): Promise<Response> {
   const { provider, response } = casProviderOrResponse('vneid:credits:check');
   if (response) return response;
   try {
-    const { hasCredit } = await provider.checkCredits(identificationNumber);
-    return Response.json({ hasCredit }, { headers: NO_STORE });
+    const { hasCredit, availableCredits } = await provider.checkCredits(identificationNumber);
+    return Response.json(
+      { hasCredit, ...(availableCredits !== null ? { availableCredits } : {}) },
+      { headers: NO_STORE }
+    );
   } catch (error) {
     return vneidCasErrorResponse(error, provider, 'vneid:credits:check', {
       error: 'CAS_CREDITS_FAILED',

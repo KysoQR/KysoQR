@@ -15,6 +15,11 @@ server {
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
+        # IP thật của client cho rate limit: nginx GHI ĐÈ header này mỗi request,
+        # client không tự đặt được. App đọc nó khi TRUSTED_IP_HEADER=x-real-ip
+        # (xem deploy/kysoqr.service). Thiếu dòng này, client gửi header giả là
+        # vượt được rate limit.
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }

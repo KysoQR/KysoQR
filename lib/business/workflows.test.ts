@@ -33,42 +33,46 @@ const box = (signer?: string, page = 1): PlacedField => ({
 });
 
 function filled(): ComposeDraft {
-  const draft = draftFromTemplate('labor_contract');
+  const draft = draftFromTemplate('employee_director_company');
   draft.signers[0] = { ...draft.signers[0]!, cccd: '001099012345', email: 'a@b.vn' };
-  draft.signers[1] = { ...draft.signers[1]!, cccd: '001099099999', email: 'c@d.vn' };
+  draft.signers[1] = {
+    ...draft.signers[1]!,
+    method: 'VNEID',
+    cccd: '001099099999',
+    email: 'c@d.vn',
+  };
   return draft;
 }
 
 describe('templates', () => {
-  it('3 fixed templates, each ending with the company on Cas ID', () => {
-    expect(WORKFLOW_TEMPLATES.map((t) => t.key)).toEqual([
-      'labor_contract',
-      'contract_annex',
-      'handover_minutes',
+  it('3 fixed templates: employee; employee + company; employee + director + company', () => {
+    expect(WORKFLOW_TEMPLATES.map((t) => [t.key, t.steps.map((s) => `${s.roleKey}:${s.method}`)])).toEqual([
+      ['employee', ['employee:VNEID']],
+      ['employee_company', ['employee:VNEID', 'company:CASID_ORG']],
+      ['employee_director_company', ['employee:VNEID', 'director:CAS_ID', 'company:CASID_ORG']],
     ]);
-    for (const t of WORKFLOW_TEMPLATES)
-      expect(t.steps.at(-1)).toEqual({ roleKey: 'company', method: 'CASID_ORG' });
   });
 
   it('draftFromTemplate: empty signers with stable ids; unknown key → first template', () => {
-    expect(draftFromTemplate('contract_annex').signers.map((s) => [s.id, s.roleKey])).toEqual([
+    expect(draftFromTemplate('employee_company').signers.map((s) => [s.id, s.roleKey])).toEqual([
       ['s1', 'employee'],
       ['s2', 'company'],
     ]);
-    expect(draftFromTemplate('nope').templateKey).toBe('labor_contract');
-    expect(draftHasInput(draftFromTemplate('labor_contract'))).toBe(false);
+    expect(draftFromTemplate('nope').templateKey).toBe('employee');
+    expect(draftHasInput(draftFromTemplate('employee_director_company'))).toBe(false);
     expect(draftHasInput(filled())).toBe(true);
   });
 
   it('credits: 1 per VNeID signer', () => {
-    expect(creditsNeeded(draftFromTemplate('labor_contract'))).toBe(2);
-    expect(creditsNeeded(draftFromTemplate('contract_annex'))).toBe(1);
+    expect(creditsNeeded(draftFromTemplate('employee'))).toBe(1);
+    expect(creditsNeeded(draftFromTemplate('employee_company'))).toBe(1);
+    expect(creditsNeeded(draftFromTemplate('employee_director_company'))).toBe(1);
   });
 });
 
 describe('moveSigner', () => {
   it('reorders without touching ids', () => {
-    const { signers } = draftFromTemplate('labor_contract');
+    const { signers } = draftFromTemplate('employee_director_company');
     expect(moveSigner(signers, 2, 0).map((s) => s.id)).toEqual(['s3', 's1', 's2']);
     expect(moveSigner(signers, 0, 9).map((s) => s.id)).toEqual(['s2', 's3', 's1']);
     expect(moveSigner(signers, 1, 1)).toBe(signers);
@@ -82,8 +86,8 @@ describe('composeIssues (2.2a)', () => {
   });
 
   it('missing/incomplete CCCD, bad email, no box', () => {
-    const draft = draftFromTemplate('labor_contract');
-    draft.signers[1] = { ...draft.signers[1]!, cccd: '0010', email: 'x@' };
+    const draft = draftFromTemplate('employee_director_company');
+    draft.signers[1] = { ...draft.signers[1]!, method: 'VNEID', cccd: '0010', email: 'x@' };
     const issues = composeIssues(draft, [box('s1')]);
     expect(issues.get('s1')).toEqual([{ kind: 'cccdMissing' }, { kind: 'emailMissing' }]);
     expect(issues.get('s2')).toEqual([
@@ -105,6 +109,32 @@ describe('composeIssues (2.2a)', () => {
 
   it('unassigned boxes are counted', () => {
     expect(unassignedFields(filled(), [box(), box('s1'), box('gone')])).toBe(2);
+  });
+});
+
+describe('employee signing with Cas ID', () => {
+  const casEmployee = (cccd: string): ComposeDraft => {
+    const draft = draftFromTemplate('employee_company');
+    draft.signers[0] = { ...draft.signers[0]!, method: 'CAS_ID', cccd };
+    return draft;
+  };
+
+  it('needs a CCCD but no email; the company step needs neither', () => {
+    const fields = [box('s1'), box('s2')];
+    expect(composeIssues(casEmployee(''), fields).get('s1')).toEqual([{ kind: 'cccdMissing' }]);
+    expect(composeIssues(casEmployee('001099012345'), fields).get('s1')).toEqual([]);
+    expect(composeIssues(casEmployee('001099012345'), fields).get('s2')).toEqual([]);
+    expect(creditsNeeded(casEmployee('001099012345'))).toBe(0);
+  });
+
+  it('payload carries the CCCD without an email -- accepted by the server rules', () => {
+    const steps = buildStepsPayload(casEmployee('001099012345'), [box('s1'), box('s2')], (k) => k);
+    expect(steps[0]).toEqual(
+      expect.objectContaining({ method: 'CAS_ID', identificationNumber: '001099012345' })
+    );
+    expect(steps[0]).not.toHaveProperty('email');
+    expect(steps[1]).not.toHaveProperty('identificationNumber');
+    expect(parseWorkflowSteps(JSON.parse(JSON.stringify(steps))).ok).toBe(true);
   });
 });
 
@@ -148,6 +178,8 @@ describe('workflowStatus', () => {
     expect(workflowOutcome({ status: 'AWAITING_AUTH' })).toEqual({ kind: 'awaiting' });
     expect(workflowOutcome({ status: 'RUNNING' })).toEqual({ kind: 'running' });
     expect(workflowOutcome({ status: 'CANCELLING' })).toEqual({ kind: 'running' });
+    // A REJECT's transitional state: keep following it until STOPPED.
+    expect(workflowOutcome({ status: 'STOPPING' })).toEqual({ kind: 'running' });
     expect(workflowOutcome({ status: 'COMPLETED' })).toEqual({ kind: 'completed' });
     expect(workflowOutcome({ status: 'STOPPED' })).toEqual({ kind: 'ended', status: 'REJECTED' });
     expect(workflowOutcome({ status: 'EXPIRED' })).toEqual({ kind: 'ended', status: 'EXPIRED' });
@@ -160,9 +192,18 @@ describe('workflowStatus', () => {
     expect(workflowStatusKey('WHATEVER')).toBe('business.workflowStatus.RUNNING');
     expect(stepStatusKey('LOCKED')).toBe('business.stepStatus.LOCKED');
     expect(stepStatusKey(null)).toBe('business.stepStatus.WAITING');
+    expect(workflowStatusKey('STOPPING')).toBe('business.workflowStatus.STOPPING');
     expect(
-      ['AWAITING_AUTH', 'RUNNING', 'COMPLETED', 'STOPPED', 'EXPIRED', 'CANCELLED'].map(reviewTabOf)
-    ).toEqual(['running', 'running', 'completed', 'stopped', 'stopped', 'stopped']);
+      ['AWAITING_AUTH', 'RUNNING', 'COMPLETED', 'STOPPED', 'STOPPING', 'EXPIRED', 'CANCELLED'].map(
+        reviewTabOf
+      )
+    ).toEqual(['running', 'running', 'completed', 'stopped', 'stopped', 'stopped', 'stopped']);
+    // The notify channel only changes an ACTIVE step's label.
+    expect(stepStatusKey('ACTIVE', 'CAS_ID')).toBe('business.stepStatus.ACTIVE_CAS_ID');
+    expect(stepStatusKey('ACTIVE', 'EMAIL')).toBe('business.stepStatus.ACTIVE');
+    expect(stepStatusKey('ACTIVE', null)).toBe('business.stepStatus.ACTIVE');
+    expect(stepStatusKey('SIGNED', 'CAS_ID')).toBe('business.stepStatus.SIGNED');
     expect(signedCount({ steps: [{ status: 'SIGNED' }, { status: 'ACTIVE' }] as never })).toBe(1);
   });
 });
+

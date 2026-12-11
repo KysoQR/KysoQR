@@ -10,6 +10,9 @@ import Footer from '@/components/Footer';
 import { InlineSpinner } from '@/components/signing/Spinners';
 import type { CreditOrder } from '@/lib/cas/CasProvider';
 import { formatVnd, vneidFetch } from '@/lib/vneid/client';
+import { usePollBudget } from '@/lib/polling';
+import { PollStatusNotice } from '@/components/signing/PollStatusNotice';
+import { useInFlight } from '@/lib/useInFlight';
 import {
   SETTLED_ORDER_STATUSES,
   clearPendingOrder,
@@ -17,9 +20,8 @@ import {
   notifyOrderUpdated,
 } from '@/lib/vneid/pendingOrder';
 
+/** Polled for ~5 minutes (lib/polling.ts), then "Cập nhật trạng thái". */
 const POLL_MS = 3000;
-/** Stop polling a still-open order after this long (the signing tab keeps polling). */
-const MAX_POLL_MS = 2 * 60_000;
 
 type View =
   | { kind: 'checking' }
@@ -43,6 +45,10 @@ type View =
 export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }) {
   const { t } = useTranslation();
   const [view, setView] = useState<View>({ kind: 'checking' });
+  const pollBudget = usePollBudget('payment-return', POLL_MS);
+  const takePoll = pollBudget.take;
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshLock = useInFlight();
 
   const load = useCallback(async (orderId: string): Promise<CreditOrder | null> => {
     try {
@@ -66,7 +72,6 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
     }
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const startedAt = Date.now();
     const tick = async () => {
       const order = await load(pending.orderId);
       if (stopped) return;
@@ -77,14 +82,31 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
         notifyOrderUpdated();
         if (SETTLED_ORDER_STATUSES.has(order.status)) return;
       }
-      if (Date.now() - startedAt < MAX_POLL_MS) timer = setTimeout(() => void tick(), POLL_MS);
+      if (takePoll()) timer = setTimeout(() => void tick(), POLL_MS);
     };
     void tick();
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
     };
-  }, [load]);
+  }, [load, takePoll]);
+
+  /** "Cập nhật trạng thái": one read of the order. */
+  const refreshOnce = async () => {
+    const pending = getPendingOrder();
+    if (!pending || !refreshLock.start()) return;
+    setRefreshing(true);
+    try {
+      const order = await load(pending.orderId);
+      if (order) {
+        setView({ kind: 'order', order });
+        notifyOrderUpdated();
+      }
+    } finally {
+      setRefreshing(false);
+      refreshLock.end();
+    }
+  };
 
   const order = view.kind === 'order' ? view.order : null;
   const status = order?.status;
@@ -143,6 +165,13 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
                   </dl>
                 )}
               </div>
+            )}
+            {pollBudget.exhausted && order && !SETTLED_ORDER_STATUSES.has(order.status) && (
+              <PollStatusNotice
+                className="mt-4 text-left"
+                refreshing={refreshing}
+                onRefresh={() => void refreshOnce()}
+              />
             )}
             <div className="mt-6 flex flex-col gap-2">
               <Link

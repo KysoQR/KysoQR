@@ -42,7 +42,7 @@ info:
       `detail` only appears on `502` errors from routes that call CAS; it's absent when the error didn't come from CAS and wasn't a timeout.
     - **Per-IP rate limits** (sign/request 20, sign/status 60, sign/download 20, verify/upload 20, verify/signing-round 10 requests / 60 seconds and 60 requests / hour;
       the VNeID routes state their own limits).
-      Exceeding one → `429 RATE_LIMITED` with a `Retry-After` header. With `TRUSTED_IP_HEADER` set (VPS behind nginx: `x-real-ip`) the IP is read from that header only; otherwise from `CF-Connecting-IP`, then the last entry of `X-Forwarded-For`.
+      Exceeding one → `429 RATE_LIMITED` with a `Retry-After` header. With `TRUSTED_IP_HEADER` set (VPS behind nginx: `x-real-ip`) the IP is read from that header only; otherwise from `CF-Connecting-IP` on Cloudflare Workers, and from the last entry of `X-Forwarded-For` anywhere else (`CF-Connecting-IP` is ignored there: any client can send it).
       Counters live in each server process's memory. Not the same as `429 CAS_RATE_LIMITED` (CAS limiting KysoQR's account; `Retry-After` only when CAS sends one).
     - **Missing CAS configuration:** every route that calls CAS returns `500 CAS_NOT_CONFIGURED` if the server lacks `CAS_ESIGN_BASE_URL`, `CAS_ESIGN_CLIENT_ID` or `CAS_ESIGN_API_KEY`. `POST /api/verify/upload` doesn't need them.
 
@@ -56,6 +56,11 @@ info:
     | `POST /api/sign/request` | `POST /esign/request-document` (multipart) | 30 seconds |
     | `GET /api/sign/status` | `POST /esign/request-status` | 10 seconds |
     | `GET /api/sign/download` | `POST /esign/download-file` | 30 seconds |
+    | `POST /api/sign/link` | `POST /esign/request-status` (`linkToken`) | 10 seconds |
+    | `POST /api/sign/link-file` | `POST /esign/download-file` (`linkToken`) | 30 seconds |
+    | `POST /api/sign/link/certs` | `POST /esign/request-status` (`linkToken`) then `POST /esign/certs/lookup` (`signRequestId` = step id) | 10 seconds |
+    | `POST /api/sign/link/send` | `POST /esign/request-status` (`linkToken`) then `POST /esign/request-document` (`flow=VNEID_STEP`, no file) | 10 + 30 seconds |
+    | `POST /api/sign/link/reject` | `POST /esign/request-status` (`linkToken`) then `POST /esign/request-action` (`REJECT`, step id) | 10 + 10 seconds |
     | `GET /api/verify/signing-round/{orgIdSigned}` | `GET /esign/signing-round/{orgIdSigned}` | 10 seconds |
     | `POST /api/sign/action` | `POST /esign/request-action` | 10 seconds |
     | `POST /api/vneid/credits/check` | `POST /esign/credits/check` | 10 seconds |
@@ -67,7 +72,7 @@ info:
 
     - Headers sent to CAS: `x-client-id` = `CAS_ESIGN_CLIENT_ID`, `x-secret-key` = `CAS_ESIGN_API_KEY`. No automatic retries.
     - CAS's official states: `NEW`, `ACCEPTED`, `REJECTED`, `COMPLETED`. `FAILED`/`CANCELLED`/`CANCELED`/`EXPIRED` are handled defensively only.
-    - `identityKey`/`identityKeyExpiresAt` are only set when `COMPLETED`. `orgIdSigned` and `expiresIn` aren't officially documented by CAS.
+    - `identityKey`/`identityKeyExpiresAt` are only set when `COMPLETED`. `orgIdSigned` is set when `COMPLETED` (always absent for a business workflow — see `workflow.steps[].orgIdSigned`). `expiresIn` isn't officially documented by CAS.
     - Y-axis flip: KysoQR uses the top edge from the page top; CAS uses the bottom edge from the page bottom: `yRatio_CAS = 1 − yRatio − heightRatio` (`SignatureField.toCasConvention()`).
     - `documentName` = file name without `.pdf`, control characters removed, max 240 characters; shorter than 10 gets ` - KysoQR` appended (`lib/documentName.ts`).
     - CAS errors with special handling: HTTP 429 → `CAS_RATE_LIMITED`; `E_SIGN_PERSON_NOT_FOUND` → automatic QR-only resubmit;
@@ -111,10 +116,11 @@ paths:
         CAS pushes the request to the VNeID app, holds 1 credit of the citizen ID, and returns `remoteSign`. No QR-only resubmit.
 
         **Business workflow** (`steps`): 1–10 ordered steps. A `VNEID` step is a person signing with their VNeID certificate via a link CAS emails
-        (requires a 12-digit citizen ID, unique across `VNEID` steps, and an email). A `CASID_ORG` step is the business signing with Cas ID (no ID/email).
+        (requires a 12-digit citizen ID and an email). A `CAS_ID` step is a person signing only with a Cas ID certificate in the Cas ID app (requires a citizen ID that has a Cas ID account; no email or signing page).
+        A `CASID_ORG` step is the business signing with Cas ID (no ID/email). Citizen IDs must not repeat across steps.
         Each step has its own boxes; `signatureFields` is then **not required** and `signType`/`taxCode`/`identificationNumber` are ignored. Not combined with `provider`.
         Returns `qrContent` (valid 3 minutes, `qrExpiresAt`) for the business to confirm with Cas ID; a new QR via `REFRESH_QR`. Track `workflow` in `GET /api/sign/status`.
-        An invalid list → `400 WORKFLOW_STEPS_INVALID`.
+        An invalid list → `400 WORKFLOW_STEPS_INVALID`; a `CAS_ID` step's citizen ID without a Cas ID account (`E_SIGN_PERSON_NOT_FOUND`) → `400 WORKFLOW_SIGNER_NOT_FOUND`.
 
         **Note:** trying this request out creates a real signing request on CAS.
 
@@ -260,6 +266,9 @@ paths:
                 invalid_language:
                   summary: Bad language
                   value: { error: INVALID_LANGUAGE, message: 'language must be "vi" or "en"' }
+                workflow_signer_not_found:
+                  summary: A CAS_ID step's citizen ID has no Cas ID account
+                  value: { error: WORKFLOW_SIGNER_NOT_FOUND, message: 'Không tìm thấy CCCD này trên Cas ID.' }
                 no_file:
                   summary: Missing file
                   value: { error: NO_FILE_UPLOADED, message: 'Missing required "file" field' }
@@ -274,6 +283,7 @@ paths:
             - INVALID_PROVIDER
             - INVALID_VNEID_CREDENTIAL
             - WORKFLOW_STEPS_INVALID
+            - WORKFLOW_SIGNER_NOT_FOUND
         '402':
           $ref: '#/components/responses/VneidCreditRequired'
         '409':
@@ -338,6 +348,9 @@ paths:
         | `FAILED`, `CANCELLED`, `CANCELED` (defensive) | `FAILED` | Stop |
         | `EXPIRED` (defensive) | `EXPIRED` | Stop |
         | anything else | `PENDING` | Keep polling |
+
+        The sign link page (`/s/{linkToken}/`) calls this route with `signRequestId` = the step id `{workflowUuid}-{n}` (from `POST /api/sign/link`)
+        to track the VNeID step's `remoteSign`: poll while `remoteSign.status` is `SENDING`, `WAITING_USER` or `PROCESSING`.
 
         VNeID signing requests also carry `remoteSign` (schema `RemoteSign`): display by `remoteSign.status`, count down to `remoteSign.expiresAt`,
         resend/cancel via `POST /api/sign/action` when `canResend`/`canCancel`.
@@ -495,6 +508,527 @@ paths:
                   summary: CAS timed out
                   value: { error: CAS_DOWNLOAD_FAILED, message: CAS không phản hồi kịp thời. Vui lòng thử lại sau., detail: { timeout: true } }
           x-error-codes: [CAS_DOWNLOAD_FAILED]
+
+  /api/sign/link:
+    post:
+      tags: [Signing]
+      operationId: getSignLinkStatus
+      summary: Check a signing link's citizen ID and say what the link is for
+      description: |
+        First call of the signing page `/s/{linkToken}/` once the signer typed their citizen ID. Calls CAS `POST /esign/request-status`
+        with `linkToken` + `identificationNumber`: checks the citizen ID is this step's signer (a wrong one counts toward CAS's
+        3-try lock) and returns what the link is for. Opening the page itself calls nothing.
+
+        - `mode = SIGN`: this signer's turn; `signRequestId` is the **step's** id (`{workflowUuid}-{n}`), `remoteSign` the state of its VNeID send.
+        - `mode = DOWNLOAD`: the workflow is done; the link only downloads the final copy (`POST /api/sign/link-file`).
+
+        CAS's parent request id is not passed on. Rate limit: 10 requests / 60 seconds per IP, shared with `POST /api/sign/link-file`.
+        The citizen ID is only forwarded, never stored or logged.
+
+        Source: `app/api/sign/link/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkBody'
+      responses:
+        '200':
+          description: What the link is for.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode, signRequestId]
+                properties:
+                  mode:
+                    type: string
+                    enum: [SIGN, DOWNLOAD]
+                    description: '`SIGN`: this signers turn. `DOWNLOAD`: workflow done, final copy only.'
+                  signRequestId:
+                    type: string
+                    description: '`SIGN`: the steps id. `DOWNLOAD`: the parent requests id.'
+                  documentName:
+                    type: [string, 'null']
+                  business:
+                    type: [object, 'null']
+                    properties:
+                      name:
+                        type: [string, 'null']
+                      taxCode:
+                        type: [string, 'null']
+                  step:
+                    type: [object, 'null']
+                    properties:
+                      order:
+                        type: [integer, 'null']
+                      totalSteps:
+                        type: [integer, 'null']
+                      role:
+                        type: [string, 'null']
+                      signer:
+                        type: [string, 'null']
+                      status:
+                        type: [string, 'null']
+                      linkExpiresAt:
+                        type: [string, 'null']
+                        format: date-time
+                      orgIdSigned:
+                        type: [string, 'null']
+                      signatureFields:
+                        type: array
+                        description: "The step's signature boxes (origin **top-left**: `yRatio` = top edge from the page top — flipped from CAS's bottom-left convention). The downloaded file carries no boxes; the signing page draws these while the step is unsigned. Malformed items are skipped."
+                        items:
+                          type: object
+                          required: [page, xRatio, yRatio, widthRatio, heightRatio, fieldType]
+                          properties:
+                            page:
+                              type: integer
+                              minimum: 1
+                            xRatio:
+                              type: number
+                            yRatio:
+                              type: number
+                            widthRatio:
+                              type: number
+                            heightRatio:
+                              type: number
+                            fieldType:
+                              type: string
+                              description: "`SIGNATURE` signature · `INITIAL` initials · `STAMP` stamp."
+                  workflowStatus:
+                    type: [string, 'null']
+                  remoteSign:
+                    type: [object, 'null']
+                    description: '`SIGN` only: the VNeID send of this step (up to `maxSends` = 5, no extra credit).'
+                    properties:
+                      status:
+                        type: string
+                        description: '`NOT_SENT` · `SENDING` · `WAITING_USER` · `PROCESSING` · `COMPLETED` · `EXPIRED` · `FAILED` · `REJECTED` · `CANCELLED`.'
+                      sentAt:
+                        type: [string, 'null']
+                        format: date-time
+                      expiresAt:
+                        type: [string, 'null']
+                        format: date-time
+                      errorCode:
+                        type: [string, 'null']
+                      sendCount:
+                        type: [integer, 'null']
+                      maxSends:
+                        type: [integer, 'null']
+                      canSend:
+                        type: boolean
+              example:
+                mode: SIGN
+                signRequestId: 0e7a5c2b-3f4d-4b8a-9c1e-2d3f4a5b6c7d-2
+                documentName: Hop dong lao dong 2026
+                business: { name: CONG TY DEMO, taxCode: '0312345678' }
+                step: { order: 2, totalSteps: 3, role: Nguoi lao dong, signer: '001******345', status: ACTIVE, linkExpiresAt: '2026-12-17T03:00:00.000Z', orgIdSigned: null, signatureFields: [{ page: 1, xRatio: 0.05, yRatio: 0.8, widthRatio: 0.4, heightRatio: 0.08, fieldType: SIGNATURE }] }
+                workflowStatus: RUNNING
+                remoteSign: { status: NOT_SENT, sentAt: null, expiresAt: null, errorCode: null, sendCount: 0, maxSends: 5, canSend: true }
+        '400':
+          description: "Invalid body, or the citizen ID is not this link's signer (CAS's message says how many tries are left)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                mismatch:
+                  summary: SIGN_LINK_SIGNER_MISMATCH
+                  value: { error: SIGN_LINK_SIGNER_MISMATCH, message: Số CCCD không đúng. Còn 2 lần thử }
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH]
+        '404':
+          description: "The link is wrong, was replaced by a new one, or the workflow stopped."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '410':
+          description: "The link has expired (7 days)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED]
+        '423':
+          description: "The link is locked after 3 wrong citizen IDs."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: "CAS returned another error, timed out, or KysoQR lacks VNeID permission."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_LINK_STATUS_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "The certificate provider or CAS's queue is busy (`VNEID_PROVIDER_BUSY`), or CAS can't read the stored file right now (`SIGN_LINK_FILE_UNAVAILABLE`). Retry later."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
+
+  /api/sign/link-file:
+    post:
+      tags: [Signing]
+      operationId: openSignLinkFile
+      summary: Open the PDF behind a signer's emailed link
+      description: |
+        Backs the page `/s/{linkToken}/`: the link CAS emails to a VNeID signer of a business workflow. The signer types their
+        citizen ID; if it is that step's signer, CAS returns the copy awaiting their signature (earlier steps' signatures in),
+        or the final copy once the workflow is done. Calls CAS `POST /esign/download-file` with `linkToken` + `identificationNumber`.
+
+        3 wrong citizen IDs lock the link (`SIGN_LINK_LOCKED`); the business reopens it with `UNLOCK_LINK` or sends a new one with
+        `NEW_LINK` (`POST /api/sign/action`). No download limit while the link is valid.
+
+        Rate limit: 10 requests / 60 seconds per IP, shared with `POST /api/sign/link`. The citizen ID is only forwarded, never stored or logged.
+
+        Source: `app/api/sign/link-file/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkBody'
+      responses:
+        '200':
+          description: The PDF as binary.
+          headers:
+            Content-Disposition:
+              description: 'Always `inline; filename="document.pdf"`.'
+              schema:
+                type: string
+                example: inline; filename="document.pdf"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Invalid body, or the citizen ID is not this link's signer (CAS's message says how many tries are left).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                mismatch:
+                  summary: SIGN_LINK_SIGNER_MISMATCH
+                  value: { error: SIGN_LINK_SIGNER_MISMATCH, message: CCCD không khớp. Còn 2 lần thử. }
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH]
+        '404':
+          description: The link is wrong or the signing request has ended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '410':
+          description: The link has expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED]
+        '423':
+          description: The link is locked after 3 wrong citizen IDs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS returned another error, timed out, or KysoQR lacks VNeID permission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_LINK_FILE_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "The certificate provider or CAS's queue is busy (`VNEID_PROVIDER_BUSY`), or CAS can't read the stored file right now (`SIGN_LINK_FILE_UNAVAILABLE`). Retry later."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
+
+  /api/sign/link/certs:
+    post:
+      tags: [Signing, VNeID signing]
+      operationId: lookupSignLinkCertificates
+      summary: Look up the step signer's VNeID certificates (sign link page)
+      description: |
+        Step 1 of VNeID signing on the `/s/{linkToken}/` page when `mode = SIGN`. The server finds the step id from `linkToken` + CCCD
+        (`POST /esign/request-status`), then calls `POST /esign/certs/lookup` with `signRequestId` = step id. The browser never sends the
+        step id; one sent in the body is ignored. No credit check (the business already paid). `lookupId` is valid for 15 minutes; only
+        certificates with `selectable = true` can be chosen.
+
+        Rate limit: 10 requests / 60 seconds per IP, shared with `POST /api/sign/link`. The CCCD is only forwarded, never stored or logged.
+
+        Source: `app/api/sign/link/certs/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkBody'
+      responses:
+        '200':
+          description: The signer's certificates.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [certLookup]
+                properties:
+                  certLookup:
+                    $ref: '#/components/schemas/CertLookup'
+        '400':
+          description: "Invalid body, or the CCCD isn't the link's signer."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH]
+        '404':
+          description: "Unknown link, or the signing request has ended."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '409':
+          description: "The link isn't in signing mode (`mode = DOWNLOAD`): the step is signed or the workflow is done."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_NOT_SIGNABLE]
+        '410':
+          description: "The link has expired."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED]
+        '423':
+          description: "The link is locked after 3 wrong CCCD entries."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: "CAS returned another error, timed out, or KysoQR has no VNeID permission."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_LOOKUP_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "The certificate provider or CAS's queue is busy, or CAS can't read the stored file right now. Retry later."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
+
+  /api/sign/link/send:
+    post:
+      tags: [Signing, VNeID signing]
+      operationId: sendSignLinkVneid
+      summary: Send the VNeID signing request for the step (sign link page)
+      description: |
+        Step 2: send the confirmation request to the step signer's VNeID app. The server finds the step id as in `POST /api/sign/link/certs`,
+        then calls `POST /esign/request-document` as multipart **with no file**: `flow=VNEID_STEP`, `provider=VNEID`, `signRequestId` = step id,
+        `identificationNumber`, `lookupId`, `credentialId`. Resending (after `EXPIRED`/`FAILED`/`REJECTED` with `remoteSign.canSend`) is
+        this same call: at most 5 sends per step, free of credits. The signer has 5 minutes to confirm.
+
+        Track it with `GET /api/sign/status?signRequestId=<step id>` every 3–5 seconds.
+
+        Rate limit: 10 requests / 60 seconds per IP, shared with `POST /api/sign/link`. The CCCD is only forwarded, never stored or logged.
+
+        Source: `app/api/sign/link/send/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkSendBody'
+      responses:
+        '200':
+          description: Sent; track `remoteSign` with `GET /api/sign/status`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [signRequestId, remoteSign]
+                properties:
+                  signRequestId:
+                    type: string
+                    example: 0e7a5c2b-3f4d-4b8a-9c1e-2d3f4a5b6c7d-2
+                  remoteSign:
+                    $ref: '#/components/schemas/RemoteSign'
+        '400':
+          description: "Invalid body (including `lookupId`/`credentialId`), or the CCCD isn't the link's signer."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH, INVALID_VNEID_CREDENTIAL]
+        '404':
+          description: "Unknown link, or the signing request has ended."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '409':
+          description: |
+            The link isn't in signing mode (`SIGN_LINK_NOT_SIGNABLE`); the certificate can't be used, pick another (`VNEID_CREDENTIAL_INVALID`);
+            all 5 sends are used, contact the business (`VNEID_SEND_LIMIT`); or the current state doesn't allow a send, read the state again (`ACTION_NOT_ALLOWED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_NOT_SIGNABLE, VNEID_CREDENTIAL_INVALID, VNEID_SEND_LIMIT, ACTION_NOT_ALLOWED]
+        '410':
+          description: "The link has expired (`SIGN_LINK_EXPIRED`), or the `lookupId` passed its 15 minutes, look up again (`VNEID_LOOKUP_EXPIRED`)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED, VNEID_LOOKUP_EXPIRED]
+        '423':
+          description: "The link is locked after 3 wrong CCCD entries."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: "CAS returned another error, timed out, or KysoQR has no VNeID permission."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_SUBMIT_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "The certificate provider or CAS's queue is busy, or CAS can't read the stored file right now. Retry later."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
+
+  /api/sign/link/reject:
+    post:
+      tags: [Signing, VNeID signing]
+      operationId: rejectSignLinkStep
+      summary: Decline the VNeID step (sign link page)
+      description: |
+        The VNeID step's signer declines on the `/s/{linkToken}/` page (`mode = SIGN`). The server finds the step id as in
+        `POST /api/sign/link/certs`, then calls `POST /esign/request-action` with `action = REJECT`, `signRequestId` = step id,
+        `identificationNumber` and `reason`. Declining **stops the whole workflow** (the business gets no credit back), so the page asks
+        for confirmation first. CAS puts `reason` in the stop email. Allowed while the signer is still asked to confirm in the VNeID app (`WAITING_USER`);
+        not possible once the VNeID send carries a signature (`ACTION_NOT_ALLOWED`).
+        Once CAS accepts it, `workflow.status` goes `STOPPING`, then `STOPPED`.
+
+        Rate limit: 10 requests / 60 seconds per IP, shared with `POST /api/sign/link`. The CCCD is only forwarded, never stored or logged.
+
+        Source: `app/api/sign/link/reject/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkRejectBody'
+      responses:
+        '200':
+          description: Declined; the workflow stops.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rejected]
+                properties:
+                  rejected:
+                    type: boolean
+                    const: true
+        '400':
+          description: "Invalid body (including `reason`), or the CCCD isn't the link's signer."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH, INVALID_REJECT_REASON]
+        '404':
+          description: "Unknown link, or the workflow has stopped."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '409':
+          description: "The link isn't in signing mode (`SIGN_LINK_NOT_SIGNABLE`), or the step can't be declined anymore: it's signed or the workflow stopped (`ACTION_NOT_ALLOWED`)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_NOT_SIGNABLE, ACTION_NOT_ALLOWED]
+        '410':
+          description: "The link has expired."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED]
+        '423':
+          description: "The link is locked after 3 wrong CCCD entries."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: "CAS returned another error, timed out, or KysoQR has no VNeID permission."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_ACTION_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "The certificate provider or CAS's queue is busy, or CAS can't read the stored file right now. Retry later."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
 
   /api/sign/action:
     post:
@@ -690,7 +1224,7 @@ paths:
       operationId: checkVneidCredits
       summary: Check whether a citizen ID has a VNeID signing credit
       description: |
-        Calls CAS `POST /esign/credits/check`. Yes/no only; CAS never returns the balance.
+        Calls CAS `POST /esign/credits/check`: yes/no, plus `availableCredits` when CAS sends it.
         Credits belong to the citizen ID (no Cas ID account needed); each send to VNeID uses 1 credit.
 
         Rate limit: 20 requests / 60 seconds per IP. The citizen ID is only forwarded, never stored or logged.
@@ -714,7 +1248,11 @@ paths:
                   hasCredit:
                     type: boolean
                     description: '`true` when the citizen ID has enough credit for 1 VNeID signing.'
-              example: { hasCredit: false }
+                  availableCredits:
+                    type: integer
+                    minimum: 0
+                    description: 'Credits usable right now (credits held for a VNeID send still in progress already deducted). Omitted when CAS does not send it.'
+              example: { hasCredit: true, availableCredits: 3 }
         '400':
           $ref: '#/components/responses/InvalidCccd'
         '429':
@@ -1025,7 +1563,7 @@ paths:
       summary: Verify the signatures in a PDF
       description: |
         Cryptographically verifies every digital signature in a PDF: the CMS signature, content integrity, the certificate chain up
-        to a trusted root CA (fetching intermediates via AIA) and revocation status (OCSP/CRL). **Independent of CAS**, needs no env vars,
+        to a trusted root CA (intermediates taken from the CMS, a bundled set, or fetched via AIA) and revocation status (OCSP/CRL). **Independent of CAS**, needs no env vars,
         and verifies PDFs signed by any system.
 
         - A file with no signatures → `{ "signatures": [] }`.
@@ -1039,7 +1577,7 @@ paths:
         | Signing device | USB token, HSM / remote signing (e.g. Cas ID), SIM PKI — all verified the same way | — |
         | Format (SubFilter) | `adbe.pkcs7.detached`, `ETSI.CAdES.detached` | Anything else, e.g. `ETSI.RFC3161` (document timestamp) → `UNSUPPORTED_SUBFILTER` for that entry only |
         | Key / digest | RSA with SHA-256/384/512 (SHA-1 only for signatures without signed attributes) | ECDSA and other keys → `UNSUPPORTED_ALGORITHM` |
-        | Trusted CAs | Chains to a bundled Vietnam National Root CA (MIC; NEAC: USB token, remote signing, Mobile PKI); intermediates fetched via AIA | Other roots → `ROOT_NOT_TRUSTED` |
+        | Trusted CAs | Chains to a bundled Vietnam National Root CA (MIC; NEAC: USB token, remote signing, Mobile PKI); intermediates fetched via AIA, or bundled when the certificate has no `caIssuers` URL (e.g. CMC-CA RS) | Other roots → `ROOT_NOT_TRUSTED` |
         | Timestamps / LTV | — | Not validated |
 
         Source: `app/api/verify/upload/route.ts`, `lib/verification/verifyPdfSignatures.ts`, `lib/verification/certChainVerifier.ts`, `lib/verification/revocationChecker.ts`.
@@ -1130,7 +1668,10 @@ paths:
                 no_file:
                   summary: Missing file
                   value: { error: NO_FILE_UPLOADED, message: 'Missing required "file" field' }
-          x-error-codes: [INVALID_MULTIPART, NO_FILE_UPLOADED, FILE_TOO_LARGE, INVALID_PDF]
+                too_many_signatures:
+                  summary: 'The file carries more than 30 signatures. The whole file is refused (not verified partly), so a file stuffed with hundreds of signatures cannot tie the server up.'
+                  value: { error: TOO_MANY_SIGNATURES, message: 'The PDF carries 31 signatures; at most 30 can be verified' }
+          x-error-codes: [INVALID_MULTIPART, NO_FILE_UPLOADED, FILE_TOO_LARGE, INVALID_PDF, TOO_MANY_SIGNATURES]
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -1146,6 +1687,23 @@ paths:
                   summary: Verification failed
                   value: { error: VERIFICATION_FAILED, message: Failed to verify the uploaded PDF }
           x-error-codes: [VERIFICATION_FAILED]
+        '503':
+          description: 'The server is busy: 4 verifications already run at once, or this one took over 45 seconds. Comes with `Retry-After`; retry later.'
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                busy:
+                  summary: Too many verifications in progress
+                  value: { error: SERVER_BUSY, message: 'Too many verifications in progress, please retry shortly' }
+                timeout:
+                  summary: Verification took over 45 seconds
+                  value: { error: VERIFICATION_TIMEOUT, message: 'Verification took too long, please retry later' }
+          x-error-codes: [SERVER_BUSY, VERIFICATION_TIMEOUT]
 
   /api/verify/signing-round/{orgIdSigned}:
     get:
@@ -1317,6 +1875,49 @@ components:
       x-error-codes: [VNEID_PROVIDER_BUSY]
 
   schemas:
+    SignLinkBody:
+      type: object
+      required: [linkToken, identificationNumber]
+      properties:
+        linkToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{20,100}$'
+          description: 'Token from the emailed link `/s/{linkToken}/`.'
+        identificationNumber:
+          type: string
+          description: 'The signer''s citizen ID (12 digits; spaces allowed).'
+    SignLinkSendBody:
+      type: object
+      description: As `SignLinkBody`, plus the certificate chosen from `POST /api/sign/link/certs`.
+      required: [linkToken, identificationNumber, lookupId, credentialId]
+      properties:
+        linkToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{20,100}$'
+        identificationNumber:
+          type: string
+        lookupId:
+          type: string
+          pattern: '^[A-Za-z0-9-]{1,64}$'
+          description: "`lookupId` from `POST /api/sign/link/certs` (15 minutes)."
+        credentialId:
+          type: string
+          maxLength: 64
+          description: "`credentialId` of the chosen certificate (`selectable = true`)."
+    SignLinkRejectBody:
+      type: object
+      description: As `SignLinkBody`, plus the reason for declining.
+      required: [linkToken, identificationNumber]
+      properties:
+        linkToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{20,100}$'
+        identificationNumber:
+          type: string
+        reason:
+          type: string
+          maxLength: 500
+          description: Why the signer declines, optional, at most 500 characters (after trimming).
     ApiError:
       type: object
       description: Shared body of every JSON error.
@@ -1820,13 +2421,14 @@ components:
           description: |
             `SENDING` sending · `WAITING_USER` waiting for the signer to confirm in the VNeID app · `EXPIRED` timed out, can resend ·
             `PROCESSING` signature received, embedding · `COMPLETED` signed · `REJECTED` the signer declined ·
-            `FAILED` failed, see `errorCode` · `CANCELLED` cancelled · `CANCELLING` cancelling (only right after `CANCEL`).
+            `FAILED` failed, see `errorCode` · `CANCELLED` cancelled · `CANCELLING` cancelling (only right after `CANCEL`) ·
+            `NOT_SENT` a business workflow's VNeID step that was never sent.
         sendCount:
           type: [integer, 'null']
           description: Sends so far.
         maxSends:
           type: [integer, 'null']
-          description: Maximum sends (3).
+          description: Maximum sends (3 for personal signing, 5 for a business workflow's VNeID step).
         sentAt:
           type: [string, 'null']
           format: date-time
@@ -1838,6 +2440,9 @@ components:
           type: boolean
         canCancel:
           type: boolean
+        canSend:
+          type: boolean
+          description: The business workflow's VNeID step can be sent (again) with `POST /api/sign/link/send` (never sent, or the last send is `EXPIRED`/`FAILED`/`REJECTED` with sends left out of 5).
         nextSendCredits:
           type: [integer, 'null']
           description: Credits a resend would cost (`0` = free).
@@ -1877,7 +2482,7 @@ components:
             - type: 'null'
         workflow:
           type: [object, 'null']
-          description: 'After `CANCEL` on a business workflow: `CANCELLING`.'
+          description: 'After `CANCEL` on a business workflow: `CANCELLING`; after `REJECT`: `STOPPING`.'
           properties:
             status:
               type: string
@@ -1903,8 +2508,8 @@ components:
       properties:
         method:
           type: string
-          enum: [VNEID, CASID_ORG]
-          description: '`VNEID`: a person signs with their VNeID certificate via an emailed link. `CASID_ORG`: the business signs with Cas ID.'
+          enum: [VNEID, CAS_ID, CASID_ORG]
+          description: '`VNEID`: a person signs with their VNeID certificate — via an emailed link without a Cas ID account, or in the Cas ID app with one. `CAS_ID`: a person signs only with a Cas ID certificate in the Cas ID app (no signing page, no VNeID); the citizen ID must have a Cas ID account. `CASID_ORG`: the business signs with Cas ID.'
         role:
           type: string
           maxLength: 100
@@ -1912,12 +2517,12 @@ components:
         identificationNumber:
           type: string
           pattern: '^\d{12}$'
-          description: '12-digit citizen ID. Required for `VNEID`, unique across `VNEID` steps; not sent for `CASID_ORG`.'
+          description: '12-digit citizen ID, unique across steps. Required for `VNEID` and `CAS_ID`; not sent for `CASID_ORG`.'
         email:
           type: string
           maxLength: 255
           format: email
-          description: 'Email that receives the signing link. Required for `VNEID`; not sent for `CASID_ORG`.'
+          description: 'Email that receives the signing link. Required for `VNEID`; not sent for `CAS_ID`/`CASID_ORG`.'
         signatureFields:
           type: array
           minItems: 1
@@ -1934,7 +2539,7 @@ components:
           example: BUSINESS
         status:
           type: string
-          description: '`AWAITING_AUTH` waiting for the business to confirm via QR · `RUNNING` signing · `COMPLETED` done · `STOPPED` someone refused · `EXPIRED` expired · `CANCELLED` cancelled · `CANCELLING` being cancelled.'
+          description: '`AWAITING_AUTH` waiting for the business to confirm via QR · `RUNNING` signing · `COMPLETED` done · `STOPPED` someone refused · `EXPIRED` expired · `CANCELLED` cancelled · `CANCELLING` being cancelled · `STOPPING` stopping (right after a signer refuses, then `STOPPED`).'
         currentStep:
           type: integer
           description: Step being signed (0 before confirmation).
@@ -1983,10 +2588,10 @@ components:
           type: [string, 'null']
         method:
           type: string
-          enum: [VNEID, CASID_ORG]
+          enum: [VNEID, CAS_ID, CASID_ORG]
         status:
           type: string
-          description: '`WAITING` not its turn yet · `ACTIVE` link sent, waiting · `LOCKED` link locked after 3 wrong ID entries · `SENT` sent to VNeID · `SIGNED` signed · `REJECTED` refused · `EXPIRED` expired · `CANCELLED` cancelled.'
+          description: '`WAITING` not its turn yet · `ACTIVE` its turn, waiting (via `notifyChannel`) · `LOCKED` link locked after 3 wrong ID entries · `SENT` sent to VNeID · `SIGNED` signed · `REJECTED` refused · `EXPIRED` expired · `CANCELLED` cancelled.'
         signer:
           type: [string, 'null']
           description: 'Masked citizen ID, e.g. `001******345`.'
@@ -1996,6 +2601,9 @@ components:
         signedAt:
           type: [string, 'null']
           format: date-time
+        orgIdSigned:
+          type: [string, 'null']
+          description: 'Code printed on this step''s signature box, for `GET /api/verify/signing-round/{orgIdSigned}`. Set when `status = SIGNED`.'
         rejectReason:
           type: [string, 'null']
         locked:
@@ -2003,6 +2611,10 @@ components:
         linkExpiresAt:
           type: [string, 'null']
           format: date-time
+        notifyChannel:
+          type: [string, 'null']
+          enum: [CAS_ID, EMAIL, null]
+          description: "How CAS told the signer it is their turn; `null` until the step starts. `CAS_ID`: the signer already has a Cas ID (always for `CAS_ID`/`CASID_ORG`) — notified and signs in the Cas ID app, no email or signing link (`UNLOCK_LINK`/`NEW_LINK` do not apply). `EMAIL`: a `VNEID` signer without a Cas ID — gets an email with the `/s/{linkToken}` link."
         remoteSign:
           type: [object, 'null']
           properties:

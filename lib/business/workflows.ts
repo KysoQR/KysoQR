@@ -1,5 +1,9 @@
 import type { SignatureFieldProps } from '../domain/SignatureField';
-import type { WorkflowStepMethod } from '../cas/CasProvider';
+import {
+  WORKFLOW_STEP_METHODS,
+  methodTakesCccd,
+  type WorkflowStepMethod,
+} from '../cas/CasProvider';
 import { MAX_WORKFLOW_STEPS, isValidEmail } from './workflowSteps';
 
 /**
@@ -9,7 +13,7 @@ import { MAX_WORKFLOW_STEPS, isValidEmail } from './workflowSteps';
  * `steps` payload for POST /api/sign/request. Pure: no React, no storage.
  */
 
-export type RoleKey = 'employee' | 'director' | 'company' | 'handoverFrom' | 'handoverTo';
+export type RoleKey = 'employee' | 'director' | 'company';
 
 export interface WorkflowTemplateStep {
   /** i18n: business.roles.{roleKey} */
@@ -27,29 +31,33 @@ export interface WorkflowTemplate {
 /** Fixed by product decision: no "custom" template (order can still change). */
 export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
-    key: 'labor_contract',
-    steps: [
-      { roleKey: 'employee', method: 'VNEID' },
-      { roleKey: 'director', method: 'VNEID' },
-      { roleKey: 'company', method: 'CASID_ORG' },
-    ],
+    key: 'employee',
+    steps: [{ roleKey: 'employee', method: 'VNEID' }],
   },
   {
-    key: 'contract_annex',
+    key: 'employee_company',
     steps: [
       { roleKey: 'employee', method: 'VNEID' },
       { roleKey: 'company', method: 'CASID_ORG' },
     ],
   },
   {
-    key: 'handover_minutes',
+    key: 'employee_director_company',
     steps: [
-      { roleKey: 'handoverFrom', method: 'VNEID' },
-      { roleKey: 'handoverTo', method: 'VNEID' },
+      { roleKey: 'employee', method: 'VNEID' },
+      // Directors usually sign with Cas ID; the composer may switch to VNeID.
+      { roleKey: 'director', method: 'CAS_ID' },
       { roleKey: 'company', method: 'CASID_ORG' },
     ],
   },
 ];
+
+/** Roles whose signing method the composer may switch (VNEID ⇄ CAS_ID);
+ * the others keep their template's method. */
+export const METHOD_CHOOSABLE_ROLES: ReadonlySet<RoleKey> = new Set<RoleKey>([
+  'employee',
+  'director',
+]);
 
 export const DEFAULT_TEMPLATE_KEY = WORKFLOW_TEMPLATES[0]!.key;
 
@@ -58,8 +66,6 @@ export const ROLE_COLORS: Record<RoleKey, string> = {
   employee: '#2563eb',
   director: '#9333ea',
   company: '#00a85e',
-  handoverFrom: '#2563eb',
-  handoverTo: '#9333ea',
 };
 
 export function templateByKey(key: string | null | undefined): WorkflowTemplate | null {
@@ -105,6 +111,18 @@ export function draftHasInput(draft: ComposeDraft): boolean {
   return draft.signers.some((s) => s.cccd !== '' || s.email.trim() !== '');
 }
 
+/** The choices of the method toggle, in display order. */
+export const CHOOSABLE_METHODS = [
+  'VNEID',
+  'CAS_ID',
+] as const satisfies readonly WorkflowStepMethod[];
+
+/** Whether this signer is identified by CCCD: VNeID and personal Cas ID
+ * signers; not the business (CASID_ORG). */
+export function needsCccd(signer: Pick<ComposeSigner, 'method'>): boolean {
+  return methodTakesCccd(signer.method);
+}
+
 /** Moves the signer at `from` to `to` (both clamped), returning a new list. */
 export function moveSigner(signers: ComposeSigner[], from: number, to: number): ComposeSigner[] {
   const last = signers.length - 1;
@@ -140,7 +158,7 @@ export function composeIssues(
   const firstByCccd = new Map<string, number>();
   draft.signers.forEach((signer, index) => {
     const list: SignerIssue[] = [];
-    if (signer.method === 'VNEID') {
+    if (needsCccd(signer)) {
       if (signer.cccd === '') list.push({ kind: 'cccdMissing' });
       else if (!/^\d{12}$/.test(signer.cccd)) list.push({ kind: 'cccdIncomplete' });
       else {
@@ -148,6 +166,8 @@ export function composeIssues(
         if (earlier !== undefined) list.push({ kind: 'cccdDuplicate', step: earlier + 1 });
         else firstByCccd.set(signer.cccd, index);
       }
+    }
+    if (signer.method === 'VNEID') {
       const email = signer.email.trim();
       if (email === '') list.push({ kind: 'emailMissing' });
       else if (!isValidEmail(email)) list.push({ kind: 'emailInvalid' });
@@ -189,9 +209,8 @@ export function buildStepsPayload(
   return draft.signers.map((signer) => ({
     method: signer.method,
     role: roleName(signer.roleKey),
-    ...(signer.method === 'VNEID'
-      ? { identificationNumber: signer.cccd, email: signer.email.trim() }
-      : {}),
+    ...(needsCccd(signer) ? { identificationNumber: signer.cccd } : {}),
+    ...(signer.method === 'VNEID' ? { email: signer.email.trim() } : {}),
     signatureFields: fields
       .filter((field) => field.signer === signer.id)
       .map(({ page, xRatio, yRatio, widthRatio, heightRatio }) => ({
@@ -224,7 +243,7 @@ export function parseStoredSigners(raw: string | null): StoredSigner[] | null {
         typeof (s as StoredSigner).id === 'string' &&
         typeof (s as StoredSigner).roleKey === 'string' &&
         (s as StoredSigner).roleKey in ROLE_COLORS &&
-        ((s as StoredSigner).method === 'VNEID' || (s as StoredSigner).method === 'CASID_ORG')
+        WORKFLOW_STEP_METHODS.includes((s as StoredSigner).method)
     );
     return signers.length > 0 ? signers : null;
   } catch {

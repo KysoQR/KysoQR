@@ -264,6 +264,9 @@
   "permission": {
     "description": "We will generate a QR code for the signer to approve this signing request in the Cas ID app."
   },
+  "polling": {
+    "stopped": "Automatic status updates have stopped."
+  },
   "scan": {
     "videoGuide": {
       "eyebrow": "Video guide",
@@ -298,7 +301,9 @@
     "needUploadForPreview": "Upload a PDF to preview and place the signature.",
     "submit": "Sign document",
     "renderingPreview": "Rendering preview…",
-    "addField": "Choose signature position",
+    "addField": "Add signature position",
+    "rotatedWarning": "Your PDF is rotated {{degrees}} degrees (a scanned file), so the signed file may place signatures off from where you put them. Please check the file or rotate it back to 0 degrees.",
+    "rotatedPages": "Rotated pages: {{pages}}.",
     "removeField": "Remove this box",
     "removeFieldShort": "Remove",
     "dragToMove": "Drag to move",
@@ -312,7 +317,7 @@
       "resizeField": "Resize signature box",
       "pdfPreview": "PDF page preview"
     },
-    "placeFieldFirstHint": "Click \"Choose signature position\" to place a signature box on the PDF, then fill in the signer details here.",
+    "placeFieldFirstHint": "Click \"Add signature position\" to place a signature box on the PDF, then fill in the signer details here.",
     "goToSignerPane": "Go to signing"
   },
   "done": {
@@ -446,6 +451,7 @@
       "validity": "Valid",
       "documentIntegrity": "Document",
       "rootNotTrusted": "Root CA is not in the trusted store.",
+      "revokedChip": "Revoked",
       "revocationUnsupported": "Not supported yet",
       "revocation": {
         "notRevoked": "Certificate has not been revoked",
@@ -456,7 +462,9 @@
     "existingTitle": "Existing signatures in this file",
     "existingEmpty": "This file has no digital signatures yet.",
     "newFieldsTitle": "Signature boxes added",
-    "newFieldsEmpty": "No signature boxes yet. Click \"Choose signature position\" to add one.",
+    "groupEmpty": "No boxes yet.",
+    "ungrouped": "No signer",
+    "newFieldsEmpty": "No signature boxes yet. Click \"Add signature position\" to add one.",
     "invalid": "Invalid",
     "certInfo": "Certificate details",
     "reasonTitle": "Why this signature is invalid",
@@ -482,7 +490,9 @@
     "authMethod": "Method",
     "viewDetails": "View signing details",
     "download": "Download document",
-    "continueSigning": "Sign again"
+    "continueSigning": "Sign again",
+    "business": "Business",
+    "steps": "Each step's signature"
   },
   "signFailed": {
     "rejectedNote": "The signing request was declined in the Cas ID app, so the document was not signed. You can send the request again.",
@@ -520,71 +530,63 @@
       "options": {
         "vneid": {
           "title": "Sign yourself with VNeID",
-          "audiences": [
-            "Individual"
-          ],
+          "audiences": ["Individual"],
           "desc": "For individuals who want to sign quickly with a certificate bought in the VNeID app. The signature is confirmed in VNeID.",
-          "fee": "10.000đ per signing",
-          "feeNote": "Your first signature on kysoqr.com is free"
+          "fee": "10.000đ per VNeID signing"
         },
         "business": {
           "title": "Send for signing via VNeID",
-          "audiences": [
-            "Business",
-            "Individual"
-          ],
+          "audiences": ["Business", "Individual"],
           "desc": "For businesses sending documents to employees to sign on VNeID. Employees confirm in VNeID, the business confirms with Cas ID.",
-          "fee": "10.000đ per signing",
-          "feeNote": "Your first signature on kysoqr.com is free"
+          "fee": "10.000đ per VNeID signing"
         }
       },
       "casIdLink": "Or sign with Cas ID",
       "casIdLinkNote": "· Free signatures with a certificate bought on Cas ID"
     },
     "cccdLabel": "Signer's citizen ID (CCCD)",
-    "cccdHint": "The 12 digits on the signer's citizen ID card.",
+    "cccdPlaceholder": "Enter 12-digit CCCD",
     "cccdIncomplete": "The citizen ID must have 12 digits.",
-    "checkFirst": "Enter the citizen ID and press Sign with VNeID. KysoQR checks the signing credits and opens your certificates to pick from.",
     "result": {
       "certCount_one": "{{count}} certificate on VNeID",
       "certCount_other": "{{count}} certificates on VNeID"
     },
     "noCert": {
-      "title": "No certificate on VNeID yet",
-      "body": "This citizen ID has no usable certificate in the VNeID app. Get one, then check again:",
-      "step1": "Open the VNeID app and go to Digital signature.",
-      "step2": "Pick a provider and follow the steps to get a certificate.",
-      "step3": "Come back here and press Check again.",
-      "creditKept": "Your signing credit is still on this citizen ID; nothing was charged.",
+      "title": "You don't have a certificate on VNeID yet.",
+      "body": "How to register a certificate on VNeID:",
+      "stepLabel": "Step {{n}}:",
+      "step1": "Open the VNeID app",
+      "step2": "Choose Other services",
+      "step3": "Choose Digital signature certificate",
+      "step4": "Register a digital signature certificate",
+      "step5": "Activate the digital signature certificate",
       "recheck": "Check again",
-      "recheckIn": "Check again in {{time}}"
+      "recheckIn": "Check again ({{time}})"
     },
     "submit": "Sign with VNeID",
     "picker": {
       "title": "Choose a certificate to sign with",
-      "intro": "Certificates on VNeID for citizen ID {{cccd}}:",
       "serial": "Serial",
-      "validTo": "Expires",
       "unavailable": "Not usable",
       "cancel": "Cancel",
-      "send": "Send signing request"
+      "send": "Send signing request",
+      "validity": "Validity"
     },
     "waiting": {
       "title": "Waiting for confirmation on VNeID",
+      "signerInfo": "Signing details",
+      "certificate": "Digital certificate",
+      "compactTitle": "Waiting for confirmation",
+      "showGuide": "View guide",
       "intro": "The signing request was sent to the VNeID app of citizen ID {{cccd}}.",
       "introNoCccd": "The signing request was sent to the signer's VNeID app.",
       "step1": "Open the VNeID app on the phone.",
       "step2": "Open the digital signing request notification.",
       "step3": "Confirm and enter the digital signature PIN.",
-      "noDocName": "The VNeID notification does not show the document name.",
       "sending": "Sending to VNeID…",
       "processing": "Confirmed, finishing the signature…",
       "remaining": "left",
-      "sendCount": "Send {{count}}/{{max}}",
-      "notReceived": "Didn't get the notification?",
-      "notReceivedHint": "Check the network connection and allow notifications for VNeID. When the wait time is over you can send the request again.",
-      "cancel": "Cancel request",
-      "cancelling": "Cancelling…"
+      "sendCount": "Send {{count}}/{{max}}"
     },
     "expired": {
       "title": "Confirmation time is over",
@@ -601,6 +603,7 @@
       "VNEID_CERT_INVALID": "The certificate is invalid or has expired.",
       "VNEID_CITIZEN_INFO_INVALID": "The citizen details do not match the certificate.",
       "VNEID_REQUEST_IN_PROGRESS": "This citizen ID already has another signing request waiting. Finish that one first.",
+      "VNEID_PROVIDER_FAILED": "The VNeID provider reported an error while processing the signing request (VNEID_PROVIDER_FAILED).",
       "ESIGN_VNEID_REJECTED": "The signer declined in the VNeID app, so the document was not signed.",
       "ESIGN_VNEID_EXPIRED": "The signer did not confirm on VNeID in time, so the document was not signed.",
       "ESIGN_CERT_PROVIDER_UNAVAILABLE": "The certificate provider is unavailable. Your credit was refunded; please try again later.",
@@ -611,7 +614,9 @@
       "lookupExpired": "The check result has expired. Please press Sign with VNeID to check again.",
       "credentialInvalid": "The chosen certificate can no longer be used. Please check again.",
       "creditRequired": "This citizen ID has no signing credit. Please buy one first.",
-      "generic": "Could not reach the signing service. Please try again."
+      "generic": "Could not reach the signing service. Please try again.",
+      "sendLimit": "All allowed sends are used. Please contact whoever requested your signature.",
+      "actionNotAllowed": "The signing state just changed. Please try again."
     },
     "methodLabel": "Method",
     "methodValue": "VNeID",
@@ -621,6 +626,10 @@
     "payment": {
       "title": "Buy VNeID signing credits",
       "forCccd": "For citizen ID {{cccd}}",
+      "packages": "Credit packages",
+      "packageCount_one": "{{count}} VNeID signing credit",
+      "packageCount_other": "{{count}} VNeID signing credits",
+      "customPackage": "Custom",
       "quantity": "Credits",
       "decrease": "One fewer credit",
       "increase": "One more credit",
@@ -635,13 +644,23 @@
         "buyerTaxCode": "Tax code",
         "buyerAddress": "Address",
         "buyerEmail": "Email for the invoice",
-        "buyerPhone": "Phone number"
+        "buyerPhone": "Phone number",
+        "placeholders": {
+          "buyerName": "Nguyen Van A",
+          "buyerCompanyName": "ABC Co., Ltd.",
+          "buyerTaxCode": "0123456789",
+          "buyerAddress": "Street, ward, province/city",
+          "buyerEmail": "name@company.com",
+          "buyerPhone": "0901 234 567"
+        }
       },
       "create": "Create payment code",
       "creating": "Creating payment code…",
       "scanHint": "Scan the VietQR code with your banking app to pay.",
       "amount": "Amount",
-      "account": "Pay to",
+      "accountNumber": "Account number",
+      "accountName": "Account name",
+      "transferNote": "Transfer note",
       "orderId": "Order",
       "expiresIn": "Payment code expires in {{time}}",
       "openPayos": "Open the payOS payment page",
@@ -667,7 +686,8 @@
         "taxCode": "The tax code must be 10 digits, 10 digits + -3 digits, or 12 digits.",
         "email": "The email address is not valid.",
         "phone": "The phone number must have 8–15 digits."
-      }
+      },
+      "perCredit": "{{price}} / credit"
     },
     "paymentReturn": {
       "kicker": "VNeID signing credit payment",
@@ -686,15 +706,18 @@
       "backToSign": "Back to signing"
     },
     "checking": "Checking…",
-    "placeFieldFirst": "Please place a signature on the document first.",
     "creditsLeft": {
       "label": "Signing credits left:",
       "some": "some left",
+      "count": "{{count}} credit(s)",
       "none": "0 credits"
     }
   },
   "business": {
     "templates": {
+      "employee": "Employee signs",
+      "employee_company": "Employee, then company",
+      "employee_director_company": "Employee, director, then company",
       "labor_contract": "Employment contract",
       "contract_annex": "Contract annex",
       "handover_minutes": "Handover minutes"
@@ -702,12 +725,11 @@
     "roles": {
       "employee": "Employee",
       "director": "Director",
-      "company": "Company",
-      "handoverFrom": "Handing over",
-      "handoverTo": "Receiving"
+      "company": "Company"
     },
     "method": {
       "VNEID": "Signs on VNeID",
+      "CAS_ID": "Signs with Cas ID (personal)",
       "CASID_ORG": "Signs with Cas ID"
     },
     "currentMethod": "Business workflow via VNeID",
@@ -716,26 +738,21 @@
     "compose": {
       "templateLabel": "Workflow template",
       "signersTitle": "Signers, in order",
-      "reorderHint": "Drag, or use the arrows, to change the signing order.",
+      "reorderHint": "Drag to change the signing order.",
       "dragHandle": "Drag to reorder",
-      "moveUp": "Move {{role}} up",
-      "moveDown": "Move {{role}} down",
       "stepBadge": "Step {{n}}",
       "addField": "Box",
       "addFieldAria": "Add a signature box for {{role}}",
-      "fieldCount_one": "{{count}} box",
-      "fieldCount_other": "{{count}} boxes",
       "cccdLabel": "{{role}}'s citizen ID",
       "emailLabel": "Email for {{role}}'s signing link",
-      "emailPlaceholder": "name@company.com",
-      "companyNote": "Verified with Cas ID when you submit",
-      "credits": "Credits needed: {{count}} ({{count}} VNeID signers)",
-      "creditsNote": "Charged to the business's Cas ID credits",
-      "emailNote": "Each VNeID signer gets a signing link by email, in order.",
-      "submit": "Submit for signing via VNeID",
-      "fixFirst": "Each signer needs a unique citizen ID, a valid email and at least 1 box.",
+      "cccdPlaceholder": "Enter 12-digit CCCD",
+      "emailPlaceholder": "Enter email",
+      "submit": "Submit for signing",
       "unassigned": "{{count}} box(es) belong to no signer. Remove them and add again with each signer's “+ Box” button.",
       "switchConfirm": "Switching templates clears the IDs, emails and boxes you've placed. Continue?",
+      "methodLabel": "How {{role}} signs",
+      "methodVneid": "VNeID",
+      "methodCasId": "Cas ID",
       "addingFor": "New boxes belong to: {{role}}"
     },
     "issues": {
@@ -744,11 +761,10 @@
       "cccdDuplicate": "Same citizen ID as step {{step}}.",
       "emailMissing": "Enter the email for the signing link.",
       "emailInvalid": "Invalid email.",
-      "noField": "No signature box yet."
+      "noField": "No signature box yet. Press “+ Box” to place one on the document."
     },
     "qr": {
       "title": "Confirm as the business to submit",
-      "instruction": "Someone authorized by the business scans this code with the Cas ID app.",
       "step1": "Open Cas ID, tap Scan QR",
       "step2": "Choose the submitting business",
       "step3": "Confirm to start sending to signers",
@@ -756,7 +772,6 @@
       "expired": "The QR code has expired.",
       "refresh": "Refresh QR code",
       "credits": "Credits needed: {{count}} · charged to the business's Cas ID",
-      "lockWarning": "Once confirmed, the workflow is locked: signers, order and boxes can't be changed.",
       "waiting": "Waiting for the business to confirm…"
     },
     "workflowStatus": {
@@ -766,7 +781,8 @@
       "STOPPED": "Stopped",
       "EXPIRED": "Expired",
       "CANCELLED": "Cancelled",
-      "CANCELLING": "Cancelling…"
+      "CANCELLING": "Cancelling…",
+      "STOPPING": "Stopping…"
     },
     "stepStatus": {
       "WAITING": "Not their turn yet",
@@ -776,7 +792,8 @@
       "SIGNED": "Signed",
       "REJECTED": "Refused",
       "EXPIRED": "Expired",
-      "CANCELLED": "Cancelled"
+      "CANCELLED": "Cancelled",
+      "ACTIVE_CAS_ID": "Waiting to sign in Cas ID"
     },
     "status": {
       "dialogTitle": "Workflow status",
@@ -795,22 +812,21 @@
       "linkSent": "A new link was emailed.",
       "cancel": "Cancel request",
       "cancelConfirm": "Cancel this workflow? Signers who haven't signed won't be able to.",
-      "cancelYes": "Cancel request",
-      "cancelNo": "Keep it",
-      "creditsUsed": "{{count}} credit(s) used",
+      "cancelYes": "Confirm",
+      "cancelNo": "Close",
       "viewDetails": "View signing details",
       "reopenQr": "Show the QR code again",
       "endedTitle": "The workflow has ended",
-      "stoppedBody": "A signer refused, so the workflow stopped.",
-      "expiredBody": "The workflow expired before everyone signed.",
-      "cancelledBody": "The workflow was cancelled.",
       "restart": "Submit again from the start",
       "signNewDocument": "Sign a new document",
       "finishing": "Everyone signed. Loading the signed document…",
-      "statusError": "Couldn't update the status yet, retrying…"
+      "statusError": "Couldn't update the status yet, retrying…",
+      "notifiedCasId": "Notified in the Cas ID app",
+      "linkSentTo": "Signing link sent to {{email}}"
     },
     "errors": {
       "WORKFLOW_STEPS_INVALID": "The signer list is invalid. Check the IDs, emails and boxes.",
+      "WORKFLOW_SIGNER_NOT_FOUND": "This citizen ID was not found on Cas ID. Please check it again or register a new Cas ID account.",
       "ACTION_NOT_ALLOWED": "The workflow has moved on. Updating…",
       "REVIEW_TOKEN_INVALID": "The review session has expired. Please scan the QR code again."
     },
@@ -847,13 +863,117 @@
       "prev": "Previous page",
       "next": "Next page",
       "back": "Back to the list",
-      "track": "Track it",
+      "loadingStatus": "Loading the status…",
       "completedAt": "Completed at {{time}}",
       "createdAt": "Submitted at {{time}}",
       "error": "Couldn't load the data. Please try again.",
       "retry": "Try again",
       "taxCode": "Tax code {{taxCode}}",
       "backHome": "Back to home"
+    },
+    "channel": {
+      "CAS_ID": "Signs in Cas ID",
+      "EMAIL": "Signs via email link"
+    }
+  },
+  "signLink": {
+    "kicker": "Document to sign",
+    "title": "Enter your citizen ID to view the document",
+    "body": "This link was sent to you as a signer. Enter your citizen ID (CCCD) to open the document.",
+    "hint": "3 wrong tries lock the link.",
+    "submit": "View document",
+    "loading": "Opening the document…",
+    "documentTitle": "Document to sign",
+    "download": "Download",
+    "pageLabel": "Page {{page}}/{{total}}",
+    "error": {
+      "mismatch": "This citizen ID doesn't match the signer of this link.",
+      "rateLimited": "Too many tries. Please wait a minute and try again.",
+      "generic": "Couldn't open the document. Please try again later.",
+      "network": "Couldn't reach the server. Check your connection and try again.",
+      "unreadable": "Couldn't display the document. Please try again.",
+      "fileUnavailable": "The document can't be read right now. Please try again in a few minutes."
+    },
+    "dead": {
+      "locked": {
+        "title": "This signing link is locked",
+        "body": "The citizen ID was entered wrong more than 3 times. Ask the sender to unlock it or send a new link."
+      },
+      "expired": {
+        "title": "This signing link has expired",
+        "body": "Ask the sender for a new link."
+      },
+      "invalid": {
+        "title": "This signing link isn't valid",
+        "body": "The link is wrong or the signing request has ended. Check the email again or contact the sender."
+      }
+    },
+    "verifying": "Checking…",
+    "retry": "Try again",
+    "file": {
+      "toSign": "Document awaiting your signature",
+      "final": "Final copy of the document",
+      "signed": "The copy with your signature"
+    },
+    "mode": {
+      "sign": "Your turn to sign",
+      "signBody": "This is the copy awaiting your signature, with earlier signers' signatures (if any).",
+      "download": "Signing completed",
+      "downloadBody": "Everyone has signed. You can view and download the final copy."
+    },
+    "info": {
+      "taxCode": "Tax ID",
+      "orgIdSigned": "Your signature's lookup code:",
+      "verify": "Look up the signing",
+      "title": "Document details",
+      "sender": "Sent by",
+      "signDeadline": "Sign by"
+    },
+    "sign": {
+      "title": "Sign the document with VNeID",
+      "intro": "Press Sign with VNeID, pick your certificate, then confirm in the VNeID app within 5 minutes.",
+      "checking": "Checking your certificates…",
+      "sending": "Sending the signing request…",
+      "resend": "Send the signing request again",
+      "rejected": "The signing request was declined in the VNeID app.",
+      "expired": "You didn't confirm in the VNeID app within 5 minutes.",
+      "failed": "The signature didn't go through.",
+      "ended": "All sends for this step are used. Please contact whoever requested your signature.",
+      "failedCode": "Signing did not complete (error code: {{code}}).",
+      "cannotResend": "This step's signing request cannot be sent again right now. Please contact whoever requested your signature.",
+      "sendNotAllowed": "The signing system did not accept this send (ACTION_NOT_ALLOWED). The step's latest status is shown.",
+      "notSignable": "This step isn't waiting for your signature anymore. Please reload the page.",
+      "signedLine": "You've finished signing this document.",
+      "signedTitle": "You've signed this step",
+      "signedBody": "Your signature is now on the document; the signed copy is below. Once the whole workflow is done, open this link again to download the final copy.",
+      "cancelledTitle": "The signing workflow was cancelled",
+      "cancelledBody": "Whoever requested your signature cancelled this workflow. Nothing more to do.",
+      "fetchingSigned": "Fetching the signed copy…",
+      "agree": "I have read and checked the whole document and agree to sign it with a digital signature through the VNeID app."
+    },
+    "reject": {
+      "button": "Decline to sign",
+      "title": "Decline to sign this document?",
+      "warnStop": "The workflow stops; later signers can't sign anymore.",
+      "warnEmail": "The requester gets a stop email.",
+      "warnFinal": "This can't be undone.",
+      "reasonLabel": "Reason (optional)",
+      "reasonPlaceholder": "E.g. The contract details are wrong",
+      "cancel": "Go back",
+      "confirm": "Decline to sign",
+      "confirming": "Sending…",
+      "failed": "Couldn't send the decline. Please try again.",
+      "notAllowed": "This step can't be declined anymore: it's signed or the workflow stopped.",
+      "doneTitle": "You've declined to sign",
+      "doneLine": "You declined to sign this document.",
+      "doneBody": "The signing workflow has stopped. Whoever requested your signature and everyone who got a link will be told by email."
+    },
+    "downloadShort": "Download",
+    "fields": {
+      "title": "Your signature boxes",
+      "SIGNATURE": "Signature",
+      "INITIAL": "Initials",
+      "STAMP": "Stamp"
     }
   }
 }

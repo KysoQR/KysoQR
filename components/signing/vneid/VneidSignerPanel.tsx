@@ -9,6 +9,8 @@ import {
   cccdDigits,
   formatCccd,
   formatCountdown,
+  NO_CERT_RECHECK_MS,
+  noCertWindowStart,
   isCompleteCccd,
   postJson,
   vneidErrorKey,
@@ -18,6 +20,7 @@ import { VneidCertificatePicker } from './VneidCertificatePicker';
 import { VneidNoCertificate } from './VneidNoCertificate';
 import { VneidPaymentDialog } from './VneidPaymentDialog';
 import { useCountdown } from './useCountdown';
+import { useInFlight } from '@/lib/useInFlight';
 
 /** What the wizard needs to submit a VNeID round. */
 export interface VneidSubmitInput {
@@ -25,14 +28,14 @@ export interface VneidSubmitInput {
   lookupId: string;
   credentialId: string;
   issuer: string | null;
+  /** The chosen certificate, shown on the waiting pane. */
+  certificate: VneidCertificate;
 }
 
 /** The submit's result as far as this panel cares: null = done (or an
  * error the wizard shows itself), else the API's error code. */
 export type VneidSubmitError = string | null;
 
-/** Wait before "Kiểm tra lại" unlocks on 1.3a (no certificate yet). */
-const RECHECK_DELAY_MS = 30_000;
 /** Used when a 429 carries no Retry-After. */
 const DEFAULT_RETRY_AFTER_S = 60;
 
@@ -46,8 +49,8 @@ type CheckState =
 
 /**
  * Right-pane signer section for "Tự ký qua VNeID" (1.1 -> 1.2). Shown as soon
- * as a file is loaded; one button, "Ký qua VNeID", disabled (with a red note)
- * until a box is placed and the CCCD (digits only, 4-4-4) has 12 digits.
+ * as a file is loaded; under the CCCD a "Thêm vị trí ký" button (the PDF pane
+ * already counts the boxes); one button, "Ký qua VNeID", disabled until a box is placed and the CCCD (digits only, 4-4-4) has 12 digits.
  * Pressing it runs the credits check, then -- with a credit -- the
  * certificate lookup, and goes straight on:
  * - no credit: opens the payment dialog (paid -> check again -> picker);
@@ -58,12 +61,19 @@ type CheckState =
  */
 export function VneidSignerPanel({
   canSign,
+  canAddField,
+  onAddField,
   submitting,
   pricing,
   onSubmit,
 }: {
   /** A file is loaded and at least one box is placed. */
   canSign: boolean;
+  /** The PDF is ready for a new box (same as the toolbar button). */
+  canAddField: boolean;
+  /** Same as the toolbar's "Thêm vị trí ký": drops a box on the visible page.
+   * Right under the CCCD so it isn't forgotten on the way to "Ký qua VNeID". */
+  onAddField: () => void;
   submitting: boolean;
   /** VNeID credit pricing; null while loading or not on sale. */
   pricing: CreditPricing | null;
@@ -71,11 +81,16 @@ export function VneidSignerPanel({
 }) {
   const { t } = useTranslation();
   const [cccd, setCccd] = useState('');
+  /** One credits check + certificate lookup at a time (double clicks on "Ký qua VNeID"). */
+  const checkLock = useInFlight();
+  /** Start of the 5-minute no-certificate window (see NO_CERT_RECHECK_MS), per CCCD. */
+  const noCertSinceRef = useRef<{ cccd: string; at: number } | null>(null);
   const [check, setCheck] = useState<CheckState>({ kind: 'idle' });
-  /** Result of the last credits check for this CCCD. CAS only says whether
-   * at least one credit is left, never the balance -- so "0 lượt" or
-   * "còn lượt ký". null = not checked yet. */
+  /** Result of the last credits check for this CCCD. null = not checked yet. */
   const [hasCredit, setHasCredit] = useState<boolean | null>(null);
+  /** Credits usable right now, when CAS sent `availableCredits` -- else the
+   * panel falls back to "còn lượt ký" / "0 lượt". */
+  const [availableCredits, setAvailableCredits] = useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const complete = isCompleteCccd(cccd);
@@ -111,26 +126,40 @@ export function VneidSignerPanel({
   /** Credits check + certificate lookup; `openNext` then opens what comes
    * next (payment dialog or certificate picker). */
   const runCheck = async (openNext = true) => {
-    if (!complete || checking) return;
+    if (!complete || checking || !checkLock.start()) return;
+    try {
+      await doCheck(openNext);
+    } finally {
+      checkLock.end();
+    }
+  };
+
+  const doCheck = async (openNext: boolean) => {
     setCheck({ kind: 'checking' });
     try {
-      const credits = await postJson<{ hasCredit?: boolean }>('/api/vneid/credits/check', {
-        identificationNumber: cccd,
-      });
+      const credits = await postJson<{ hasCredit?: boolean; availableCredits?: number }>(
+        '/api/vneid/credits/check',
+        { identificationNumber: cccd }
+      );
       if (!credits.ok) return failWith(credits);
       setHasCredit(Boolean(credits.data.hasCredit));
+      setAvailableCredits(
+        typeof credits.data.availableCredits === 'number' ? credits.data.availableCredits : null
+      );
       if (!credits.data.hasCredit) {
         setCheck({ kind: 'noCredit' });
         if (openNext) setPaymentOpen(true);
         return;
       }
 
+      const lookedUpAt = Date.now();
       const lookup = await postJson<{ certLookup?: CertLookupResult }>('/api/vneid/certs/lookup', {
         identificationNumber: cccd,
       });
       if (!lookup.ok) {
         if (lookup.data.error === 'VNEID_CREDIT_REQUIRED') {
           setHasCredit(false);
+          setAvailableCredits(null);
           setCheck({ kind: 'noCredit' });
           if (openNext) setPaymentOpen(true);
           return;
@@ -139,8 +168,13 @@ export function VneidSignerPanel({
       }
       const result = lookup.data.certLookup;
       if (!result || !result.certificates.some((cert) => cert.selectable)) {
-        return setCheck({ kind: 'noCert', recheckAt: Date.now() + RECHECK_DELAY_MS });
+        // 5 minutes from the first lookup of this CCCD; a recheck keeps it.
+        const prev = noCertSinceRef.current;
+        const since = noCertWindowStart(prev?.cccd === cccd ? prev.at : null, lookedUpAt);
+        noCertSinceRef.current = { cccd, at: since };
+        return setCheck({ kind: 'noCert', recheckAt: since + NO_CERT_RECHECK_MS });
       }
+      noCertSinceRef.current = null;
       setCheck({ kind: 'ready', lookup: result });
       if (openNext) setPickerOpen(true);
     } catch (err) {
@@ -167,6 +201,7 @@ export function VneidSignerPanel({
       lookupId: check.lookup.lookupId,
       credentialId: certificate.credentialId,
       issuer: certificate.issuer ?? certificate.provider,
+      certificate,
     });
     if (!error) {
       setPickerOpen(false);
@@ -176,6 +211,7 @@ export function VneidSignerPanel({
     if (error === 'VNEID_CREDIT_REQUIRED') {
       setPickerOpen(false);
       setHasCredit(false);
+      setAvailableCredits(null);
       setCheck({ kind: 'noCredit' });
     } else if (error === 'VNEID_LOOKUP_EXPIRED' || error === 'VNEID_CREDENTIAL_INVALID') {
       setPickerOpen(false);
@@ -212,6 +248,7 @@ export function VneidSignerPanel({
               if (next === cccd) return;
               setCccd(next);
               setHasCredit(null);
+              setAvailableCredits(null);
               // TC-CN-009: a different CCCD must be checked again.
               setCheck((current) =>
                 current.kind === 'error' && current.retryAt ? current : { kind: 'idle' }
@@ -224,10 +261,10 @@ export function VneidSignerPanel({
             }}
             inputMode="numeric"
             autoComplete="off"
-            placeholder="0012 3456 7890"
+            placeholder={t('vneid.cccdPlaceholder')}
             disabled={submitting}
             aria-invalid={cccdError ? true : undefined}
-            aria-describedby="vneid-cccd-hint"
+            aria-describedby={cccdError ? 'vneid-cccd-error' : undefined}
             className={`min-w-0 flex-1 rounded-lg border bg-white px-3 py-1.5 font-mono text-sm tracking-wider text-text-main shadow-sm outline-none focus:ring-2 disabled:bg-gray-50 placeholder:font-sans placeholder:text-xs placeholder:tracking-normal ${
               cccdError
                 ? 'border-error-border focus:border-error-text focus:ring-error-text/30'
@@ -235,13 +272,23 @@ export function VneidSignerPanel({
             }`}
           />
         </div>
-        <p
-          id="vneid-cccd-hint"
-          className={`text-[11px] ${cccdError ? 'text-error-text' : 'text-text-muted'}`}
-        >
-          {cccdError ?? t('vneid.cccdHint')}
-        </p>
+        {cccdError && (
+          <p id="vneid-cccd-error" role="alert" className="text-[11px] text-error-text">
+            {cccdError}
+          </p>
+        )}
       </div>
+
+      <button
+        type="button"
+        data-testid="vneid-placement"
+        onClick={onAddField}
+        disabled={!canAddField || submitting}
+        className="inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-primary bg-white px-4 py-2 text-sm font-semibold text-primary-strong transition hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <Icon icon="lucide:plus" className="h-4 w-4" />
+        {t('sign.addField')}
+      </button>
 
       {hasCredit !== null && (
         <p
@@ -249,19 +296,16 @@ export function VneidSignerPanel({
           className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs text-text-secondary"
         >
           <Icon icon="lucide:ticket" className="h-3.5 w-3.5 shrink-0 text-primary-strong" />
-          {t('vneid.creditsLeft.label')}
+          {t('vneid.creditsLeft.label')}{' '}
           <span
             className={`font-semibold ${hasCredit ? 'text-primary-strong' : 'text-error-text'}`}
           >
-            {hasCredit ? t('vneid.creditsLeft.some') : t('vneid.creditsLeft.none')}
+            {!hasCredit
+              ? t('vneid.creditsLeft.none')
+              : availableCredits !== null
+                ? t('vneid.creditsLeft.count', { count: availableCredits })
+                : t('vneid.creditsLeft.some')}
           </span>
-        </p>
-      )}
-
-      {check.kind === 'idle' && (
-        <p className="flex items-start gap-1 text-xs text-primary-strong">
-          <Icon icon="lucide:info" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{t('vneid.checkFirst')}</span>
         </p>
       )}
 
@@ -294,13 +338,6 @@ export function VneidSignerPanel({
         </div>
       )}
 
-      {!canSign && (
-        <p role="alert" className="flex items-start gap-1 text-xs font-medium text-error-text">
-          <Icon icon="lucide:circle-alert" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{t('vneid.placeFieldFirst')}</span>
-        </p>
-      )}
-
       <button
         type="button"
         onClick={handleSignClick}
@@ -325,7 +362,6 @@ export function VneidSignerPanel({
 
       {pickerOpen && ready && (
         <VneidCertificatePicker
-          cccd={cccd}
           certificates={ready.lookup.certificates}
           submitting={submitting}
           onSubmit={(cert) => void handlePick(cert)}

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import Header from '@/components/Header';
 import { HeaderSteps } from '@/components/signing/HeaderSteps';
+import { PdfViewerToolbar } from '@/components/signing/PdfViewerToolbar';
 import { WorkspacePane } from '@/components/signing/WorkspacePane';
 import { ReviewSignedPane } from '@/components/signing/ReviewSignedPane';
 import { QrSignDialog } from '@/components/signing/QrSignDialog';
@@ -36,21 +37,22 @@ import {
 } from '@/lib/business/workflows';
 import { workflowOutcome } from '@/lib/business/workflowStatus';
 import {
+  certSummary,
   maskCccd,
+  parseCertSummary,
   postJson,
   vneidErrorKey,
   remoteSignErrorKey,
   remoteSignOutcome,
   vneidFetch,
   type RemoteSignState,
+  type VneidCertSummary,
 } from '@/lib/vneid/client';
 import { SigningCard } from '@/components/signing/SigningCard';
 import { SigningStepHeader } from '@/components/signing/SigningStepHeader';
 import { ButtonSpinner, InlineSpinner } from '@/components/signing/Spinners';
 import { MAX_SIGN_UPLOAD_SIZE_MB, formatFileSize } from '@/components/signing/constants';
 import SignaturePlacement, {
-  ZOOM_MIN,
-  ZOOM_MAX,
   fieldOrdinals,
   type SignaturePlacementHandle,
 } from '@/components/SignaturePlacement';
@@ -70,9 +72,11 @@ import {
   addRecentSignature,
   getRecentSignatures,
   forgetIdentityKey,
+  hasVerificationCode,
   pendingCode,
   removeRecentSignature,
   replaceRecentSignature,
+  signedLocalCode,
   updateRecentSignature,
   type RecentSignature,
 } from '@/lib/recentSignatures';
@@ -91,8 +95,14 @@ import {
   setSessionItem,
 } from '@/lib/signingSessionStorage';
 import { lookupSigningRound } from '@/lib/signingRoundLookup';
+import { usePollBudget } from '@/lib/polling';
+import { useInFlight } from '@/lib/useInFlight';
+import { PollStatusNotice } from '@/components/signing/PollStatusNotice';
 import type { CreditPricing, SigningRoundDetail, WorkflowView } from '@/lib/cas/CasProvider';
 import type { VerificationResult } from '@/lib/verification/verifyPdfSignatures';
+
+/** /api/sign/status polling interval on the scan step. */
+const STATUS_POLL_MS = 4000;
 
 /**
  * Signing wizard — UI/UX ported from x-sign-web (IntentSigningPage +
@@ -144,6 +154,7 @@ const LS_KEYS = {
   provider: SESSION_KEYS.provider,
   vneidCccd: SESSION_KEYS.vneidCccd,
   vneidIssuer: SESSION_KEYS.vneidIssuer,
+  vneidCert: SESSION_KEYS.vneidCert,
   qrExpiresAt: SESSION_KEYS.qrExpiresAt,
   businessSigners: SESSION_KEYS.businessSigners,
 } as const;
@@ -208,6 +219,7 @@ function clearRoundKeepPendingIdentity() {
   removeSessionItem(LS_KEYS.provider);
   removeSessionItem(LS_KEYS.vneidCccd);
   removeSessionItem(LS_KEYS.vneidIssuer);
+  removeSessionItem(LS_KEYS.vneidCert);
   removeSessionItem(LS_KEYS.qrExpiresAt);
   removeSessionItem(LS_KEYS.businessSigners);
 }
@@ -370,17 +382,9 @@ export function SigningWizard({
   }, [isLgUp, step, review]);
   const [placementVisiblePage, setPlacementVisiblePage] = useState(1);
   const [placementPageCount, setPlacementPageCount] = useState<number | null>(null);
-  /** What's typed in the toolbar's page box while it has focus (`null` = not
-   * editing, show the visible page). Keeps the box editable -- it used to be
-   * bound straight to the visible page, so every keystroke snapped back. */
-  const [pageInputDraft, setPageInputDraft] = useState<string | null>(null);
-  const commitPageInput = () => {
-    const value = Number(pageInputDraft);
-    if (pageInputDraft && Number.isFinite(value) && value >= 1) {
-      signaturePlacementRef.current?.goToPage(value);
-    }
-    setPageInputDraft(null);
-  };
+  /** Pages the PDF turns by itself (page -> 90/180/270), typical of scans:
+   * the signed copy can land boxes off from where they were placed. */
+  const [pageRotations, setPageRotations] = useState<Record<number, number>>({});
   const [placementZoomFactor, setPlacementZoomFactor] = useState(1);
   const [placementCanAddField, setPlacementCanAddField] = useState(false);
 
@@ -392,6 +396,13 @@ export function SigningWizard({
   const [orgIdSigned, setOrgIdSigned] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** One sign request at a time ("Ký", "Gửi yêu cầu ký", "Trình ký", "Thử lại"): no double submit. */
+  const submitLock = useInFlight();
+  /** One "Gửi lại" / business action at a time. */
+  const actionLock = useInFlight();
+  /** One signed-PDF download at a time ("Tải về", "Tiếp tục ký"): each spends
+   * one of the identityKey's ~5 CAS downloads. */
+  const downloadLock = useInFlight();
   const [copied, setCopied] = useState(false);
 
   // --- VNeID (personal) -------------------------------------------------
@@ -410,19 +421,23 @@ export function SigningWizard({
   const [roundProvider, setRoundProvider] = useState<'VNEID' | 'BUSINESS' | null>(null);
   const [remoteSign, setRemoteSign] = useState<RemoteSignState | null>(null);
   const [vneidMaskedCccd, setVneidMaskedCccd] = useState<string | null>(null);
+  /** The certificate signing the VNeID round on screen (waiting pane). */
+  const [vneidCert, setVneidCert] = useState<VneidCertSummary | null>(null);
   /** remoteSign.errorCode of a VNeID round that ended without a signature. */
   const [vneidErrorCode, setVneidErrorCode] = useState<string | null>(null);
   const [vneidAction, setVneidAction] = useState<VneidAction | null>(null);
   const [vneidActionError, setVneidActionError] = useState<string | null>(null);
   /** Bumped to re-poll right away (the VNeID countdown reached 0). */
   const [pollNonce, setPollNonce] = useState(0);
+  /** "Cập nhật trạng thái" clicked: one read is on its way. */
+  const [pollRefreshing, setPollRefreshing] = useState(false);
   /** The last VNeID submit, for "Thử lại" in SignRequestErrorModal. */
   const lastVneidSubmitRef = useRef<VneidSubmitInput | null>(null);
 
   // --- Business workflow ("Doanh nghiệp · Trình ký qua VNeID") ----------
   /** Template, signers in order, their CCCD/email -- kept in memory only. */
   const [businessDraft, setBusinessDraft] = useState<ComposeDraft>(() => draftFromTemplate(DEFAULT_TEMPLATE_KEY));
-  /** The signer the toolbar's "Chọn vị trí ký" adds boxes for. */
+  /** The signer the toolbar's "Thêm vị trí ký" adds boxes for. */
   const [activeSignerId, setActiveSignerId] = useState<string | null>('s1');
   /** The submitted round's signers (order/roles/methods), for colors after
    * submitting and after a reload (the draft itself isn't stored). */
@@ -463,6 +478,20 @@ export function SigningWizard({
         : { kind: 'error', message: result.message || t('signingRound.notFound') }
     );
   }, [orgIdSigned, t]);
+
+  /** "Xem chi tiết" on one step of a signed business workflow. */
+  const handleViewSigningRound = useCallback(
+    async (code: string) => {
+      setVerifyPopup({ kind: 'loading' });
+      const result = await lookupSigningRound(code);
+      setVerifyPopup(
+        result.ok
+          ? { kind: 'result', data: result.data }
+          : { kind: 'error', message: result.message || t('signingRound.notFound') }
+      );
+    },
+    [t]
+  );
 
   // Auto-detect signature(s) already in the uploaded file — silent, courtesy
   // check only; it never gates the main placement/sign flow (matches
@@ -518,6 +547,7 @@ export function SigningWizard({
         setRoundProvider('VNEID');
         setSignMethod('VNEID');
         setVneidMaskedCccd(getSessionItem(LS_KEYS.vneidCccd));
+        setVneidCert(parseCertSummary(getSessionItem(LS_KEYS.vneidCert)));
       } else if (savedProvider === 'BUSINESS') {
         // A business workflow: its status pane, and the popup (the confirm
         // QR while the business hasn't confirmed yet).
@@ -759,9 +789,42 @@ export function SigningWizard({
   const placedFieldItems = useMemo(() => {
     const ordinals = fieldOrdinals(signatureFields);
     return signatureFields
-      .map((field, index) => ({ index, ordinal: ordinals[index] ?? index + 1, page: field.page }))
+      .map((field, index) => ({
+        index,
+        ordinal: ordinals[index] ?? index + 1,
+        page: field.page,
+        groupId: (field as PlacedField).signer,
+      }))
       .sort((x, y) => x.ordinal - y.ordinal);
   }, [signatureFields]);
+  /** Business workflow: that list grouped per signer, in signing order. */
+  const placedFieldGroups = useMemo(
+    () =>
+      signMethod === 'BUSINESS'
+        ? businessSigners.map((signer) => ({
+            id: signer.id,
+            label: t(`business.roles.${signer.roleKey}`),
+            color: ROLE_COLORS[signer.roleKey],
+            method: signer.method,
+          }))
+        : undefined,
+    [signMethod, businessSigners, t]
+  );
+
+  /** "90" / "90, 180" for the warning, plus the pages when not all are turned. */
+  const rotationWarning = useMemo(() => {
+    const entries = Object.entries(pageRotations);
+    if (entries.length === 0) return null;
+    const degrees = [...new Set(entries.map(([, deg]) => deg))].sort((a, b) => a - b).join(', ');
+    const allPages = placementPageCount !== null && entries.length === placementPageCount;
+    const pages = allPages
+      ? null
+      : entries
+          .map(([page]) => Number(page))
+          .sort((a, b) => a - b)
+          .join(', ');
+    return { degrees, pages };
+  }, [pageRotations, placementPageCount]);
 
   // 3 panes, always: signature history (existing signatures + boxes placed
   // so far) on the left, the PDF, the signer pane on the right.
@@ -775,7 +838,7 @@ export function SigningWizard({
     !submitting;
 
   const handleSubmit = useCallback(async () => {
-    if (!file) return;
+    if (!file || !submitLock.start()) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -842,8 +905,9 @@ export function SigningWizard({
       setSubmitError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
+      submitLock.end();
     }
-  }, [file, signatureFields, signerConfig, i18n.language]);
+  }, [file, signatureFields, signerConfig, i18n.language, submitLock]);
 
   // The VNeID price shown in SignMethodDialog / the no-credit state.
   useEffect(() => {
@@ -867,7 +931,7 @@ export function SigningWizard({
    * otherwise -- any other failure shows in SignRequestErrorModal. */
   const handleVneidSubmit = useCallback(
     async (input: VneidSubmitInput): Promise<VneidSubmitError> => {
-      if (!file) return null;
+      if (!file || !submitLock.start()) return null;
       lastVneidSubmitRef.current = input;
       setSubmitting(true);
       setSubmitError(null);
@@ -912,6 +976,8 @@ export function SigningWizard({
         setSessionItem(LS_KEYS.vneidCccd, masked);
         if (input.issuer) setSessionItem(LS_KEYS.vneidIssuer, input.issuer);
         else removeSessionItem(LS_KEYS.vneidIssuer);
+        const cert = certSummary(input.certificate);
+        setSessionItem(LS_KEYS.vneidCert, JSON.stringify(cert));
 
         const code = pendingCode(data.signRequestId);
         void saveSignedPdf(code, file);
@@ -934,6 +1000,7 @@ export function SigningWizard({
         setRoundProvider('VNEID');
         setRemoteSign(remote);
         setVneidMaskedCccd(masked);
+        setVneidCert(cert);
         setVneidErrorCode(null);
         setVneidActionError(null);
         setStatus('PENDING');
@@ -944,9 +1011,10 @@ export function SigningWizard({
         return null;
       } finally {
         setSubmitting(false);
+        submitLock.end();
       }
     },
-    [file, signatureFields, i18n.language, t]
+    [file, signatureFields, i18n.language, t, submitLock]
   );
 
   /** "+ Ô ký" next to a signer: that signer becomes the one new boxes go to,
@@ -968,7 +1036,7 @@ export function SigningWizard({
    * signer's boxes); CAS answers with the QR the business confirms with on
    * Cas ID (3 minutes). Nothing is sent to a signer before that. */
   const handleBusinessSubmit = useCallback(async () => {
-    if (!file) return;
+    if (!file || !submitLock.start()) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -984,7 +1052,10 @@ export function SigningWizard({
       if (!res.ok) {
         console.warn('[sign:request] business workflow failed', data);
         const code = typeof data.error === 'string' ? data.error : undefined;
-        const key = code === 'WORKFLOW_STEPS_INVALID' ? 'business.errors.WORKFLOW_STEPS_INVALID' : vneidErrorKey(code);
+        const key =
+          code === 'WORKFLOW_STEPS_INVALID' || code === 'WORKFLOW_SIGNER_NOT_FOUND'
+            ? `business.errors.${code}`
+            : vneidErrorKey(code);
         setSubmitError(
           key === 'vneid.errors.generic'
             ? (data.message ?? t(key))
@@ -1006,6 +1077,7 @@ export function SigningWizard({
       setSessionItem(LS_KEYS.businessSigners, JSON.stringify(signers));
       removeSessionItem(LS_KEYS.vneidCccd);
       removeSessionItem(LS_KEYS.vneidIssuer);
+      removeSessionItem(LS_KEYS.vneidCert);
 
       const code = pendingCode(data.signRequestId);
       void saveSignedPdf(code, file);
@@ -1036,8 +1108,9 @@ export function SigningWizard({
       setSubmitError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
+      submitLock.end();
     }
-  }, [file, businessDraft, signatureFields, i18n.language, t]);
+  }, [file, businessDraft, signatureFields, i18n.language, t, submitLock]);
 
   /** Shared fetch+error-handling for /api/sign/download — used both to show
    * the inline preview (fetchSignedPdfOnce, below) and to feed a fresh File
@@ -1092,13 +1165,29 @@ export function SigningWizard({
     [downloadSignedPdfBlob]
   );
 
-  // Poll status every 4s while on the scan step.
+  // Poll status every 4s while on the scan step -- for ~5 minutes per round
+  // (a VNeID resend is a new round); then "Cập nhật trạng thái" reads it
+  // once per click (pollNonce) through this same loop, which then stops.
+  const pollKey = signRequestId ? `${signRequestId}:${remoteSign?.sendCount ?? 0}` : null;
+  const pollBudget = usePollBudget(pollKey, STATUS_POLL_MS);
+  const takePoll = pollBudget.take;
   useEffect(() => {
     if (step !== 'scan' || !signRequestId) return;
     let cancelled = false;
     let timeoutId: ReturnType<typeof setTimeout>;
+    const next = (ms: number) => {
+      if (takePoll()) timeoutId = setTimeout(poll, ms);
+    };
 
     const poll = async () => {
+      try {
+        await pollOnce();
+      } finally {
+        if (!cancelled) setPollRefreshing(false);
+      }
+    };
+
+    const pollOnce = async () => {
       try {
         const res = await fetch(
           `/api/sign/status?signRequestId=${encodeURIComponent(signRequestId)}`
@@ -1107,12 +1196,12 @@ export function SigningWizard({
         if (cancelled) return;
         if (!res.ok) {
           if (res.status === 429) {
-            timeoutId = setTimeout(poll, 8000);
+            next(8000);
             return;
           }
           console.warn('[sign:status] poll failed', data);
           setStatusError(data.message ?? 'status error');
-          timeoutId = setTimeout(poll, 6000);
+          next(6000);
           return;
         }
         setStatusError(null);
@@ -1168,6 +1257,23 @@ export function SigningWizard({
               : roundProvider === 'BUSINESS'
                 ? { provider: 'BUSINESS' }
                 : {};
+          // A business workflow has no orgIdSigned of its own: keep each
+          // step's signature (role, method, time, code) for the review pane.
+          const doneWorkflow = (data.workflow ?? null) as WorkflowView | null;
+          const workflowFields: Pick<RecentSignature, 'business' | 'steps'> =
+            roundProvider === 'BUSINESS' && doneWorkflow
+              ? {
+                  business: doneWorkflow.business ?? undefined,
+                  steps: (doneWorkflow.steps ?? []).map((step) => ({
+                    order: step.order,
+                    role: step.role,
+                    method: step.method,
+                    signer: step.signer,
+                    signedAt: step.signedAt,
+                    orgIdSigned: step.orgIdSigned,
+                  })),
+                }
+              : {};
           if (data.status === 'SIGNED' && data.identityKey) {
             // Keep identityKey (+ its CAS expiry, + documentName) a little
             // longer on purpose — everything else about this round is done
@@ -1179,21 +1285,21 @@ export function SigningWizard({
             if (data.identityKeyExpiresAt) {
               setSessionItem(LS_KEYS.identityKeyExpiresAt, data.identityKeyExpiresAt);
             }
-            if (data.orgIdSigned) {
-              setOrgIdSigned(data.orgIdSigned);
-              // Feeds the home page's "5 phiên ký gần nhất" list -- same
-              // documentName fallback convention as handleContinueSigning.
-              // Takes over the round's "Đang chờ ký" entry in place.
-              replaceRecentSignature(pendingCode(signRequestId), {
-                code: data.orgIdSigned,
-                status: 'signed',
-                name: getSessionItem(LS_KEYS.documentName) || 'signed.pdf',
-                signedAt: new Date().toISOString(),
-                identityKey: data.identityKey,
-                identityKeyExpiresAt: data.identityKeyExpiresAt,
-                ...providerFields,
-              });
-            }
+            if (data.orgIdSigned) setOrgIdSigned(data.orgIdSigned);
+            // Feeds the home page's "5 phiên ký gần nhất" list -- same
+            // documentName fallback convention as handleContinueSigning.
+            // Takes over the round's "Đang chờ ký" entry in place. A
+            // business workflow has no orgIdSigned: a local key stands in.
+            replaceRecentSignature(pendingCode(signRequestId), {
+              code: data.orgIdSigned || signedLocalCode(signRequestId),
+              status: 'signed',
+              name: getSessionItem(LS_KEYS.documentName) || 'signed.pdf',
+              signedAt: new Date().toISOString(),
+              identityKey: data.identityKey,
+              identityKeyExpiresAt: data.identityKeyExpiresAt,
+              ...providerFields,
+              ...workflowFields,
+            });
           } else {
             // Nothing left to resume once terminal — clear right away so a
             // fresh signing session can start immediately (explicit product
@@ -1207,21 +1313,25 @@ export function SigningWizard({
           // A business workflow that ended keeps its popup closed; the
           // status pane explains it.
           if (roundProvider === 'BUSINESS' && data.status !== 'SIGNED') setBusinessDialogOpen(false);
-          if (data.status === 'SIGNED' && data.identityKey && data.orgIdSigned) {
+          if (data.status === 'SIGNED' && data.identityKey) {
+            // A business workflow's status carries no orgIdSigned: the round
+            // is then kept under a local key (no verification code shown).
             // Refresh the workspace in place with the signed PDF (review
             // mode: "Ký thành công", code, "Tải tài liệu về"/"Ký tiếp"). The
             // status pane says "finishing" meanwhile; if the download fails
             // the old Done screen (with its retry buttons) takes over.
+            const signedCode: string = data.orgIdSigned || signedLocalCode(signRequestId);
             const signedEntry: RecentSignature = {
-              code: data.orgIdSigned,
+              code: signedCode,
               status: 'signed',
               name: getSessionItem(LS_KEYS.documentName) || 'signed.pdf',
               signedAt: new Date().toISOString(),
               identityKey: data.identityKey,
               identityKeyExpiresAt: data.identityKeyExpiresAt ?? undefined,
               ...providerFields,
+              ...workflowFields,
             };
-            void fetchSignedPdfOnce(data.identityKey, data.orgIdSigned).then((fetched) => {
+            void fetchSignedPdfOnce(data.identityKey, signedCode).then((fetched) => {
               if (!fetched) {
                 setStep('done');
                 return;
@@ -1238,46 +1348,29 @@ export function SigningWizard({
           return;
         }
         setSessionItem(LS_KEYS.status, data.status);
-        timeoutId = setTimeout(poll, 4000);
+        next(STATUS_POLL_MS);
       } catch (err) {
         if (!cancelled) {
           console.warn('[sign:status] poll request failed', err);
           setStatusError(err instanceof Error ? err.message : String(err));
-          timeoutId = setTimeout(poll, 6000);
+          next(6000);
         }
       }
     };
 
-    poll();
+    void poll();
     return () => {
       cancelled = true;
       clearTimeout(timeoutId);
     };
-  }, [step, signRequestId, fetchSignedPdfOnce, roundProvider, pollNonce]);
+    // pollKey: a new round polls again from the start.
+  }, [step, signRequestId, fetchSignedPdfOnce, roundProvider, pollNonce, pollKey, takePoll]);
 
-  const handleSyncStatus = useCallback(async () => {
-    if (!signRequestId) return;
-    try {
-      const res = await fetch(
-        `/api/sign/status?signRequestId=${encodeURIComponent(signRequestId)}`
-      );
-      const data = await parseJsonSafely(res);
-      if (!res.ok) {
-        // Previously silent on failure -- a manual "Cập nhật trạng thái"
-        // click that does nothing and shows nothing is the worst version of
-        // this bug (the user asked for a status update and got no feedback
-        // at all, not even an error).
-        console.warn('[sign:status] manual sync failed', data);
-        setStatusError(data.message ?? 'status error');
-        return;
-      }
-      setStatusError(null);
-      setStatus(data.status);
-    } catch (err) {
-      console.warn('[sign:status] manual sync request failed', err);
-      setStatusError(err instanceof Error ? err.message : String(err));
-    }
-  }, [signRequestId]);
+  /** "Cập nhật trạng thái": one read of the latest status (see the loop above). */
+  const refreshStatusNow = useCallback(() => {
+    setPollRefreshing(true);
+    setPollNonce((n) => n + 1);
+  }, []);
 
   /** "Quay lại" on the Quét QR step -- for when the signer notices they
    * picked the wrong signature position or entered the wrong signer info
@@ -1310,6 +1403,7 @@ export function SigningWizard({
     setRoundProvider(null);
     setRemoteSign(null);
     setVneidMaskedCccd(null);
+    setVneidCert(null);
     setVneidErrorCode(null);
     setVneidAction(null);
     setVneidActionError(null);
@@ -1325,11 +1419,11 @@ export function SigningWizard({
    * sent again (1.10) or is over. */
   const handleVneidCountdownDone = useCallback(() => setPollNonce((n) => n + 1), []);
 
-  /** "Gửi lại" / "Huỷ yêu cầu" on the VNeID waiting pane. A cancelled round
-   * goes back to the same file and boxes, like "Ký yêu cầu mới". */
+  /** "Gửi lại" on the VNeID waiting pane (a request already sent to VNeID
+   * can't be cancelled). */
   const handleVneidAction = useCallback(
     async (action: VneidAction) => {
-      if (!signRequestId || vneidAction) return;
+      if (!signRequestId || vneidAction || !actionLock.start()) return;
       setVneidAction(action);
       setVneidActionError(null);
       try {
@@ -1344,10 +1438,6 @@ export function SigningWizard({
           setVneidActionError(vneidErrorKey(res.data.error));
           return;
         }
-        if (action === 'CANCEL') {
-          handleBackToPlacement();
-          return;
-        }
         if (res.data.remoteSign) setRemoteSign(res.data.remoteSign);
         setPollNonce((n) => n + 1);
       } catch (err) {
@@ -1355,9 +1445,10 @@ export function SigningWizard({
         setVneidActionError('vneid.errors.generic');
       } finally {
         setVneidAction(null);
+        actionLock.end();
       }
     },
-    [signRequestId, vneidAction, handleBackToPlacement]
+    [signRequestId, vneidAction, actionLock]
   );
 
   /** Business workflow actions: a new confirm QR, unlock / re-send the
@@ -1365,7 +1456,7 @@ export function SigningWizard({
    * asynchronously, so the status is polled again right after. */
   const handleBusinessAction = useCallback(
     async (action: WorkflowAction) => {
-      if (!signRequestId || businessAction) return;
+      if (!signRequestId || businessAction || !actionLock.start()) return;
       setBusinessAction(action);
       setBusinessNotice(null);
       setBusinessError(null);
@@ -1403,9 +1494,10 @@ export function SigningWizard({
         setBusinessError('vneid.errors.generic');
       } finally {
         setBusinessAction(null);
+        actionLock.end();
       }
     },
-    [signRequestId, businessAction]
+    [signRequestId, businessAction, actionLock]
   );
 
   /** QR countdown hit 0 before the signer confirmed: the round is over --
@@ -1466,6 +1558,7 @@ export function SigningWizard({
     setRoundProvider(null);
     setRemoteSign(null);
     setVneidMaskedCccd(null);
+    setVneidCert(null);
     setVneidErrorCode(null);
     setVneidAction(null);
     setVneidActionError(null);
@@ -1502,10 +1595,14 @@ export function SigningWizard({
       return;
     }
     const savedIdentityKey = getSessionItem(LS_KEYS.identityKey);
-    if (!savedIdentityKey) return;
-    const fetched = await fetchSignedPdfOnce(savedIdentityKey, orgIdSigned);
-    if (fetched) triggerDownload(fetched.url);
-  }, [signedPdfUrl, triggerDownload, fetchSignedPdfOnce, orgIdSigned]);
+    if (!savedIdentityKey || !downloadLock.start()) return;
+    try {
+      const fetched = await fetchSignedPdfOnce(savedIdentityKey, orgIdSigned);
+      if (fetched) triggerDownload(fetched.url);
+    } finally {
+      downloadLock.end();
+    }
+  }, [signedPdfUrl, triggerDownload, fetchSignedPdfOnce, orgIdSigned, downloadLock]);
 
   /** "Tiếp tục ký" — chain a new signing round onto the just-signed PDF.
    * Re-downloads the signed bytes via the persisted identityKey (spending
@@ -1519,7 +1616,13 @@ export function SigningWizard({
     if (!savedIdentityKey) return;
     const savedName = getSessionItem(LS_KEYS.documentName) || 'signed.pdf';
 
-    const blob = await downloadSignedPdfBlob(savedIdentityKey);
+    if (!downloadLock.start()) return;
+    let blob: Blob | null;
+    try {
+      blob = await downloadSignedPdfBlob(savedIdentityKey);
+    } finally {
+      downloadLock.end();
+    }
     if (!blob) return; // error already surfaced via signedPdfError
 
     // This identityKey has now served its purpose — consume it.
@@ -1541,7 +1644,7 @@ export function SigningWizard({
     setSignerConfigJustRevealed(false);
     setFile(newFile);
     setStep('upload');
-  }, [downloadSignedPdfBlob]);
+  }, [downloadSignedPdfBlob, downloadLock]);
 
   // Review mode (a recent round reopened from the home page): CAS's own
   // record of the round (signer, method, time) for the right pane, fetched
@@ -1553,7 +1656,7 @@ export function SigningWizard({
   const [reviewRound, setReviewRound] = useState<ReviewRoundState | null>(null);
   const reviewCode = review?.code ?? null;
   useEffect(() => {
-    if (!reviewCode) return;
+    if (!reviewCode || !hasVerificationCode(reviewCode)) return;
     let cancelled = false;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setReviewRound({ code: reviewCode, kind: 'loading' });
@@ -1627,6 +1730,7 @@ export function SigningWizard({
     setRoundProvider(null);
     setRemoteSign(null);
     setVneidMaskedCccd(null);
+    setVneidCert(null);
     setVneidErrorCode(null);
     setVneidAction(null);
     setVneidActionError(null);
@@ -1722,6 +1826,7 @@ export function SigningWizard({
                     signatures={existingSignatures}
                     checking={checkingSignatures}
                     fields={placedFieldItems}
+                    fieldGroups={placedFieldGroups}
                     showNewFields={!review && !signFailed}
                     readOnly={locked}
                     onFocusField={(index) => signaturePlacementRef.current?.focusField(index)}
@@ -1734,7 +1839,7 @@ export function SigningWizard({
                     own scroll container at lg+, handed to SignaturePlacement
                     as `scrollRoot`. */}
                 <div className="flex min-w-0 flex-col gap-2 max-lg:order-1 lg:min-h-0">
-                  {/* PDF toolbar (page nav, zoom, "Chọn vị trí ký", field
+                  {/* PDF toolbar (page nav, zoom, "Thêm vị trí ký", field
                       counter), right above the PDF -- moved down from the
                       header row, so the controls sit next to what they act
                       on. Outside the scroll container so it never scrolls
@@ -1745,63 +1850,14 @@ export function SigningWizard({
                       className="flex shrink-0 flex-wrap items-center justify-between gap-2 overflow-x-clip py-1 max-lg:sticky max-lg:z-20 max-lg:bg-white/95 max-lg:backdrop-blur"
                       style={isLgUp ? undefined : { top: stickyOffset }}
                     >
-                    {/* Neutral/white -- deliberately NOT the green `bg-primary`
-                        treatment, so only "Chọn vị trí ký" and "Ký" (the actual
-                        primary actions) read as green/highlighted; page-nav/zoom
-                        stay small/secondary. */}
-                    <div className="flex items-center gap-1 rounded-full border border-border-subtle bg-white px-2 py-0.5 text-xs text-text-secondary shadow-sm">
-                      {/* Typing only edits a local draft; Enter/blur jumps
-                          (out-of-range numbers are clamped by goToPage), Esc
-                          cancels. */}
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={pageInputDraft ?? String(placementVisiblePage)}
-                        onFocus={(e) => {
-                          setPageInputDraft(String(placementVisiblePage));
-                          e.currentTarget.select();
-                        }}
-                        onChange={(e) => setPageInputDraft(e.currentTarget.value.replace(/\D/g, ''))}
-                        onBlur={commitPageInput}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.currentTarget.blur();
-                          } else if (e.key === 'Escape') {
-                            const input = e.currentTarget;
-                            setPageInputDraft(null);
-                            // Blur after the draft is dropped, so onBlur commits nothing.
-                            requestAnimationFrame(() => input.blur());
-                          }
-                        }}
-                        aria-label={t('common.page')}
-                        className="w-8 rounded-full bg-surface-soft px-1 text-center text-xs text-text-main outline-none [appearance:textfield] focus:ring-2 focus:ring-primary/40 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                      />
-                      {placementPageCount ? <span>{`/ ${placementPageCount}`}</span> : null}
-                      <span className="mx-0.5 h-3.5 w-px bg-border-subtle" aria-hidden="true" />
-                      <button
-                        type="button"
-                        onClick={() => signaturePlacementRef.current?.zoomOut()}
-                        disabled={placementZoomFactor <= ZOOM_MIN}
-                        aria-label={t('sign.zoomOut')}
-                        title={t('sign.zoomOut')}
-                        className="flex h-7 w-7 items-center justify-center rounded-full text-text-main hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <Icon icon="lucide:minus" className="h-4 w-4" />
-                      </button>
-                      <span className="w-9 text-center tabular-nums">
-                        {Math.round(placementZoomFactor * 100)}%
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => signaturePlacementRef.current?.zoomIn()}
-                        disabled={placementZoomFactor >= ZOOM_MAX}
-                        aria-label={t('sign.zoomIn')}
-                        title={t('sign.zoomIn')}
-                        className="flex h-7 w-7 items-center justify-center rounded-full text-text-main hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <Icon icon="lucide:plus" className="h-4 w-4" />
-                      </button>
-                    </div>
+                    <PdfViewerToolbar
+                      page={placementVisiblePage}
+                      pageCount={placementPageCount}
+                      zoom={placementZoomFactor}
+                      onGoToPage={(page) => signaturePlacementRef.current?.goToPage(page)}
+                      onZoomIn={() => signaturePlacementRef.current?.zoomIn()}
+                      onZoomOut={() => signaturePlacementRef.current?.zoomOut()}
+                    />
                     {/* No ping/pulse animation any more (per explicit
                         request) -- a plain primary button. */}
                     {!review && !locked && (
@@ -1815,6 +1871,7 @@ export function SigningWizard({
                         )
                       }
                       disabled={!placementCanAddField}
+                      data-testid="toolbar-add-field"
                       className="ml-auto inline-flex items-center justify-center whitespace-nowrap rounded-full bg-primary px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {t('sign.addField')}
@@ -1838,6 +1895,7 @@ export function SigningWizard({
                       onFieldsChange={setSignatureFields}
                       onVisiblePageChange={setPlacementVisiblePage}
                       onPageCountChange={setPlacementPageCount}
+                      onPageRotationsChange={setPageRotations}
                       onZoomFactorChange={setPlacementZoomFactor}
                       onCanAddFieldChange={setPlacementCanAddField}
                       topInset={stickyOffset}
@@ -1904,6 +1962,26 @@ export function SigningWizard({
                   className="max-lg:order-3 max-lg:scroll-mt-[calc(var(--sticky-offset)+0.75rem)]"
                   bodyClassName="flex flex-col gap-4"
                 >
+                  {step === 'upload' && !review && file && rotationWarning && (
+                    <div
+                      role="alert"
+                      data-testid="pdf-rotated-warning"
+                      className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900"
+                    >
+                      <Icon icon="lucide:rotate-cw" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                      <div className="flex flex-col gap-1">
+                        <p>{t('sign.rotatedWarning', { degrees: rotationWarning.degrees })}</p>
+                        {rotationWarning.pages && (
+                          <p className="text-amber-800/80">
+                            {t('sign.rotatedPages', { pages: rotationWarning.pages })}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {step === 'scan' && pollBudget.exhausted && (
+                    <PollStatusNotice onRefresh={refreshStatusNow} refreshing={pollRefreshing} />
+                  )}
                   {locked && !review && roundProvider === 'BUSINESS' && (step === 'scan' || signFailed) ? (
                     <BusinessStatusPane
                       file={file}
@@ -1925,6 +2003,7 @@ export function SigningWizard({
                       file={file}
                       pageCount={placementPageCount}
                       maskedCccd={vneidMaskedCccd}
+                      certificate={vneidCert}
                       remoteSign={remoteSign}
                       expired={remoteSignOutcome(remoteSign).kind === 'expired'}
                       action={vneidAction}
@@ -1952,7 +2031,11 @@ export function SigningWizard({
                       pageCount={placementPageCount}
                       review={review}
                       round={
-                        !currentReviewRound || currentReviewRound.kind === 'loading'
+                        // No verification code (business workflow): nothing
+                        // to look up, so that part just hides.
+                        !hasVerificationCode(review.code)
+                          ? 'error'
+                          : !currentReviewRound || currentReviewRound.kind === 'loading'
                           ? null
                           : currentReviewRound.kind === 'error'
                             ? 'error'
@@ -1961,6 +2044,7 @@ export function SigningWizard({
                       codeCopied={reviewCodeCopied}
                       onCopyCode={() => void handleCopyReviewCode()}
                       onViewDetails={(data) => setVerifyPopup({ kind: 'result', data })}
+                      onViewStepDetails={(code) => void handleViewSigningRound(code)}
                       onDownload={handleReviewDownload}
                       onContinueSigning={handleReviewContinueSigning}
                       onRemoveFile={handleRemoveFile}
@@ -2073,7 +2157,7 @@ export function SigningWizard({
                             <span className="inline-flex items-center gap-1.5 font-semibold text-text-main">
                               {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
                               <img
-                                src={signMethod === 'VNEID' ? '/brand/vneid.svg' : '/cas-id-logo.webp'}
+                                src={signMethod === 'VNEID' ? '/brand/vneid.svg' : '/cas-id-app-icon.svg'}
                                 alt=""
                                 className="h-4 w-4"
                               />
@@ -2094,6 +2178,8 @@ export function SigningWizard({
                         {signMethod === 'VNEID' ? (
                           <VneidSignerPanel
                             canSign={Boolean(file) && hasSignatureFields}
+                            canAddField={placementCanAddField && !review && !locked}
+                            onAddField={() => signaturePlacementRef.current?.addField()}
                             submitting={submitting}
                             pricing={vneidPricing}
                             onSubmit={handleVneidSubmit}
@@ -2291,6 +2377,9 @@ export function SigningWizard({
           notice={businessNotice}
           error={businessError}
           onAction={(action) => void handleBusinessAction(action)}
+          onRefresh={refreshStatusNow}
+          refreshing={pollRefreshing}
+          pollStopped={pollBudget.exhausted}
           onClose={() => setBusinessDialogOpen(false)}
         />
       )}
@@ -2302,7 +2391,8 @@ export function SigningWizard({
           onExpired={handleQrExpired}
           status={status}
           statusError={statusError}
-          onSyncStatus={() => void handleSyncStatus()}
+          onSyncStatus={refreshStatusNow}
+          syncing={pollRefreshing}
           onCopyLink={handleCopyQrLink}
           linkCopied={qrLinkCopied}
           onClose={() => setQrDialogOpen(false)}

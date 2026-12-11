@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
   cccdDigits,
+  certSummary,
   defaultCertificate,
   formatCccd,
   formatCountdown,
+  NO_CERT_RECHECK_MS,
+  noCertWindowStart,
   formatVnd,
   isCompleteCccd,
+  linkStepEndedKey,
+  linkStepError,
+  linkStepPhase,
   maskCccd,
+  parseCertSummary,
   remoteSignErrorKey,
   remoteSignOutcome,
+  vneidErrorKey,
   type RemoteSignState,
   type VneidCertificate,
 } from './client';
@@ -18,6 +26,7 @@ const remote = (patch: Partial<RemoteSignState>): RemoteSignState => ({
   status: 'WAITING_USER',
   sendCount: 1,
   maxSends: 3,
+  canSend: false,
   sentAt: null,
   expiresAt: null,
   canResend: false,
@@ -59,6 +68,20 @@ describe('formatting', () => {
     expect(formatVnd(10000)).toBe('10.000đ');
     expect(formatCountdown(299)).toBe('4:59');
     expect(formatCountdown(-3)).toBe('0:00');
+  });
+});
+
+describe('noCertWindowStart', () => {
+  const t0 = 1_000_000;
+  it('the first lookup opens the window', () => {
+    expect(noCertWindowStart(null, t0)).toBe(t0);
+  });
+  it('a recheck inside the 5 minutes keeps the first lookup time', () => {
+    expect(noCertWindowStart(t0, t0 + 60_000)).toBe(t0);
+    expect(noCertWindowStart(t0, t0 + NO_CERT_RECHECK_MS - 1)).toBe(t0);
+  });
+  it('a lookup after the 5 minutes opens a new window', () => {
+    expect(noCertWindowStart(t0, t0 + NO_CERT_RECHECK_MS)).toBe(t0 + NO_CERT_RECHECK_MS);
   });
 });
 
@@ -105,9 +128,71 @@ describe('remoteSignErrorKey', () => {
   });
 });
 
+describe('certificate summary', () => {
+  it('drops the session-only credentialId and round-trips through JSON', () => {
+    const summary = certSummary(cert('cred-1', true));
+    expect(summary).not.toHaveProperty('credentialId');
+    expect(parseCertSummary(JSON.stringify(summary))).toEqual(summary);
+  });
+
+  it('is null when missing or garbled', () => {
+    expect(parseCertSummary(null)).toBeNull();
+    expect(parseCertSummary('{oops')).toBeNull();
+    expect(parseCertSummary('{"holderName":"A"}')).toBeNull();
+  });
+});
+
 describe('maskCccd', () => {
   it('hides the middle 4 digits', () => {
     expect(maskCccd('001234567890')).toBe('0012 **** 7890');
     expect(maskCccd('123')).toBe('');
+  });
+});
+
+describe('linkStepPhase', () => {
+  it.each([
+    [null, 'idle'],
+    [{ status: 'NOT_SENT', canSend: true }, 'idle'],
+    [{ status: 'SENDING' }, 'sending'],
+    [{ status: 'WAITING_USER' }, 'waiting'],
+    [{ status: 'SOMETHING_NEW' }, 'waiting'],
+    [{ status: 'PROCESSING' }, 'processing'],
+    [{ status: 'COMPLETED' }, 'signed'],
+    [{ status: 'CANCELLED' }, 'cancelled'],
+    [{ status: 'EXPIRED', canSend: true }, 'retry'],
+    [{ status: 'REJECTED', canSend: true }, 'retry'],
+    [{ status: 'FAILED', canSend: false }, 'ended'],
+  ] as const)('%j → %s', (remoteSign, phase) => {
+    expect(linkStepPhase(remoteSign)).toBe(phase);
+  });
+});
+
+describe('linkStepError', () => {
+  it('names why the last send ended -- from CAS, never guessed', () => {
+    const key = (rs: Parameters<typeof linkStepError>[0]) => linkStepError(rs).key;
+    expect(key({ status: 'REJECTED' })).toBe('signLink.sign.rejected');
+    expect(key({ status: 'EXPIRED' })).toBe('signLink.sign.expired');
+    expect(key({ status: 'FAILED', errorCode: 'ESIGN_VNEID_EXPIRED' })).toBe('signLink.sign.expired');
+    expect(key({ status: 'FAILED', errorCode: 'VNEID_CERT_INVALID' })).toBe('vneid.errors.VNEID_CERT_INVALID');
+    expect(key({ status: 'FAILED', errorCode: 'VNEID_PROVIDER_FAILED' })).toBe('vneid.errors.VNEID_PROVIDER_FAILED');
+    // A code without a step message of its own (credit refunds don't apply to a step): shown as is.
+    expect(linkStepError({ status: 'FAILED', errorCode: 'ESIGN_EMBED_FAILED' })).toEqual({
+      key: 'signLink.sign.failedCode',
+      values: { code: 'ESIGN_EMBED_FAILED' },
+    });
+    expect(key({ status: 'FAILED' })).toBe('signLink.sign.failed');
+  });
+
+  it('"all sends used" only when the counts say so', () => {
+    expect(linkStepEndedKey({ status: 'FAILED', sendCount: 5, maxSends: 5 })).toBe('signLink.sign.ended');
+    expect(linkStepEndedKey({ status: 'FAILED', sendCount: 1, maxSends: 5 })).toBe('signLink.sign.cannotResend');
+    expect(linkStepEndedKey({ status: 'FAILED' })).toBe('signLink.sign.cannotResend');
+  });
+});
+
+describe('vneidErrorKey (step sends)', () => {
+  it('vneidErrorKey knows the VNEID_STEP send errors', () => {
+    expect(vneidErrorKey('VNEID_SEND_LIMIT')).toBe('vneid.errors.sendLimit');
+    expect(vneidErrorKey('ACTION_NOT_ALLOWED')).toBe('vneid.errors.actionNotAllowed');
   });
 });

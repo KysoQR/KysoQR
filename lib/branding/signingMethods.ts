@@ -52,7 +52,7 @@ export const VNEID_SIGNING_ENABLED = process.env.NEXT_PUBLIC_VNEID_ENABLED === '
 export const SIGNING_METHODS: SigningMethod[] = [
   {
     key: 'casid',
-    logo: '/brand/cas-id.png',
+    logo: '/cas-id-app-icon.svg',
     available: true,
     providers: [
       { name: 'IntrustCA', logo: '/brand/providers/intrustca.png' },

@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -77,6 +78,9 @@ type SignaturePlacementProps = {
   disabled?: boolean;
   onVisiblePageChange?: (page: number) => void;
   onPageCountChange?: (count: number | null) => void;
+  /** Pages the PDF itself turns (`/Rotate` 90/180/270 -- typical of scans),
+   * as page -> degrees; `{}` when none (or while loading). */
+  onPageRotationsChange?: (rotations: Record<number, number>) => void;
   onZoomFactorChange?: (zoom: number) => void;
   onCanAddFieldChange?: (canAdd: boolean) => void;
   /** Height (px) of whatever sticks to the top of the viewport above the
@@ -167,6 +171,7 @@ function SignaturePlacementInner(
     disabled,
     onVisiblePageChange,
     onPageCountChange,
+    onPageRotationsChange,
     onZoomFactorChange,
     onCanAddFieldChange,
     topInset = 0,
@@ -178,6 +183,11 @@ function SignaturePlacementInner(
 ) {
   const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement | null>(null);
+  /** The pages inside the stage: what a pinch preview scales (the grey stage
+   * itself keeps its size, so zooming out never shows the pane behind it). */
+  const pagesRef = useRef<HTMLDivElement | null>(null);
+  /** `scrollRoot` for the (mount-only) pinch listeners. */
+  const scrollRootRef = useRef<HTMLElement | null>(null);
   const pdfRef = useRef<PDFDocumentProxy | null>(null);
   const canvasRefs = useRef(new Map<number, HTMLCanvasElement>());
   const overlayRefs = useRef(new Map<number, HTMLDivElement>());
@@ -193,6 +203,7 @@ function SignaturePlacementInner(
   const [error, setError] = useState<string | null>(null);
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [pageAspect, setPageAspect] = useState<Record<number, number>>({});
+  const [pageRotations, setPageRotations] = useState<Record<number, number>>({});
   const [pageMetrics, setPageMetrics] = useState<Record<number, PageMetrics>>({});
   const [isDragging, setIsDragging] = useState(false);
   const [visiblePage, setVisiblePage] = useState(1);
@@ -203,6 +214,19 @@ function SignaturePlacementInner(
   useEffect(() => {
     zoomFactorRef.current = zoomFactor;
   }, [zoomFactor]);
+  useEffect(() => {
+    scrollRootRef.current = scrollRoot;
+  }, [scrollRoot]);
+
+  /** Where a trackpad pinch happened, so the point under the pointer stays
+   * put: the page under it and the spot on that page (as fractions). */
+  const pinchAnchorRef = useRef<{
+    clientX: number;
+    clientY: number;
+    page: HTMLElement | null;
+    fx: number;
+    fy: number;
+  } | null>(null);
 
   const fieldsByPage = useMemo(() => {
     const map = new Map<number, FieldEntry[]>();
@@ -260,7 +284,12 @@ function SignaturePlacementInner(
     const fitScale = stageWidth / baseViewport.width;
     const scale = Math.min(fitScale * BASE_PAGE_SCALE * zoomFactorRef.current, 5);
     const viewport = page.getViewport({ scale });
-    const context = canvas.getContext('2d');
+    // Drawn off screen, then copied in one go: resizing the visible canvas
+    // clears it, so doing that before pdf.js finishes flashed the page blank
+    // (and made it jump) on every zoom. Until the copy, the old bitmap just
+    // stretches to the page's new size.
+    const buffer = document.createElement('canvas');
+    const context = buffer.getContext('2d');
     if (!context) return;
 
     // Render the bitmap at the screen's real pixel density (Retina = 2x):
@@ -273,13 +302,12 @@ function SignaturePlacementInner(
       window.devicePixelRatio || 1,
       Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height))
     );
-    canvas.width = Math.floor(viewport.width * ratio);
-    canvas.height = Math.floor(viewport.height * ratio);
-    canvas.style.width = `${viewport.width}px`;
-    canvas.style.height = `${viewport.height}px`;
-    context.clearRect(0, 0, canvas.width, canvas.height);
+    buffer.width = Math.floor(viewport.width * ratio);
+    buffer.height = Math.floor(viewport.height * ratio);
+    // No inline CSS size: the canvas fills its page wrapper (whose width is
+    // stage × zoom, height from the page's aspect ratio).
     const renderTask = page.render({
-      canvas,
+      canvas: buffer,
       canvasContext: context,
       viewport,
       transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
@@ -298,6 +326,9 @@ function SignaturePlacementInner(
       }
     }
     if (renderCallIdsRef.current.get(pageNumber) !== callId) return;
+    canvas.width = buffer.width;
+    canvas.height = buffer.height;
+    canvas.getContext('2d')?.drawImage(buffer, 0, 0);
     renderedPagesRef.current.add(pageNumber);
     setPageMetrics((current) => ({
       ...current,
@@ -312,6 +343,7 @@ function SignaturePlacementInner(
       setError(null);
       setPageCount(null);
       setPageAspect({});
+      setPageRotations({});
       setPageMetrics({});
       setVisiblePage(1);
       setSelectedIndex(null);
@@ -336,15 +368,22 @@ function SignaturePlacementInner(
         // can reserve its correct height up front via CSS aspect-ratio --
         // avoids the scrollbar/layout jumping around as pages lazily render.
         const aspects: Record<number, number> = {};
+        const rotations: Record<number, number> = {};
         await Promise.all(
           Array.from({ length: pdf.numPages }, async (_, i) => {
             const pageNumber = i + 1;
             const page = await pdf.getPage(pageNumber);
             const viewport = page.getViewport({ scale: 1 });
             aspects[pageNumber] = viewport.height / viewport.width;
+            // The page's own /Rotate (pdf.js normalizes it to 0/90/180/270).
+            const rotate = ((page.rotate % 360) + 360) % 360;
+            if (rotate !== 0) rotations[pageNumber] = rotate;
           })
         );
-        if (!cancelled) setPageAspect(aspects);
+        if (!cancelled) {
+          setPageAspect(aspects);
+          setPageRotations(rotations);
+        }
       } catch (err) {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : 'Unable to read PDF preview');
@@ -385,7 +424,7 @@ function SignaturePlacementInner(
     return () => observer.disconnect();
   }, [pageCount, renderPage, scrollRoot]);
 
-  // Which page is "visible" (drives the page readout + the "Chọn vị trí ký"
+  // Which page is "visible" (drives the page readout + the "Thêm vị trí ký"
   // target page). Measured against the REAL visible area -- below the sticky
   // header/toolbar, inside the window. It used to reuse the lazy-render
   // observer above, whose 800px rootMargin made every short (landscape) page
@@ -437,7 +476,13 @@ function SignaturePlacementInner(
   // so already-rendered pages need re-rasterizing when the container resizes.
   useEffect(() => {
     if (!stageRef.current) return;
-    const observer = new ResizeObserver(() => {
+    // Width only: the stage also grows taller on every zoom, and re-drawing
+    // all pages for that too drew each zoom twice.
+    let lastWidth = stageRef.current.clientWidth;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width ?? 0;
+      if (Math.abs(width - lastWidth) < 1) return;
+      lastWidth = width;
       for (const pageNumber of renderedPagesRef.current) renderPage(pageNumber);
     });
     observer.observe(stageRef.current);
@@ -450,6 +495,143 @@ function SignaturePlacementInner(
     if (renderedPagesRef.current.size === 0) return;
     for (const pageNumber of renderedPagesRef.current) renderPage(pageNumber);
   }, [zoomFactor, renderPage]);
+
+  // Trackpad pinch (and Ctrl + mouse wheel) over the PDF zooms the PDF, not
+  // the whole page: browsers send a pinch as a wheel event with ctrlKey set
+  // (Chrome, Edge, Firefox) or as gesture events (Safari). While the fingers
+  // move, the stage is only scaled visually (a CSS transform around the
+  // pointer: no layout, no re-render); once they rest (PINCH_SETTLE_MS without
+  // an event, or Safari's gestureend) the zoom is committed and the pages are
+  // re-drawn once, sharp.
+  useEffect(() => {
+    const stage = stageRef.current;
+    const pages = pagesRef.current;
+    if (!stage || !pages) return;
+    const PINCH_SETTLE_MS = 150;
+    let pinch: {
+      from: number;
+      target: number;
+      clientX: number;
+      clientY: number;
+      page: HTMLElement | null;
+      fx: number;
+      fy: number;
+    } | null = null;
+    const clearPreview = () => {
+      pages.style.transform = '';
+      pages.style.transformOrigin = '';
+      pages.style.willChange = '';
+    };
+    let settleTimer = 0;
+
+    const commit = () => {
+      window.clearTimeout(settleTimer);
+      settleTimer = 0;
+      if (!pinch) return;
+      const { from, target, clientX, clientY, page, fx, fy } = pinch;
+      pinch = null;
+      const to = Math.round(target * 100) / 100;
+      if (to === from) {
+        clearPreview();
+        return;
+      }
+      // The scale preview stays on until the new size is laid out: the layout
+      // effect below drops it in the same frame (dropping it here showed the
+      // old size for a frame -- the "jump" on release).
+      pinchAnchorRef.current = { clientX, clientY, page, fx, fy };
+      // The anchor scroll below is the only scroll correction: the browser's
+      // own scroll anchoring would shift the view again on the new layout.
+      setOverflowAnchor(scrollRootRef.current, 'none');
+      zoomFactorRef.current = to;
+      setZoomFactor(to);
+    };
+    const preview = (target: (from: number, current: number) => number, x: number, y: number) => {
+      // The last commit isn't laid out yet: measuring now would anchor this
+      // pinch on the old layout (and the layout effect would wipe its
+      // preview). Skip the event -- the next one comes a frame later.
+      if (!pinch && pinchAnchorRef.current) return;
+      if (!pinch) {
+        const rect = pages.getBoundingClientRect();
+        const from = zoomFactorRef.current;
+        const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-page]') ?? null;
+        // Off the pages (the grey around them): anchor on the stage itself.
+        const page = hit && stage.contains(hit) ? hit : pages;
+        const pageRect = page?.getBoundingClientRect();
+        pinch = {
+          from,
+          target: from,
+          clientX: x,
+          clientY: y,
+          page,
+          fx: pageRect && pageRect.width ? (x - pageRect.left) / pageRect.width : 0,
+          fy: pageRect && pageRect.height ? (y - pageRect.top) / pageRect.height : 0,
+        };
+        pages.style.transformOrigin = `${x - rect.left}px ${y - rect.top}px`;
+        pages.style.willChange = 'transform';
+      }
+      pinch.target = clamp(target(pinch.from, pinch.target), ZOOM_MIN, ZOOM_MAX);
+      pages.style.transform = `scale(${pinch.target / pinch.from})`;
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(commit, PINCH_SETTLE_MS);
+    };
+
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      const factor = Math.exp(-event.deltaY * 0.01);
+      preview((_, current) => current * factor, event.clientX, event.clientY);
+    };
+    type SafariGesture = Event & { scale: number; clientX: number; clientY: number };
+    const onGesture = (event: Event) => {
+      event.preventDefault();
+      const gesture = event as SafariGesture;
+      preview((from) => from * gesture.scale, gesture.clientX, gesture.clientY);
+    };
+    const onGestureEnd = (event: Event) => {
+      event.preventDefault();
+      commit();
+    };
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    stage.addEventListener('gesturestart', onGesture);
+    stage.addEventListener('gesturechange', onGesture);
+    stage.addEventListener('gestureend', onGestureEnd);
+    return () => {
+      window.clearTimeout(settleTimer);
+      clearPreview();
+      stage.removeEventListener('wheel', onWheel);
+      stage.removeEventListener('gesturestart', onGesture);
+      stage.removeEventListener('gesturechange', onGesture);
+      stage.removeEventListener('gestureend', onGestureEnd);
+    };
+  }, []);
+
+  // After a pinch zoom, in the same frame as the new layout: drop the scale
+  // preview and scroll so the spot that was under the pointer is under it
+  // again (measured on the real page, so gaps/padding that don't scale
+  // can't drift it).
+  useLayoutEffect(() => {
+    const anchor = pinchAnchorRef.current;
+    const stage = stageRef.current;
+    if (!anchor || !stage) return;
+    pinchAnchorRef.current = null;
+    const pages = pagesRef.current;
+    if (pages) {
+      pages.style.transform = '';
+      pages.style.transformOrigin = '';
+      pages.style.willChange = '';
+    }
+    if (!anchor.page || !anchor.page.isConnected) {
+      setOverflowAnchor(scrollRoot, '');
+      return;
+    }
+    const rect = anchor.page.getBoundingClientRect();
+    const dx = rect.left + anchor.fx * rect.width - anchor.clientX;
+    const dy = rect.top + anchor.fy * rect.height - anchor.clientY;
+    stage.scrollLeft += dx;
+    if (scrollRoot) scrollRoot.scrollBy({ top: dy, behavior: 'instant' });
+    else window.scrollBy({ top: dy, behavior: 'instant' });
+    window.requestAnimationFrame(() => setOverflowAnchor(scrollRoot, ''));
+  }, [zoomFactor, scrollRoot]);
 
   const updateField = useCallback(
     (index: number, next: SignatureFieldProps) => {
@@ -483,29 +665,32 @@ function SignaturePlacementInner(
     [scrollRoot, topInset]
   );
 
-  const addFieldToPage = useCallback((extra?: Record<string, unknown>) => {
-    const metrics = pageMetrics[visiblePage];
-    if (disabled || !metrics) return;
-    // Lands in the part of the page the user is looking at (not a fixed
-    // slot near the page bottom, which made the view jump down).
-    const placed = makeAvailableField(
+  const addFieldToPage = useCallback(
+    (extra?: Record<string, unknown>) => {
+      const metrics = pageMetrics[visiblePage];
+      if (disabled || !metrics) return;
+      // Lands in the part of the page the user is looking at (not a fixed
+      // slot near the page bottom, which made the view jump down).
+      const placed = makeAvailableField(
+        visiblePage,
+        fieldsOnVisiblePage.map(({ field }) => field),
+        visibleBandOf(visiblePage)
+      );
+      const next: SignatureFieldProps = extra ? { ...extra, ...placed } : placed;
+      onFieldsChange((current) => [...current, next]);
+      setSelectedIndex(fields.length);
+      pendingScrollIndexRef.current = fields.length;
+    },
+    [
+      disabled,
+      pageMetrics,
       visiblePage,
-      fieldsOnVisiblePage.map(({ field }) => field),
-      visibleBandOf(visiblePage)
-    );
-    const next: SignatureFieldProps = extra ? { ...extra, ...placed } : placed;
-    onFieldsChange((current) => [...current, next]);
-    setSelectedIndex(fields.length);
-    pendingScrollIndexRef.current = fields.length;
-  }, [
-    disabled,
-    pageMetrics,
-    visiblePage,
-    fieldsOnVisiblePage,
-    fields.length,
-    onFieldsChange,
-    visibleBandOf,
-  ]);
+      fieldsOnVisiblePage,
+      fields.length,
+      onFieldsChange,
+      visibleBandOf,
+    ]
+  );
 
   // Waits until the layout stops changing (each re-render updates
   // `containerWidth`/`pageMetrics`, re-running this effect and restarting the
@@ -681,6 +866,9 @@ function SignaturePlacementInner(
     onPageCountChange?.(pageCount);
   }, [pageCount, onPageCountChange]);
   useEffect(() => {
+    onPageRotationsChange?.(pageRotations);
+  }, [pageRotations, onPageRotationsChange]);
+  useEffect(() => {
     onZoomFactorChange?.(zoomFactor);
   }, [zoomFactor, onZoomFactorChange]);
   useEffect(() => {
@@ -699,13 +887,27 @@ function SignaturePlacementInner(
       focusField: (index: number) => {
         if (!fields[index]) return;
         setSelectedIndex(index);
-        stageRef.current
-          ?.querySelector(`[data-field-index="${index}"]`)
-          ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        const box = stageRef.current?.querySelector<HTMLElement>(`[data-field-index="${index}"]`);
+        if (!box) return;
+        if (scrollRoot) {
+          // Only the PDF pane scrolls: `scrollIntoView` would also scroll the
+          // window and pull the page footer up. Centered in the part of the
+          // pane not covered by what sits over its bottom (its padding-bottom
+          // reserves that room, e.g. the sign link page's action bar).
+          const rootRect = scrollRoot.getBoundingClientRect();
+          const boxRect = box.getBoundingClientRect();
+          const covered = parseFloat(getComputedStyle(scrollRoot).paddingBottom) || 0;
+          const visible = Math.max(0, scrollRoot.clientHeight - covered);
+          const top =
+            boxRect.top - rootRect.top + scrollRoot.scrollTop - (visible - boxRect.height) / 2;
+          scrollRoot.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+          return;
+        }
+        box.scrollIntoView({ block: 'center', behavior: 'smooth' });
       },
       removeField,
     }),
-    [zoomIn, zoomOut, addFieldToPage, scrollToPage, removeField, fields]
+    [zoomIn, zoomOut, addFieldToPage, scrollToPage, removeField, fields, scrollRoot]
   );
 
   return (
@@ -726,34 +928,43 @@ function SignaturePlacementInner(
         // page (phones) does the vertical scrolling. `overflow-x-auto`:
         // zoomed past 100% a page is wider than the stage; scroll it
         // sideways here instead of letting it spill over the signer pane.
-        className="relative mx-auto w-full max-w-none space-y-4 overflow-x-auto rounded-xl border border-border-subtle bg-gray-100 p-2 pt-5"
+        className="relative mx-auto w-full max-w-none overflow-x-auto rounded-xl [overflow-anchor:none] border border-border-subtle bg-gray-100 p-2 pt-5"
       >
-        {pageNumbers.map((pageNumber) => (
-          <PdfPageBlock
-            key={pageNumber}
-            pageNumber={pageNumber}
-            aspect={pageAspect[pageNumber]}
-            widthPx={containerWidth ? containerWidth * BASE_PAGE_SCALE * zoomFactor : undefined}
-            metrics={pageMetrics[pageNumber]}
-            fieldsHere={fieldsByPage.get(pageNumber) ?? []}
-            ordinalByIndex={ordinalByIndex}
-            selectedIndex={selectedIndex}
-            isDragging={isDragging}
-            disabled={disabled}
-            registerWrapperRef={registerWrapperRef}
-            registerCanvasRef={registerCanvasRef}
-            registerOverlayRef={registerOverlayRef}
-            onOverlayClick={handlePageOverlayClick}
-            onFieldPointerDown={startGesture}
-            onFieldSelect={setSelectedIndex}
-            onFieldRemove={removeField}
-            fieldSubLabel={fieldSubLabel ?? t('sign.fieldSubLabel')}
-            fieldAppearance={fieldAppearance}
-          />
-        ))}
+        <div ref={pagesRef} className="space-y-4">
+          {pageNumbers.map((pageNumber) => (
+            <PdfPageBlock
+              key={pageNumber}
+              pageNumber={pageNumber}
+              aspect={pageAspect[pageNumber]}
+              widthPx={containerWidth ? containerWidth * BASE_PAGE_SCALE * zoomFactor : undefined}
+              metrics={pageMetrics[pageNumber]}
+              fieldsHere={fieldsByPage.get(pageNumber) ?? []}
+              ordinalByIndex={ordinalByIndex}
+              selectedIndex={selectedIndex}
+              isDragging={isDragging}
+              disabled={disabled}
+              registerWrapperRef={registerWrapperRef}
+              registerCanvasRef={registerCanvasRef}
+              registerOverlayRef={registerOverlayRef}
+              onOverlayClick={handlePageOverlayClick}
+              onFieldPointerDown={startGesture}
+              onFieldSelect={setSelectedIndex}
+              onFieldRemove={removeField}
+              fieldSubLabel={fieldSubLabel ?? t('sign.fieldSubLabel')}
+              fieldAppearance={fieldAppearance}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );
+}
+
+/** Turns the browser's scroll anchoring off ('none') or back on ('') on the
+ * PDF's scroller (`scrollRoot`, else the page) around a pinch zoom's own
+ * anchor scroll. */
+function setOverflowAnchor(scrollRoot: HTMLElement | null, value: '' | 'none') {
+  (scrollRoot ?? document.documentElement).style.overflowAnchor = value;
 }
 
 const SignaturePlacement = forwardRef(SignaturePlacementInner);
@@ -818,10 +1029,7 @@ function PdfPageBlock({
         width: widthPx,
       }}
     >
-      <div
-        className="relative h-full w-full"
-        onClick={onOverlayClick}
-      >
+      <div className="relative h-full w-full" onClick={onOverlayClick}>
         <canvas
           ref={(el) => registerCanvasRef(pageNumber, el)}
           className="block h-full w-full select-none"
@@ -831,7 +1039,15 @@ function PdfPageBlock({
           <div
             ref={(el) => registerOverlayRef(pageNumber, el)}
             className="pointer-events-none absolute left-0 top-0"
-            style={{ width: metrics.widthPx, height: metrics.heightPx }}
+            style={{
+              width: metrics.widthPx,
+              height: metrics.heightPx,
+              // Mid-zoom (re-render pending) the page is already at its new
+              // width: scale the boxes along with the stretched bitmap.
+              ...(widthPx && Math.abs(widthPx - metrics.widthPx) > 0.5
+                ? { transform: `scale(${widthPx / metrics.widthPx})`, transformOrigin: '0 0' }
+                : {}),
+            }}
           >
             {fieldsHere.map(({ field, index }) => {
               const box = {
@@ -944,7 +1160,10 @@ function PdfPageBlock({
                       onPointerDown={(event) => onFieldPointerDown(event, index, 'resize')}
                       onClick={(event) => event.stopPropagation()}
                     >
-                      <Icon icon="lucide:move-diagonal-2" className="pointer-events-none h-2.5 w-2.5" />
+                      <Icon
+                        icon="lucide:move-diagonal-2"
+                        className="pointer-events-none h-2.5 w-2.5"
+                      />
                     </div>
                   )}
                 </div>

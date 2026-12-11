@@ -28,10 +28,38 @@ export function readCccd(value: unknown): string | null {
   return CCCD_PATTERN.test(digits) ? digits : null;
 }
 
-/** A JSON object body, or null if the body is missing, not JSON, or not an object. */
+/** Largest JSON body a route reads (the biggest real one, an invoice, is ~1KB). */
+export const MAX_JSON_BODY_BYTES = 64 * 1024;
+
+/** The body as text, or null once it passes `maxBytes` -- read as a stream
+ * and stopped there, so a huge (or endless chunked) body is never buffered. */
+async function readTextCapped(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** A JSON object body (at most MAX_JSON_BODY_BYTES), or null when it is not
+ * one -- malformed, not an object, or too big (the route answers 400 INVALID_JSON). */
 export async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
   try {
-    const body: unknown = await request.json();
+    const text = await readTextCapped(request, MAX_JSON_BODY_BYTES);
+    if (text === null) return null;
+    const body: unknown = JSON.parse(text);
     return body && typeof body === 'object' && !Array.isArray(body)
       ? (body as Record<string, unknown>)
       : null;

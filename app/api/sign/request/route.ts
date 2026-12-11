@@ -13,7 +13,7 @@ import {
   type SignType,
 } from '@/lib/domain/CasSignerConfig';
 import { checkRateLimit, clientIpFromRequest, rateLimitedResponse } from '@/lib/rateLimit';
-import { casErrorCode, readCccd, vneidCasErrorResponse } from '@/lib/vneid/routeSupport';
+import { readCccd, vneidCasErrorResponse } from '@/lib/vneid/routeSupport';
 import { parseWorkflowSteps, TEMPLATE_KEY_PATTERN } from '@/lib/business/workflowSteps';
 
 export const runtime = 'nodejs';
@@ -63,7 +63,8 @@ function logCasSubmitError(error: unknown): void {
  *
  * `steps` (JSON) starts a business workflow ("trình ký doanh nghiệp"): 1..10
  * ordered steps, each `VNEID` (a person, CCCD + email, signs via the link
- * CAS emails) or `CASID_ORG` (the business, via Cas ID), each with its own
+ * CAS emails), `CAS_ID` (a person, CCCD only, signs in the Cas ID app) or
+ * `CASID_ORG` (the business, via Cas ID), each with its own
  * boxes -- the top-level signatureFields/signType/taxCode/CCCD are then not
  * used. The answer is a QR (3 minutes, `qrExpiresAt`) the business scans
  * with Cas ID to confirm; progress is `workflow` in /api/sign/status.
@@ -75,6 +76,13 @@ export async function POST(request: Request): Promise<Response> {
   });
   if (!rateLimit.allowed) return rateLimitedResponse(rateLimit.retryAfterSeconds);
 
+  // Refuse an oversized body from its declared length, before reading it
+  // (+1MB for the multipart envelope and the other fields).
+  const declaredLength = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declaredLength) && declaredLength > CAS_MAX_FILE_BYTES + 1024 * 1024) {
+    return badRequest('DOCUMENT_TOO_LARGE_FOR_CAS', 'File exceeds the 10MB limit CAS enforces');
+  }
+
   let form: FormData;
   try {
     form = await request.formData();
@@ -85,6 +93,9 @@ export async function POST(request: Request): Promise<Response> {
   const file = form.get('file');
   if (!(file instanceof File)) {
     return badRequest('NO_FILE_UPLOADED', 'Missing required "file" field');
+  }
+  if (file.size > CAS_MAX_FILE_BYTES) {
+    return badRequest('DOCUMENT_TOO_LARGE_FOR_CAS', 'File exceeds the 10MB limit CAS enforces');
   }
   const buffer = Buffer.from(await file.arrayBuffer());
   if (!isValidPdfUpload(buffer, file.name, file.type)) {
@@ -244,7 +255,7 @@ export async function POST(request: Request): Promise<Response> {
           { status: 410 }
         );
       }
-      if (casErrorCode(error) === 'E_SIGN_VNEID_CREDENTIAL_INVALID') {
+      if (casProvider.isCredentialInvalidError(error)) {
         return Response.json(
           { error: 'VNEID_CREDENTIAL_INVALID', message: 'Chứng thư số đã chọn không dùng được. Vui lòng chọn lại.' },
           { status: 409 }
@@ -389,6 +400,18 @@ async function submitWorkflow(form: FormData, buffer: Buffer, fileName: string):
         {
           error: 'WORKFLOW_STEPS_INVALID',
           message: 'Danh sách người ký không hợp lệ. Vui lòng kiểm tra lại.',
+          detail: casErrorDetail(error),
+        },
+        { status: 400 }
+      );
+    }
+    if (casProvider.isPersonNotFoundError(error)) {
+      // A CAS_ID step's CCCD has no Cas ID account.
+      logCasSubmitError(error);
+      return Response.json(
+        {
+          error: 'WORKFLOW_SIGNER_NOT_FOUND',
+          message: 'Không tìm thấy CCCD này trên Cas ID.',
           detail: casErrorDetail(error),
         },
         { status: 400 }

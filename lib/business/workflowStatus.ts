@@ -30,7 +30,7 @@ export function workflowOutcome(
     case 'CANCELLED':
       return { kind: 'ended', status: 'FAILED' };
     default:
-      // RUNNING, CANCELLING, or anything new: keep following it.
+      // RUNNING, CANCELLING, STOPPING (a REJECT on its way to STOPPED), or anything new: keep following it.
       return { kind: 'running' };
   }
 }
@@ -48,6 +48,7 @@ export const WORKFLOW_STATUS_KEYS = [
   'EXPIRED',
   'CANCELLED',
   'CANCELLING',
+  'STOPPING',
 ] as const;
 
 /** i18n key for a workflow status, with a fallback for unknown values. */
@@ -68,7 +69,13 @@ export const STEP_STATUS_KEYS = [
   'CANCELLED',
 ] as const;
 
-export function stepStatusKey(status: string | null | undefined): string {
+/** A step's status label. An ACTIVE step notified in the Cas ID app has
+ * no emailed link, so it reads "waiting to sign in Cas ID" instead. */
+export function stepStatusKey(
+  status: string | null | undefined,
+  notifyChannel?: string | null
+): string {
+  if (status === 'ACTIVE' && notifyChannel === 'CAS_ID') return 'business.stepStatus.ACTIVE_CAS_ID';
   return (STEP_STATUS_KEYS as readonly string[]).includes(status ?? '')
     ? `business.stepStatus.${status}`
     : 'business.stepStatus.WAITING';
@@ -79,6 +86,7 @@ export type ReviewTab = 'all' | 'running' | 'completed' | 'stopped';
 
 export function reviewTabOf(status: string): Exclude<ReviewTab, 'all'> {
   if (status === 'COMPLETED') return 'completed';
-  if (status === 'STOPPED' || status === 'EXPIRED' || status === 'CANCELLED') return 'stopped';
+  if (status === 'STOPPED' || status === 'STOPPING' || status === 'EXPIRED' || status === 'CANCELLED')
+    return 'stopped';
   return 'running';
 }

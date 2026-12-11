@@ -25,6 +25,9 @@ import {
   triggerBlobDownload,
 } from '@/lib/downloadSignedPdf';
 import { formatCountdown, postJson, vneidErrorKey, vneidFetch } from '@/lib/vneid/client';
+import { useInFlight } from '@/lib/useInFlight';
+import { usePollBudget } from '@/lib/polling';
+import { PollStatusNotice } from '@/components/signing/PollStatusNotice';
 
 const POLL_MS = 3000;
 const PAGE_SIZE = 50;
@@ -56,8 +59,11 @@ export function ReviewRequestsPage() {
   const [tab, setTab] = useState<ReviewTab>('all');
   const [loadingPage, setLoadingPage] = useState(false);
   const [selected, setSelected] = useState<ReviewItem | null>(null);
+  /** One review QR requested at a time ("Thử lại" / "Tạo mã mới" clicked twice). */
+  const startLock = useInFlight();
 
   const start = useCallback(async () => {
+    if (!startLock.start()) return;
     setView({ kind: 'starting' });
     setSelected(null);
     try {
@@ -74,8 +80,10 @@ export function ReviewRequestsPage() {
     } catch (err) {
       console.warn('[review] start request failed', err);
       setView({ kind: 'error', message: t('business.review.error') });
+    } finally {
+      startLock.end();
     }
-  }, [t]);
+  }, [t, startLock]);
 
   useEffect(() => {
     // Mount-time kick-off of an external request (the QR).
@@ -100,7 +108,12 @@ export function ReviewRequestsPage() {
   );
 
   // Waiting for the business to confirm the QR on Cas ID.
+  // ~5 minutes of polling per QR; then "Cập nhật trạng thái" reads once per click.
   const qrToken = view.kind === 'qr' ? view.start.reviewToken : null;
+  const pollBudget = usePollBudget(qrToken, POLL_MS);
+  const takePoll = pollBudget.take;
+  const [pollNonce, setPollNonce] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     if (!qrToken) return;
     let cancelled = false;
@@ -116,15 +129,17 @@ export function ReviewRequestsPage() {
         }
       } catch (err) {
         console.warn('[review] poll failed', err);
+      } finally {
+        if (!cancelled) setRefreshing(false);
       }
-      if (!cancelled) timer = setTimeout(poll, POLL_MS);
+      if (!cancelled && takePoll()) timer = setTimeout(poll, POLL_MS);
     };
-    timer = setTimeout(poll, POLL_MS);
+    timer = setTimeout(poll, pollNonce > 0 ? 0 : POLL_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [qrToken, fetchPage]);
+  }, [qrToken, fetchPage, pollNonce, takePoll]);
 
   const qrDeadline = view.kind === 'qr' ? ms(view.start.qrExpiresAt) : null;
   const qrLeft = useCountdown(qrDeadline);
@@ -218,7 +233,7 @@ export function ReviewRequestsPage() {
                         value={view.start.qrContent}
                         size={220}
                         level="H"
-                        logoSrc="/cas-id-logo.webp"
+                        logoSrc="/cas-id-app-icon.svg"
                       />
                     </div>
                   </QRErrorBoundary>
@@ -253,6 +268,16 @@ export function ReviewRequestsPage() {
               <p className="mt-3 rounded-lg bg-surface-soft px-3 py-2 text-xs text-text-secondary">
                 {t('business.review.qrSteps')}
               </p>
+              {pollBudget.exhausted && qrLeft !== 0 && (
+                <PollStatusNotice
+                  className="mt-3 w-full text-left"
+                  refreshing={refreshing}
+                  onRefresh={() => {
+                    setRefreshing(true);
+                    setPollNonce((n) => n + 1);
+                  }}
+                />
+              )}
             </div>
           )}
 
@@ -429,6 +454,9 @@ function RequestDetail({ item, onBack }: { item: ReviewItem; onBack: () => void 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  /** One action (unlock / new link / cancel) and one download at a time. */
+  const actLock = useInFlight();
+  const downloadLock = useInFlight();
 
   const track = useCallback(async () => {
     setTracking(true);
@@ -450,7 +478,14 @@ function RequestDetail({ item, onBack }: { item: ReviewItem; onBack: () => void 
     }
   }, [item.signRequestId]);
 
+  // Opening a request reads its live status (steps, actions, signed file) at once.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mount-time read of the request's status
+    void track();
+  }, [track]);
+
   const act = async (action: WorkflowAction) => {
+    if (!actLock.start()) return;
     setBusy(action);
     setNotice(null);
     setError(null);
@@ -468,11 +503,12 @@ function RequestDetail({ item, onBack }: { item: ReviewItem; onBack: () => void 
       setError('vneid.errors.generic');
     } finally {
       setBusy(null);
+      actLock.end();
     }
   };
 
   const download = async () => {
-    if (!live?.identityKey) return;
+    if (!live?.identityKey || !downloadLock.start()) return;
     setDownloading(true);
     try {
       const blob = await downloadSignedPdfBlob(live.identityKey);
@@ -482,12 +518,13 @@ function RequestDetail({ item, onBack }: { item: ReviewItem; onBack: () => void 
       setError('vneid.errors.generic');
     } finally {
       setDownloading(false);
+      downloadLock.end();
     }
   };
 
   const workflow = live?.workflow ?? null;
-  const steps = workflow && workflow.steps.length > 0 ? workflow.steps : item.steps;
   const status = workflow?.status ?? item.status;
+  const steps = workflow && workflow.steps.length > 0 ? workflow.steps : item.steps;
 
   return (
     <div className="flex flex-col gap-4" data-testid="review-detail">
@@ -519,6 +556,7 @@ function RequestDetail({ item, onBack }: { item: ReviewItem; onBack: () => void 
         <div className="mt-3">
           <WorkflowTimeline
             workflow={workflow}
+            hideStepStatus={status === 'CANCELLED'}
             steps={steps}
             busy={busy}
             notice={notice}
@@ -527,16 +565,23 @@ function RequestDetail({ item, onBack }: { item: ReviewItem; onBack: () => void 
           />
         </div>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={tracking}
-          onClick={() => void track()}
-          className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-white px-4 py-2 text-sm font-semibold text-primary hover:bg-surface-soft disabled:opacity-60"
-        >
-          {tracking ? <ButtonSpinner /> : <Icon icon="lucide:refresh-cw" className="h-4 w-4" />}
-          {t('business.review.track')}
-        </button>
+      {tracking && !live && (
+        <p role="status" className="flex items-center gap-2 text-xs text-text-muted">
+          <InlineSpinner />
+          {t('business.review.loadingStatus')}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2 empty:hidden">
+        {!tracking && !live && error && (
+          <button
+            type="button"
+            onClick={() => void track()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-white px-4 py-2 text-sm font-semibold text-primary hover:bg-surface-soft"
+          >
+            <Icon icon="lucide:refresh-cw" className="h-4 w-4" />
+            {t('business.review.retry')}
+          </button>
+        )}
         {live?.identityKey && (
           <button
             type="button"

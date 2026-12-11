@@ -58,10 +58,16 @@ afterEach(() => {
 
 describe('POST /api/vneid/credits/check', () => {
   it('forwards the CCCD with the 4-4-4 grouping spaces removed', async () => {
-    fake.checkCredits = vi.fn(async () => ({ hasCredit: true }));
+    fake.checkCredits = vi.fn(async () => ({ hasCredit: true, availableCredits: 3 }));
     const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: '0010 9901 2345' })));
-    expect(res).toEqual({ status: 200, body: { hasCredit: true } });
+    expect(res).toEqual({ status: 200, body: { hasCredit: true, availableCredits: 3 } });
     expect(cas.checkCredits).toHaveBeenCalledWith(CCCD);
+  });
+
+  it('leaves availableCredits out when CAS did not send it', async () => {
+    fake.checkCredits = vi.fn(async () => ({ hasCredit: false, availableCredits: null }));
+    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD })));
+    expect(res).toEqual({ status: 200, body: { hasCredit: false } });
   });
 
   it.each([

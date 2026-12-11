@@ -31,6 +31,10 @@ build/
 # store itself (see lib/trustStore/roots/README.md) — these must ship with
 # the repo or a fresh clone's trust store is silently incomplete.
 !lib/trustStore/roots/*.crt
+# Same for the bundled, public intermediate CAs (see
+# lib/trustStore/intermediates/README.md): `npm run build` regenerates the
+# manifest from this folder, so a missing file silently drops the CA.
+!lib/trustStore/intermediates/*.pem
 
 # Deploy-tool local config (Vercel CLI etc.) — can carry org/project ids.
 .vercel/

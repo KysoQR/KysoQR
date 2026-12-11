@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
@@ -25,6 +25,9 @@ import {
   savePendingOrder,
 } from '@/lib/vneid/pendingOrder';
 import { useCountdown } from './useCountdown';
+import { usePollBudget } from '@/lib/polling';
+import { vietQrNote } from '@/lib/vneid/vietQr';
+import { useInFlight } from '@/lib/useInFlight';
 
 const POLL_MS = 4000;
 /** Same rules as POST /api/vneid/credits/orders. */
@@ -66,6 +69,9 @@ type State =
   | { kind: 'resuming' }
   | { kind: 'order'; order: CreditOrder };
 
+/** Packages offered above "Tự chọn". */
+const PRESET_QUANTITIES = [1, 5, 10] as const;
+
 /**
  * 1.4 "Mua lượt ký VNeID" (the CCCD has no credit; CAS needs one before the
  * certificate lookup):
@@ -94,7 +100,15 @@ export function VneidPaymentDialog({
   const { t } = useTranslation();
   const minQuantity = Math.max(1, pricing?.minQuantity ?? 1);
   const maxQuantity = Math.max(minQuantity, Math.min(100, pricing?.maxQuantity ?? 100));
-  const [quantity, setQuantity] = useState(minQuantity);
+  /** Preset packages (1 / 5 / 10 credits) or "Tự chọn". No discount: every
+   * package costs quantity × CAS unitPrice, which is what CAS charges. */
+  const presets = PRESET_QUANTITIES.filter((q) => q >= minQuantity && q <= maxQuantity);
+  const [plan, setPlan] = useState<number | 'custom'>(presets[0] ?? 'custom');
+  const [customQuantity, setCustomQuantity] = useState(
+    Math.min(maxQuantity, Math.max(minQuantity, 2))
+  );
+  const quantity = plan === 'custom' ? customQuantity : plan;
+  const setQuantity = setCustomQuantity;
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoice, setInvoice] = useState<InvoiceForm>(EMPTY_INVOICE);
   // A remembered order for this CCCD is reopened instead of showing the form.
@@ -102,7 +116,11 @@ export function VneidPaymentDialog({
     getPendingOrderFor(cccd) ? { kind: 'resuming' } : { kind: 'form' }
   );
   const [error, setError] = useState<string | null>(null);
-  const [polling, setPolling] = useState(false);
+  /** "Tôi đã thanh toán" clicked: a read is on its way (automatic polls are silent). */
+  const [checking, setChecking] = useState(false);
+  /** One order created at a time: a double click must not open two payOS orders. */
+  const createLock = useInFlight();
+  const checkLock = useInFlight();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     dialogRef.current?.focus();
@@ -111,10 +129,16 @@ export function VneidPaymentDialog({
   const order = state.kind === 'order' ? state.order : null;
   const orderId = order?.orderId ?? null;
   const settled = order ? SETTLED_ORDER_STATUSES.has(order.status) : false;
+  const transferNote = useMemo(() => vietQrNote(order?.qrCode), [order?.qrCode]);
 
   const showOrder = useCallback((next: CreditOrder) => {
     if (SETTLED_ORDER_STATUSES.has(next.status)) clearPendingOrder();
-    setState({ kind: 'order', order: next });
+    // Same order as on screen (most polls): keep the state, no re-render.
+    setState((prev) =>
+      prev.kind === 'order' && JSON.stringify(prev.order) === JSON.stringify(next)
+        ? prev
+        : { kind: 'order', order: next }
+    );
   }, []);
 
   const fetchOrder = useCallback(
@@ -161,21 +185,36 @@ export function VneidPaymentDialog({
 
   const pollOnce = useCallback(async () => {
     if (!orderId) return;
-    setPolling(true);
     try {
       const found = await fetchOrder(orderId);
       if (found) showOrder(found);
     } catch (err) {
       console.warn('[vneid:order] poll request failed', err);
-    } finally {
-      setPolling(false);
     }
   }, [orderId, fetchOrder, showOrder]);
 
-  // Poll while the order is open; re-poll when the payOS return page (other tab) says so.
+  /** "Tôi đã thanh toán": one read, with the button showing it. */
+  const checkNow = useCallback(async () => {
+    if (!checkLock.start()) return;
+    setChecking(true);
+    try {
+      await pollOnce();
+    } finally {
+      setChecking(false);
+      checkLock.end();
+    }
+  }, [pollOnce, checkLock]);
+
+  // Poll while the order is open (~5 minutes, lib/polling.ts; then the
+  // "Tôi đã thanh toán" button below, no "Cập nhật trạng thái"); re-poll when the payOS return page
+  // (other tab) says so -- that one is not counted.
+  const takePoll = usePollBudget(orderId, POLL_MS).take;
   useEffect(() => {
     if (!orderId || settled) return;
-    const id = window.setInterval(() => void pollOnce(), POLL_MS);
+    const id = window.setInterval(() => {
+      void pollOnce();
+      if (!takePoll()) window.clearInterval(id);
+    }, POLL_MS);
     const onStorage = (e: StorageEvent) => {
       if (e.key === ORDER_EVENT_KEY) void pollOnce();
     };
@@ -184,7 +223,7 @@ export function VneidPaymentDialog({
       window.clearInterval(id);
       window.removeEventListener('storage', onStorage);
     };
-  }, [orderId, settled, pollOnce]);
+  }, [orderId, settled, pollOnce, takePoll]);
 
   // Paid: carry on by itself after a moment (the button does it at once).
   const paid = order?.status === 'PAID';
@@ -204,7 +243,7 @@ export function VneidPaymentDialog({
   const formValid = Object.keys(errors).length === 0;
 
   const createOrder = async () => {
-    if (!formValid || state.kind === 'creating') return;
+    if (!formValid || state.kind === 'creating' || !createLock.start()) return;
     setError(null);
     setState({ kind: 'creating' });
     const invoiceBody: CreditOrderInvoice = {};
@@ -240,6 +279,8 @@ export function VneidPaymentDialog({
       console.warn('[vneid:order] create request failed', err);
       setError(t('vneid.errors.generic'));
       setState({ kind: 'form' });
+    } finally {
+      createLock.end();
     }
   };
 
@@ -268,7 +309,7 @@ export function VneidPaymentDialog({
       }}
     >
       <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-5 py-3">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-100 px-5 py-3">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50">
               {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
@@ -304,56 +345,116 @@ export function VneidPaymentDialog({
 
           {(state.kind === 'form' || state.kind === 'creating') && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-text-main">
-                  {t('vneid.payment.quantity')}
-                </span>
-                <div className="inline-flex items-center rounded-full border border-border-subtle">
-                  <button
-                    type="button"
-                    onClick={() => setQuantity((q) => Math.max(minQuantity, q - 1))}
-                    disabled={quantity <= minQuantity || state.kind === 'creating'}
-                    aria-label={t('vneid.payment.decrease')}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-gray-100 disabled:opacity-40"
-                  >
-                    <Icon icon="lucide:minus" className="h-4 w-4" />
-                  </button>
-                  <span
-                    aria-live="polite"
-                    className="min-w-8 text-center font-semibold"
-                    data-testid="vneid-quantity"
-                  >
-                    {quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setQuantity((q) => Math.min(maxQuantity, q + 1))}
-                    disabled={quantity >= maxQuantity || state.kind === 'creating'}
-                    aria-label={t('vneid.payment.increase')}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-gray-100 disabled:opacity-40"
-                  >
-                    <Icon icon="lucide:plus" className="h-4 w-4" />
-                  </button>
-                </div>
+              <div
+                role="radiogroup"
+                aria-label={t('vneid.payment.packages')}
+                className="flex flex-col gap-2"
+              >
+                {[...presets, 'custom' as const].map((option) => {
+                  const selected = plan === option;
+                  const count = option === 'custom' ? null : option;
+                  const price =
+                    unitPrice === null
+                      ? ''
+                      : count === null
+                        ? t('vneid.payment.perCredit', { price: formatVnd(unitPrice) })
+                        : formatVnd(unitPrice * count);
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      disabled={state.kind === 'creating'}
+                      onClick={() => setPlan(option)}
+                      className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition disabled:opacity-60 ${
+                        selected
+                          ? 'border-primary bg-primary/[0.04] ring-1 ring-primary'
+                          : 'border-gray-200 bg-white hover:border-gray-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      <span
+                        aria-hidden
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-[1.5px] transition ${
+                          selected ? 'border-primary' : 'border-gray-300'
+                        }`}
+                      >
+                        {selected && <span className="h-2 w-2 rounded-full bg-primary" />}
+                      </span>
+                      <span
+                        className={`min-w-0 flex-1 text-sm text-text-main ${selected ? 'font-semibold' : 'font-medium'}`}
+                      >
+                        {count === null
+                          ? t('vneid.payment.customPackage')
+                          : t('vneid.payment.packageCount', { count })}
+                      </span>
+                      <span
+                        className={`shrink-0 text-sm font-semibold ${
+                          selected ? 'text-primary-strong' : 'text-text-secondary'
+                        }`}
+                      >
+                        {price}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              {unitPrice !== null && (
-                <p className="text-right text-[11px] text-text-muted">
-                  {t('vneid.payment.unitPrice', { price: formatVnd(unitPrice) })}
-                </p>
-              )}
-              {total !== null && (
-                <div className="flex items-baseline justify-between border-t border-border-subtle pt-2">
-                  <span className="text-xs text-text-muted">{t('vneid.payment.total')}</span>
-                  <span className="text-lg font-semibold text-primary-strong">
-                    {formatVnd(total)}
+              {/* Always shown; only "Tuỳ chọn" can change it. */}
+              <div className="rounded-xl bg-gray-50 px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-text-main">
+                      {t('vneid.payment.quantity')}
+                    </span>
+                    {unitPrice !== null && (
+                      <span className="block text-[11px] text-text-muted">
+                        {t('vneid.payment.unitPrice', { price: formatVnd(unitPrice) })}
+                      </span>
+                    )}
                   </span>
+                  <div className="inline-flex items-center rounded-full border border-gray-200 bg-white">
+                    <button
+                      type="button"
+                      onClick={() => setQuantity((q) => Math.max(minQuantity, q - 1))}
+                      disabled={
+                        plan !== 'custom' || quantity <= minQuantity || state.kind === 'creating'
+                      }
+                      aria-label={t('vneid.payment.decrease')}
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-gray-100 disabled:opacity-40"
+                    >
+                      <Icon icon="lucide:minus" className="h-4 w-4" />
+                    </button>
+                    <span
+                      aria-live="polite"
+                      className="min-w-8 text-center font-semibold"
+                      data-testid="vneid-quantity"
+                    >
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuantity((q) => Math.min(maxQuantity, q + 1))}
+                      disabled={
+                        plan !== 'custom' || quantity >= maxQuantity || state.kind === 'creating'
+                      }
+                      aria-label={t('vneid.payment.increase')}
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-gray-100 disabled:opacity-40"
+                    >
+                      <Icon icon="lucide:plus" className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
-              )}
-              <p className="flex items-start gap-1.5 rounded-md bg-surface-soft px-3 py-2 text-xs text-text-secondary">
-                <Icon
-                  icon="lucide:info"
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary-strong"
-                />
+                {total !== null && (
+                  <div className="mt-3 flex items-baseline justify-between border-t border-gray-200 pt-3">
+                    <span className="text-sm text-text-secondary">{t('vneid.payment.total')}</span>
+                    <span className="text-xl font-bold text-primary-strong">
+                      {formatVnd(total)}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <p className="flex items-start gap-1.5 px-1 text-xs text-text-muted">
+                <Icon icon="lucide:info" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
                 <span>
                   <span className="font-semibold text-text-main">
                     {t('vneid.payment.noteLabel')}
@@ -384,6 +485,7 @@ export function VneidPaymentDialog({
                       <TextField
                         id={`vneid-invoice-${key}`}
                         label={t(`vneid.payment.invoice.${key}`)}
+                        placeholder={t(`vneid.payment.invoice.placeholders.${key}`)}
                         value={invoice[key]}
                         onChange={(next) => setInvoice((current) => ({ ...current, [key]: next }))}
                         inputMode={
@@ -450,18 +552,28 @@ export function VneidPaymentDialog({
                   <dt className="text-text-muted">{t('vneid.payment.amount')}</dt>
                   <dd className="font-semibold text-primary-strong">{formatVnd(order.amount)}</dd>
                 </div>
-                {(order.accountName || order.accountNumber) && (
+                {order.accountNumber && (
                   <div className="flex justify-between gap-3 px-3 py-1.5">
-                    <dt className="text-text-muted">{t('vneid.payment.account')}</dt>
-                    <dd className="text-right font-medium text-text-main">
-                      {[order.accountName, order.accountNumber].filter(Boolean).join(' · ')}
+                    <dt className="text-text-muted">{t('vneid.payment.accountNumber')}</dt>
+                    <dd className="text-right font-mono font-medium text-text-main">
+                      {order.accountNumber}
                     </dd>
                   </div>
                 )}
-                <div className="flex justify-between gap-3 px-3 py-1.5">
-                  <dt className="text-text-muted">{t('vneid.payment.orderId')}</dt>
-                  <dd className="font-mono text-text-main">{order.orderId}</dd>
-                </div>
+                {order.accountName && (
+                  <div className="flex justify-between gap-3 px-3 py-1.5">
+                    <dt className="text-text-muted">{t('vneid.payment.accountName')}</dt>
+                    <dd className="text-right font-medium text-text-main">{order.accountName}</dd>
+                  </div>
+                )}
+                {transferNote && (
+                  <div className="flex justify-between gap-3 px-3 py-1.5">
+                    <dt className="shrink-0 text-text-muted">{t('vneid.payment.transferNote')}</dt>
+                    <dd className="break-all text-right font-mono font-medium text-text-main">
+                      {transferNote}
+                    </dd>
+                  </div>
+                )}
               </dl>
               {remaining !== null && (
                 <p className="mt-2 text-xs text-text-muted">
@@ -488,15 +600,14 @@ export function VneidPaymentDialog({
                 )}
                 <button
                   type="button"
-                  onClick={() => void pollOnce()}
-                  disabled={polling}
+                  onClick={() => void checkNow()}
+                  disabled={checking}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-primary bg-white px-6 py-2 text-sm font-semibold text-primary hover:bg-surface-soft disabled:opacity-60"
                 >
-                  {polling ? (
-                    <ButtonSpinner />
-                  ) : (
-                    <Icon icon="lucide:refresh-cw" className="h-4 w-4" />
-                  )}
+                  <Icon
+                    icon="lucide:refresh-cw"
+                    className={`h-4 w-4 shrink-0 ${checking ? 'animate-spin' : ''}`}
+                  />
                   {t('vneid.payment.checkNow')}
                 </button>
               </div>

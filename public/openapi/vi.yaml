@@ -42,7 +42,7 @@ info:
       `detail` chỉ có ở lỗi `502` từ route gọi CAS; vắng mặt khi lỗi không đến từ CAS và không phải timeout.
     - **Rate limit theo IP** (sign/request 20, sign/status 60, sign/download 20, verify/upload 20, verify/signing-round 10 request / 60 giây và 60 request / giờ;
       các route VNeID ghi giới hạn riêng trong mô tả).
-      Vượt giới hạn → `429 RATE_LIMITED` kèm header `Retry-After`. Có `TRUSTED_IP_HEADER` (VPS sau nginx: `x-real-ip`) thì IP chỉ lấy từ header đó; không có thì từ `CF-Connecting-IP`, rồi phần tử cuối của `X-Forwarded-For`.
+      Vượt giới hạn → `429 RATE_LIMITED` kèm header `Retry-After`. Có `TRUSTED_IP_HEADER` (VPS sau nginx: `x-real-ip`) thì IP chỉ lấy từ header đó; không có thì trên Cloudflare Workers lấy `CF-Connecting-IP`, còn nơi khác lấy phần tử cuối của `X-Forwarded-For` (`CF-Connecting-IP` bị bỏ qua vì client tự gửi được).
       Bộ đếm nằm trong bộ nhớ từng tiến trình server. Khác với `429 CAS_RATE_LIMITED` (CAS giới hạn tài khoản KysoQR; chỉ có `Retry-After` khi CAS gửi kèm).
     - **Thiếu cấu hình CAS:** mọi route gọi CAS trả `500 CAS_NOT_CONFIGURED` nếu server thiếu `CAS_ESIGN_BASE_URL`, `CAS_ESIGN_CLIENT_ID` hoặc `CAS_ESIGN_API_KEY`. `POST /api/verify/upload` không cần các biến này.
 
@@ -56,6 +56,11 @@ info:
     | `POST /api/sign/request` | `POST /esign/request-document` (multipart) | 30 giây |
     | `GET /api/sign/status` | `POST /esign/request-status` | 10 giây |
     | `GET /api/sign/download` | `POST /esign/download-file` | 30 giây |
+    | `POST /api/sign/link` | `POST /esign/request-status` (`linkToken`) | 10 giây |
+    | `POST /api/sign/link-file` | `POST /esign/download-file` (`linkToken`) | 30 giây |
+    | `POST /api/sign/link/certs` | `POST /esign/request-status` (`linkToken`) rồi `POST /esign/certs/lookup` (`signRequestId` = mã bước) | 10 giây |
+    | `POST /api/sign/link/send` | `POST /esign/request-status` (`linkToken`) rồi `POST /esign/request-document` (`flow=VNEID_STEP`, không file) | 10 + 30 giây |
+    | `POST /api/sign/link/reject` | `POST /esign/request-status` (`linkToken`) rồi `POST /esign/request-action` (`REJECT`, mã bước) | 10 + 10 giây |
     | `GET /api/verify/signing-round/{orgIdSigned}` | `GET /esign/signing-round/{orgIdSigned}` | 10 giây |
     | `POST /api/sign/action` | `POST /esign/request-action` | 10 giây |
     | `POST /api/vneid/credits/check` | `POST /esign/credits/check` | 10 giây |
@@ -67,7 +72,7 @@ info:
 
     - Header gửi CAS: `x-client-id` = `CAS_ESIGN_CLIENT_ID`, `x-secret-key` = `CAS_ESIGN_API_KEY`. Không retry tự động.
     - Trạng thái CAS chính thức: `NEW`, `ACCEPTED`, `REJECTED`, `COMPLETED`. `FAILED`/`CANCELLED`/`CANCELED`/`EXPIRED` chỉ được xử lý phòng hờ.
-    - `identityKey`/`identityKeyExpiresAt` chỉ có giá trị khi `COMPLETED`. `orgIdSigned`, `expiresIn` chưa được CAS công bố chính thức.
+    - `identityKey`/`identityKeyExpiresAt` chỉ có giá trị khi `COMPLETED`. `orgIdSigned` có khi `COMPLETED` (trình ký doanh nghiệp luôn không có — xem `workflow.steps[].orgIdSigned`). `expiresIn` chưa được CAS công bố chính thức.
     - Đảo trục Y: KysoQR dùng mép trên tính từ đỉnh trang; CAS dùng mép dưới tính từ đáy: `yRatio_CAS = 1 − yRatio − heightRatio` (`SignatureField.toCasConvention()`).
     - `documentName` = tên file bỏ `.pdf`, xoá ký tự điều khiển, tối đa 240 ký tự; ngắn hơn 10 thì thêm ` - KysoQR` (`lib/documentName.ts`).
     - Mã lỗi CAS xử lý riêng: HTTP 429 → `CAS_RATE_LIMITED`; `E_SIGN_PERSON_NOT_FOUND` → tự gửi lại dạng chỉ-QR;
@@ -111,10 +116,11 @@ paths:
         CAS đẩy yêu cầu tới app VNeID, giữ 1 lượt của CCCD, và trả `remoteSign`. Không có bước tự gửi lại dạng chỉ-QR.
 
         **Trình ký doanh nghiệp** (`steps`): 1–10 bước ký theo thứ tự. Bước `VNEID` là một người ký bằng chứng thư VNeID qua link CAS gửi email
-        (bắt buộc CCCD 12 số không trùng giữa các bước `VNEID` và email). Bước `CASID_ORG` là doanh nghiệp ký bằng Cas ID (không có CCCD/email).
+        (bắt buộc CCCD 12 số và email). Bước `CAS_ID` là một người chỉ ký bằng chứng thư số Cas ID trong ứng dụng Cas ID (bắt buộc CCCD đã có tài khoản Cas ID, không có email/link trang ký).
+        Bước `CASID_ORG` là doanh nghiệp ký bằng Cas ID (không có CCCD/email). CCCD không được trùng giữa các bước.
         Mỗi bước có ô ký riêng; khi đó **không cần** `signatureFields` và bỏ qua `signType`/`taxCode`/`identificationNumber`. Không dùng cùng `provider`.
         Trả `qrContent` (hạn 3 phút, `qrExpiresAt`) để doanh nghiệp quét bằng Cas ID xác nhận; QR mới qua `REFRESH_QR`. Theo dõi `workflow` ở `GET /api/sign/status`.
-        Danh sách sai → `400 WORKFLOW_STEPS_INVALID`.
+        Danh sách sai → `400 WORKFLOW_STEPS_INVALID`; CCCD của bước `CAS_ID` chưa có tài khoản Cas ID (`E_SIGN_PERSON_NOT_FOUND`) → `400 WORKFLOW_SIGNER_NOT_FOUND`.
 
         **Lưu ý:** gửi thử request này tạo yêu cầu ký thật trên CAS.
 
@@ -260,6 +266,9 @@ paths:
                 invalid_language:
                   summary: language sai
                   value: { error: INVALID_LANGUAGE, message: 'language must be "vi" or "en"' }
+                workflow_signer_not_found:
+                  summary: CCCD bước CAS_ID chưa có tài khoản Cas ID
+                  value: { error: WORKFLOW_SIGNER_NOT_FOUND, message: 'Không tìm thấy CCCD này trên Cas ID.' }
                 no_file:
                   summary: Thiếu file
                   value: { error: NO_FILE_UPLOADED, message: 'Missing required "file" field' }
@@ -274,6 +283,7 @@ paths:
             - INVALID_PROVIDER
             - INVALID_VNEID_CREDENTIAL
             - WORKFLOW_STEPS_INVALID
+            - WORKFLOW_SIGNER_NOT_FOUND
         '402':
           $ref: '#/components/responses/VneidCreditRequired'
         '409':
@@ -338,6 +348,9 @@ paths:
         | `FAILED`, `CANCELLED`, `CANCELED` (phòng hờ) | `FAILED` | Dừng |
         | `EXPIRED` (phòng hờ) | `EXPIRED` | Dừng |
         | giá trị khác | `PENDING` | Tiếp tục poll |
+
+        Trang link ký (`/s/{linkToken}/`) dùng route này với `signRequestId` = mã bước `{workflowUuid}-{n}` (từ `POST /api/sign/link`)
+        để theo dõi `remoteSign` của bước VNeID: poll khi `remoteSign.status` là `SENDING`, `WAITING_USER` hoặc `PROCESSING`.
 
         Yêu cầu ký VNeID có thêm `remoteSign` (schema `RemoteSign`): hiển thị theo `remoteSign.status`, đếm ngược tới `remoteSign.expiresAt`,
         gửi lại/huỷ qua `POST /api/sign/action` khi `canResend`/`canCancel`.
@@ -495,6 +508,527 @@ paths:
                   summary: CAS không phản hồi kịp
                   value: { error: CAS_DOWNLOAD_FAILED, message: CAS không phản hồi kịp thời. Vui lòng thử lại sau., detail: { timeout: true } }
           x-error-codes: [CAS_DOWNLOAD_FAILED]
+
+  /api/sign/link:
+    post:
+      tags: [Ký số]
+      operationId: getSignLinkStatus
+      summary: Xác minh CCCD của link ký và cho biết link dùng để làm gì
+      description: |
+        Lời gọi đầu tiên của trang ký `/s/{linkToken}/` sau khi người ký nhập CCCD. Gọi `POST /esign/request-status` của CAS với
+        `linkToken` + `identificationNumber`: kiểm tra CCCD đúng người ký của bước (sai lần nào cũng tính vào giới hạn 3 lần của CAS)
+        và trả link dùng để làm gì. Bản thân việc mở trang không gọi API nào.
+
+        - `mode = SIGN`: tới lượt người này ký; `signRequestId` là mã **bước** (`{workflowUuid}-{n}`), `remoteSign` là trạng thái lần gửi VNeID.
+        - `mode = DOWNLOAD`: quy trình đã xong; link chỉ để tải bản cuối (`POST /api/sign/link-file`).
+
+        Không trả mã yêu cầu cha của CAS. Giới hạn: 10 request / 60 giây mỗi IP, dùng chung với `POST /api/sign/link-file`.
+        CCCD chỉ được chuyển tiếp, không lưu, không ghi log.
+
+        Nguồn: `app/api/sign/link/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkBody'
+      responses:
+        '200':
+          description: Link dùng để làm gì.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode, signRequestId]
+                properties:
+                  mode:
+                    type: string
+                    enum: [SIGN, DOWNLOAD]
+                    description: '`SIGN`: tới lượt người này ký. `DOWNLOAD`: quy trình xong, chỉ tải bản cuối.'
+                  signRequestId:
+                    type: string
+                    description: '`SIGN`: mã bước. `DOWNLOAD`: mã yêu cầu cha.'
+                  documentName:
+                    type: [string, 'null']
+                  business:
+                    type: [object, 'null']
+                    properties:
+                      name:
+                        type: [string, 'null']
+                      taxCode:
+                        type: [string, 'null']
+                  step:
+                    type: [object, 'null']
+                    properties:
+                      order:
+                        type: [integer, 'null']
+                      totalSteps:
+                        type: [integer, 'null']
+                      role:
+                        type: [string, 'null']
+                      signer:
+                        type: [string, 'null']
+                      status:
+                        type: [string, 'null']
+                      linkExpiresAt:
+                        type: [string, 'null']
+                        format: date-time
+                      orgIdSigned:
+                        type: [string, 'null']
+                      signatureFields:
+                        type: array
+                        description: "Ô ký của bước (gốc **trên trái**: `yRatio` = mép trên tính từ đỉnh trang — đã lật từ quy ước gốc dưới trái của CAS). File tải về không kèm ô ký; trang ký vẽ các ô này khi chưa ký. Mục lỗi bị bỏ qua."
+                        items:
+                          type: object
+                          required: [page, xRatio, yRatio, widthRatio, heightRatio, fieldType]
+                          properties:
+                            page:
+                              type: integer
+                              minimum: 1
+                            xRatio:
+                              type: number
+                            yRatio:
+                              type: number
+                            widthRatio:
+                              type: number
+                            heightRatio:
+                              type: number
+                            fieldType:
+                              type: string
+                              description: "`SIGNATURE` chữ ký · `INITIAL` ký nháy · `STAMP` con dấu."
+                  workflowStatus:
+                    type: [string, 'null']
+                  remoteSign:
+                    type: [object, 'null']
+                    description: 'Chỉ có ở `SIGN`: lần gửi VNeID của bước (tối đa `maxSends` = 5 lần, không tốn thêm lượt).'
+                    properties:
+                      status:
+                        type: string
+                        description: '`NOT_SENT` · `SENDING` · `WAITING_USER` · `PROCESSING` · `COMPLETED` · `EXPIRED` · `FAILED` · `REJECTED` · `CANCELLED`.'
+                      sentAt:
+                        type: [string, 'null']
+                        format: date-time
+                      expiresAt:
+                        type: [string, 'null']
+                        format: date-time
+                      errorCode:
+                        type: [string, 'null']
+                      sendCount:
+                        type: [integer, 'null']
+                      maxSends:
+                        type: [integer, 'null']
+                      canSend:
+                        type: boolean
+              example:
+                mode: SIGN
+                signRequestId: 0e7a5c2b-3f4d-4b8a-9c1e-2d3f4a5b6c7d-2
+                documentName: Hop dong lao dong 2026
+                business: { name: CONG TY DEMO, taxCode: '0312345678' }
+                step: { order: 2, totalSteps: 3, role: Nguoi lao dong, signer: '001******345', status: ACTIVE, linkExpiresAt: '2026-12-17T03:00:00.000Z', orgIdSigned: null, signatureFields: [{ page: 1, xRatio: 0.05, yRatio: 0.8, widthRatio: 0.4, heightRatio: 0.08, fieldType: SIGNATURE }] }
+                workflowStatus: RUNNING
+                remoteSign: { status: NOT_SENT, sentAt: null, expiresAt: null, errorCode: null, sendCount: 0, maxSends: 5, canSend: true }
+        '400':
+          description: "Body không hợp lệ, hoặc CCCD không phải người ký của link (thông báo của CAS cho biết số lần thử còn lại)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                mismatch:
+                  summary: SIGN_LINK_SIGNER_MISMATCH
+                  value: { error: SIGN_LINK_SIGNER_MISMATCH, message: Số CCCD không đúng. Còn 2 lần thử }
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH]
+        '404':
+          description: "Link sai, đã bị thay bằng link mới, hoặc quy trình đã dừng."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '410':
+          description: "Link đã hết hạn (7 ngày)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED]
+        '423':
+          description: "Link bị khoá do nhập sai CCCD 3 lần."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: "CAS trả lỗi khác, quá thời gian chờ, hoặc KysoQR chưa được cấp quyền VNeID."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_LINK_STATUS_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "Nhà cung cấp chứng thư hoặc hàng đợi của CAS đang bận (`VNEID_PROVIDER_BUSY`), hoặc CAS tạm thời không đọc được file (`SIGN_LINK_FILE_UNAVAILABLE`). Thử lại sau."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
+
+  /api/sign/link-file:
+    post:
+      tags: [Ký số]
+      operationId: openSignLinkFile
+      summary: Mở file PDF của link ký gửi qua email
+      description: |
+        Phục vụ trang `/s/{linkToken}/`: link CAS gửi qua email cho người ký bước VNeID của trình ký doanh nghiệp. Người ký nhập CCCD;
+        đúng người ký của bước thì CAS trả bản đang chờ người này ký (đã có chữ ký các bước trước), hoặc bản cuối khi quy trình
+        đã xong. Gọi `POST /esign/download-file` của CAS với `linkToken` + `identificationNumber`.
+
+        Nhập sai CCCD 3 lần thì link bị khoá (`SIGN_LINK_LOCKED`); doanh nghiệp mở lại bằng `UNLOCK_LINK` hoặc cấp link mới bằng
+        `NEW_LINK` (`POST /api/sign/action`). Không giới hạn số lần tải trong hạn của link.
+
+        Giới hạn: 10 request / 60 giây mỗi IP, dùng chung với `POST /api/sign/link`. CCCD chỉ được chuyển tiếp, không lưu, không ghi log.
+
+        Nguồn: `app/api/sign/link-file/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkBody'
+      responses:
+        '200':
+          description: File PDF dạng binary.
+          headers:
+            Content-Disposition:
+              description: 'Luôn là `inline; filename="document.pdf"`.'
+              schema:
+                type: string
+                example: inline; filename="document.pdf"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Body không hợp lệ, hoặc CCCD không phải người ký của link (thông báo của CAS cho biết số lần thử còn lại).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                mismatch:
+                  summary: SIGN_LINK_SIGNER_MISMATCH
+                  value: { error: SIGN_LINK_SIGNER_MISMATCH, message: CCCD không khớp. Còn 2 lần thử. }
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH]
+        '404':
+          description: Link không đúng hoặc yêu cầu ký đã kết thúc.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '410':
+          description: Link đã hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED]
+        '423':
+          description: Link bị khoá do nhập sai CCCD 3 lần.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi khác, quá thời gian chờ, hoặc KysoQR chưa được cấp quyền VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_LINK_FILE_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "Nhà cung cấp chứng thư hoặc hàng đợi của CAS đang bận (`VNEID_PROVIDER_BUSY`), hoặc CAS tạm thời không đọc được file (`SIGN_LINK_FILE_UNAVAILABLE`). Thử lại sau."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
+
+  /api/sign/link/certs:
+    post:
+      tags: [Ký số, Ký VNeID]
+      operationId: lookupSignLinkCertificates
+      summary: Tra chứng thư VNeID của người ký bước (trang link ký)
+      description: |
+        Bước 1 của việc ký VNeID trên trang `/s/{linkToken}/` khi `mode = SIGN`. Server tự tìm mã bước từ `linkToken` + CCCD
+        (`POST /esign/request-status`), rồi gọi `POST /esign/certs/lookup` với `signRequestId` = mã bước. Trình duyệt không gửi mã bước;
+        mã gửi kèm trong body bị bỏ qua. Không kiểm tra lượt ký (doanh nghiệp đã trả). `lookupId` dùng được 15 phút; chỉ chọn chứng thư
+        có `selectable = true`.
+
+        Giới hạn: 10 request / 60 giây mỗi IP, dùng chung với `POST /api/sign/link`. CCCD chỉ được chuyển tiếp, không lưu, không ghi log.
+
+        Nguồn: `app/api/sign/link/certs/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkBody'
+      responses:
+        '200':
+          description: Danh sách chứng thư của người ký.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [certLookup]
+                properties:
+                  certLookup:
+                    $ref: '#/components/schemas/CertLookup'
+        '400':
+          description: "Body không hợp lệ, hoặc CCCD không phải người ký của link."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH]
+        '404':
+          description: "Link không đúng hoặc yêu cầu ký đã kết thúc."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '409':
+          description: "Link không ở chế độ ký (`mode = DOWNLOAD`): bước đã ký hoặc quy trình đã xong."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_NOT_SIGNABLE]
+        '410':
+          description: "Link đã hết hạn."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED]
+        '423':
+          description: "Link bị khoá do nhập sai CCCD 3 lần."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: "CAS trả lỗi khác, quá thời gian chờ, hoặc KysoQR chưa được cấp quyền VNeID."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_LOOKUP_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "Nhà cung cấp chứng thư hoặc hàng đợi của CAS đang bận, hoặc CAS tạm thời không đọc được file. Thử lại sau."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
+
+  /api/sign/link/send:
+    post:
+      tags: [Ký số, Ký VNeID]
+      operationId: sendSignLinkVneid
+      summary: Gửi yêu cầu ký VNeID cho bước (trang link ký)
+      description: |
+        Bước 2: gửi yêu cầu xác nhận sang app VNeID của người ký bước. Server tự tìm mã bước như `POST /api/sign/link/certs`, rồi gọi
+        `POST /esign/request-document` dạng multipart **không file** với `flow=VNEID_STEP`, `provider=VNEID`, `signRequestId` = mã bước,
+        `identificationNumber`, `lookupId`, `credentialId`. Gửi lại (khi lần trước `EXPIRED`/`FAILED`/`REJECTED` và `remoteSign.canSend`)
+        là đúng lời gọi này: tối đa 5 lần mỗi bước, không tốn lượt. Người ký có 5 phút để xác nhận.
+
+        Theo dõi bằng `GET /api/sign/status?signRequestId=<mã bước>` mỗi 3–5 giây.
+
+        Giới hạn: 10 request / 60 giây mỗi IP, dùng chung với `POST /api/sign/link`. CCCD chỉ được chuyển tiếp, không lưu, không ghi log.
+
+        Nguồn: `app/api/sign/link/send/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkSendBody'
+      responses:
+        '200':
+          description: Đã gửi; theo dõi `remoteSign` qua `GET /api/sign/status`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [signRequestId, remoteSign]
+                properties:
+                  signRequestId:
+                    type: string
+                    example: 0e7a5c2b-3f4d-4b8a-9c1e-2d3f4a5b6c7d-2
+                  remoteSign:
+                    $ref: '#/components/schemas/RemoteSign'
+        '400':
+          description: "Body không hợp lệ (kể cả `lookupId`/`credentialId`), hoặc CCCD không phải người ký của link."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH, INVALID_VNEID_CREDENTIAL]
+        '404':
+          description: "Link không đúng hoặc yêu cầu ký đã kết thúc."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '409':
+          description: |
+            Link không ở chế độ ký (`SIGN_LINK_NOT_SIGNABLE`); chứng thư không dùng được, chọn cái khác (`VNEID_CREDENTIAL_INVALID`);
+            đã gửi đủ 5 lần, liên hệ doanh nghiệp (`VNEID_SEND_LIMIT`); hoặc trạng thái hiện tại không cho gửi, đọc lại trạng thái (`ACTION_NOT_ALLOWED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_NOT_SIGNABLE, VNEID_CREDENTIAL_INVALID, VNEID_SEND_LIMIT, ACTION_NOT_ALLOWED]
+        '410':
+          description: "Link đã hết hạn (`SIGN_LINK_EXPIRED`), hoặc `lookupId` hết hạn 15 phút, cần tra lại (`VNEID_LOOKUP_EXPIRED`)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED, VNEID_LOOKUP_EXPIRED]
+        '423':
+          description: "Link bị khoá do nhập sai CCCD 3 lần."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: "CAS trả lỗi khác, quá thời gian chờ, hoặc KysoQR chưa được cấp quyền VNeID."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_SUBMIT_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "Nhà cung cấp chứng thư hoặc hàng đợi của CAS đang bận, hoặc CAS tạm thời không đọc được file. Thử lại sau."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
+
+  /api/sign/link/reject:
+    post:
+      tags: [Ký số, Ký VNeID]
+      operationId: rejectSignLinkStep
+      summary: Từ chối ký bước VNeID (trang link ký)
+      description: |
+        Người ký bước VNeID từ chối trên trang `/s/{linkToken}/` (`mode = SIGN`). Server tự tìm mã bước như `POST /api/sign/link/certs`,
+        rồi gọi `POST /esign/request-action` với `action = REJECT`, `signRequestId` = mã bước, `identificationNumber` và `reason`.
+        Từ chối làm **dừng cả quy trình** (doanh nghiệp không được hoàn lượt), nên trang hỏi xác nhận trước. `reason` được CAS gửi trong
+        email báo dừng. Được từ chối cả khi đang chờ xác nhận trên app VNeID (`WAITING_USER`); không từ chối được khi lần gửi VNeID
+        đã có chữ ký (`ACTION_NOT_ALLOWED`).
+        Sau khi CAS nhận thao tác, `workflow.status` chuyển `STOPPING` rồi `STOPPED`.
+
+        Giới hạn: 10 request / 60 giây mỗi IP, dùng chung với `POST /api/sign/link`. CCCD chỉ được chuyển tiếp, không lưu, không ghi log.
+
+        Nguồn: `app/api/sign/link/reject/route.ts`, `lib/signLinkRoute.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignLinkRejectBody'
+      responses:
+        '200':
+          description: Đã từ chối; quy trình dừng.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rejected]
+                properties:
+                  rejected:
+                    type: boolean
+                    const: true
+        '400':
+          description: "Body không hợp lệ (kể cả `reason`), hoặc CCCD không phải người ký của link."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH, INVALID_REJECT_REASON]
+        '404':
+          description: "Link không đúng, hoặc quy trình đã dừng."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_INVALID]
+        '409':
+          description: "Link không ở chế độ ký (`SIGN_LINK_NOT_SIGNABLE`), hoặc bước không còn từ chối được: đã có chữ ký hoặc quy trình đã dừng (`ACTION_NOT_ALLOWED`)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_NOT_SIGNABLE, ACTION_NOT_ALLOWED]
+        '410':
+          description: "Link đã hết hạn."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_EXPIRED]
+        '423':
+          description: "Link bị khoá do nhập sai CCCD 3 lần."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [SIGN_LINK_LOCKED]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: "CAS trả lỗi khác, quá thời gian chờ, hoặc KysoQR chưa được cấp quyền VNeID."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_ACTION_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          description: "Nhà cung cấp chứng thư hoặc hàng đợi của CAS đang bận, hoặc CAS tạm thời không đọc được file. Thử lại sau."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
 
   /api/sign/action:
     post:
@@ -690,7 +1224,7 @@ paths:
       operationId: checkVneidCredits
       summary: Kiểm tra số CCCD còn lượt ký VNeID
       description: |
-        Gọi `POST /esign/credits/check` của CAS. Chỉ trả có/không, CAS không cho biết số dư.
+        Gọi `POST /esign/credits/check` của CAS: trả có/không, kèm `availableCredits` khi CAS có gửi.
         Lượt ký gắn với số CCCD (không cần tài khoản Cas ID); mỗi lần gửi yêu cầu ký sang VNeID dùng 1 lượt.
 
         Rate limit: 20 request / 60 giây mỗi IP. Số CCCD chỉ được chuyển tiếp, không lưu, không ghi log.
@@ -714,7 +1248,11 @@ paths:
                   hasCredit:
                     type: boolean
                     description: '`true` khi số CCCD còn đủ lượt cho 1 lần ký VNeID.'
-              example: { hasCredit: false }
+                  availableCredits:
+                    type: integer
+                    minimum: 0
+                    description: 'Số lượt dùng được ngay (đã trừ lượt đang giữ cho lần gửi VNeID chưa có kết quả). Không có khi CAS không trả.'
+              example: { hasCredit: true, availableCredits: 3 }
         '400':
           $ref: '#/components/responses/InvalidCccd'
         '429':
@@ -1025,7 +1563,7 @@ paths:
       summary: Xác minh chữ ký trong file PDF
       description: |
         Xác minh bằng mật mã mọi chữ ký số trong PDF: chữ ký CMS, toàn vẹn nội dung, chuỗi chứng thư tới root CA tin cậy
-        (tự tải CA trung gian qua AIA) và tình trạng thu hồi (OCSP/CRL). **Không phụ thuộc CAS**, không cần biến môi trường,
+        (CA trung gian lấy từ CMS, từ bộ đã bundle hoặc tự tải qua AIA) và tình trạng thu hồi (OCSP/CRL). **Không phụ thuộc CAS**, không cần biến môi trường,
         xác minh được PDF ký bởi bất kỳ hệ thống nào.
 
         - File không có chữ ký → `{ "signatures": [] }`.
@@ -1039,7 +1577,7 @@ paths:
         | Thiết bị ký | USB Token, HSM / ký số từ xa (vd Cas ID), SIM PKI — xác minh như nhau | — |
         | Định dạng (SubFilter) | `adbe.pkcs7.detached`, `ETSI.CAdES.detached` | Còn lại, vd `ETSI.RFC3161` (dấu thời gian tài liệu) → `UNSUPPORTED_SUBFILTER` cho riêng mục đó |
         | Khoá / hàm băm | RSA với SHA-256/384/512 (SHA-1 chỉ với chữ ký không có signed attributes) | ECDSA và khoá khác → `UNSUPPORTED_ALGORITHM` |
-        | CA tin cậy | Chuỗi về Root CA quốc gia đã bundle (Bộ TT&TT; NEAC: USB Token, ký từ xa, Mobile PKI); CA trung gian tải qua AIA | Root khác → `ROOT_NOT_TRUSTED` |
+        | CA tin cậy | Chuỗi về Root CA quốc gia đã bundle (Bộ TT&TT; NEAC: USB Token, ký từ xa, Mobile PKI); CA trung gian tải qua AIA, hoặc dùng bản bundle khi chứng thư không có link `caIssuers` (vd CMC-CA RS) | Root khác → `ROOT_NOT_TRUSTED` |
         | Dấu thời gian / LTV | — | Chưa được kiểm chứng |
 
         Nguồn trong code: `app/api/verify/upload/route.ts`, `lib/verification/verifyPdfSignatures.ts`, `lib/verification/certChainVerifier.ts`, `lib/verification/revocationChecker.ts`.
@@ -1130,7 +1668,10 @@ paths:
                 no_file:
                   summary: Thiếu file
                   value: { error: NO_FILE_UPLOADED, message: 'Missing required "file" field' }
-          x-error-codes: [INVALID_MULTIPART, NO_FILE_UPLOADED, FILE_TOO_LARGE, INVALID_PDF]
+                too_many_signatures:
+                  summary: 'File có quá 30 chữ ký. Từ chối cả file (không xác minh một phần) để một file nhồi hàng trăm chữ ký không chiếm server.'
+                  value: { error: TOO_MANY_SIGNATURES, message: 'The PDF carries 31 signatures; at most 30 can be verified' }
+          x-error-codes: [INVALID_MULTIPART, NO_FILE_UPLOADED, FILE_TOO_LARGE, INVALID_PDF, TOO_MANY_SIGNATURES]
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -1146,6 +1687,23 @@ paths:
                   summary: Lỗi xác minh
                   value: { error: VERIFICATION_FAILED, message: Failed to verify the uploaded PDF }
           x-error-codes: [VERIFICATION_FAILED]
+        '503':
+          description: 'Server đang bận: đã có 4 lượt xác minh chạy cùng lúc, hoặc lượt này quá 45 giây. Kèm `Retry-After`; thử lại sau.'
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                busy:
+                  summary: Đang có quá nhiều lượt xác minh
+                  value: { error: SERVER_BUSY, message: 'Too many verifications in progress, please retry shortly' }
+                timeout:
+                  summary: Xác minh quá 45 giây
+                  value: { error: VERIFICATION_TIMEOUT, message: 'Verification took too long, please retry later' }
+          x-error-codes: [SERVER_BUSY, VERIFICATION_TIMEOUT]
 
   /api/verify/signing-round/{orgIdSigned}:
     get:
@@ -1316,6 +1874,49 @@ components:
       x-error-codes: [VNEID_PROVIDER_BUSY]
 
   schemas:
+    SignLinkBody:
+      type: object
+      required: [linkToken, identificationNumber]
+      properties:
+        linkToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{20,100}$'
+          description: 'Mã trong link ký gửi qua email `/s/{linkToken}/`.'
+        identificationNumber:
+          type: string
+          description: 'CCCD người ký (12 số, cho phép có dấu cách).'
+    SignLinkSendBody:
+      type: object
+      description: Như `SignLinkBody`, thêm chứng thư đã chọn từ `POST /api/sign/link/certs`.
+      required: [linkToken, identificationNumber, lookupId, credentialId]
+      properties:
+        linkToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{20,100}$'
+        identificationNumber:
+          type: string
+        lookupId:
+          type: string
+          pattern: '^[A-Za-z0-9-]{1,64}$'
+          description: "`lookupId` từ `POST /api/sign/link/certs` (15 phút)."
+        credentialId:
+          type: string
+          maxLength: 64
+          description: "`credentialId` của chứng thư đã chọn (`selectable = true`)."
+    SignLinkRejectBody:
+      type: object
+      description: Như `SignLinkBody`, thêm lý do từ chối.
+      required: [linkToken, identificationNumber]
+      properties:
+        linkToken:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{20,100}$'
+        identificationNumber:
+          type: string
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do từ chối, không bắt buộc, tối đa 500 ký tự (sau khi cắt khoảng trắng).
     ApiError:
       type: object
       description: Body chung của mọi lỗi JSON.
@@ -1819,13 +2420,14 @@ components:
           description: |
             `SENDING` đang gửi · `WAITING_USER` chờ người ký xác nhận trên app VNeID · `EXPIRED` quá hạn chờ, có thể gửi lại ·
             `PROCESSING` đã nhận chữ ký, đang gắn vào tài liệu · `COMPLETED` ký xong · `REJECTED` người ký từ chối ·
-            `FAILED` thất bại, xem `errorCode` · `CANCELLED` đã huỷ · `CANCELLING` đang huỷ (chỉ ngay sau `CANCEL`).
+            `FAILED` thất bại, xem `errorCode` · `CANCELLED` đã huỷ · `CANCELLING` đang huỷ (chỉ ngay sau `CANCEL`) ·
+            `NOT_SENT` bước VNeID của trình ký chưa được gửi lần nào.
         sendCount:
           type: [integer, 'null']
           description: Số lần đã gửi.
         maxSends:
           type: [integer, 'null']
-          description: Số lần gửi tối đa (3).
+          description: Số lần gửi tối đa (3 với ký cá nhân, 5 với một bước VNeID của trình ký).
         sentAt:
           type: [string, 'null']
           format: date-time
@@ -1837,6 +2439,9 @@ components:
           type: boolean
         canCancel:
           type: boolean
+        canSend:
+          type: boolean
+          description: Bước VNeID của trình ký được gửi (lại) bằng `POST /api/sign/link/send` (chưa gửi, hoặc lần trước `EXPIRED`/`FAILED`/`REJECTED` và chưa hết 5 lần).
         nextSendCredits:
           type: [integer, 'null']
           description: Số lượt sẽ trừ nếu gửi lại (`0` = miễn phí).
@@ -1876,7 +2481,7 @@ components:
             - type: 'null'
         workflow:
           type: [object, 'null']
-          description: 'Sau `CANCEL` trình ký doanh nghiệp: `CANCELLING`.'
+          description: 'Sau `CANCEL` trình ký doanh nghiệp: `CANCELLING`; sau `REJECT`: `STOPPING`.'
           properties:
             status:
               type: string
@@ -1902,8 +2507,8 @@ components:
       properties:
         method:
           type: string
-          enum: [VNEID, CASID_ORG]
-          description: '`VNEID`: cá nhân ký bằng chứng thư VNeID qua link gửi email. `CASID_ORG`: doanh nghiệp ký bằng Cas ID.'
+          enum: [VNEID, CAS_ID, CASID_ORG]
+          description: '`VNEID`: cá nhân ký bằng chứng thư số VNeID — chưa có Cas ID thì nhận link ký qua email; đã có Cas ID thì nhận thông báo và ký trong ứng dụng Cas ID. `CAS_ID`: cá nhân chỉ ký bằng chứng thư số Cas ID trong ứng dụng Cas ID (không có link trang ký, không ký VNeID); CCCD phải có tài khoản Cas ID. `CASID_ORG`: doanh nghiệp ký bằng Cas ID.'
         role:
           type: string
           maxLength: 100
@@ -1911,12 +2516,12 @@ components:
         identificationNumber:
           type: string
           pattern: '^\d{12}$'
-          description: 'CCCD 12 số. Bắt buộc với `VNEID`, không trùng giữa các bước `VNEID`; không gửi với `CASID_ORG`.'
+          description: 'CCCD 12 số, không trùng giữa các bước. Bắt buộc với `VNEID` và `CAS_ID`; không gửi với `CASID_ORG`.'
         email:
           type: string
           maxLength: 255
           format: email
-          description: 'Email nhận link ký. Bắt buộc với `VNEID`; không gửi với `CASID_ORG`.'
+          description: 'Email nhận link ký. Bắt buộc với `VNEID`; không gửi với `CAS_ID`/`CASID_ORG`.'
         signatureFields:
           type: array
           minItems: 1
@@ -1933,7 +2538,7 @@ components:
           example: BUSINESS
         status:
           type: string
-          description: '`AWAITING_AUTH` chờ doanh nghiệp quét QR xác nhận · `RUNNING` đang ký · `COMPLETED` hoàn tất · `STOPPED` có người từ chối · `EXPIRED` hết hạn · `CANCELLED` đã huỷ · `CANCELLING` đang huỷ.'
+          description: '`AWAITING_AUTH` chờ doanh nghiệp quét QR xác nhận · `RUNNING` đang ký · `COMPLETED` hoàn tất · `STOPPED` có người từ chối · `EXPIRED` hết hạn · `CANCELLED` đã huỷ · `CANCELLING` đang huỷ · `STOPPING` đang dừng (ngay sau khi người ký từ chối, rồi thành `STOPPED`).'
         currentStep:
           type: integer
           description: Bước đang ký (0 trước khi xác nhận).
@@ -1982,10 +2587,10 @@ components:
           type: [string, 'null']
         method:
           type: string
-          enum: [VNEID, CASID_ORG]
+          enum: [VNEID, CAS_ID, CASID_ORG]
         status:
           type: string
-          description: '`WAITING` chờ tới lượt · `ACTIVE` đã gửi link, chờ ký · `LOCKED` link bị khoá sau 3 lần nhập sai CCCD · `SENT` đã gửi sang VNeID · `SIGNED` đã ký · `REJECTED` từ chối · `EXPIRED` hết hạn · `CANCELLED` đã huỷ.'
+          description: '`WAITING` chờ tới lượt · `ACTIVE` tới lượt, chờ ký (qua kênh `notifyChannel`) · `LOCKED` link bị khoá sau 3 lần nhập sai CCCD · `SENT` đã gửi sang VNeID · `SIGNED` đã ký · `REJECTED` từ chối · `EXPIRED` hết hạn · `CANCELLED` đã huỷ.'
         signer:
           type: [string, 'null']
           description: 'CCCD đã che, ví dụ `001******345`.'
@@ -1995,6 +2600,9 @@ components:
         signedAt:
           type: [string, 'null']
           format: date-time
+        orgIdSigned:
+          type: [string, 'null']
+          description: 'Mã in trên ô ký của bước này, dùng cho `GET /api/verify/signing-round/{orgIdSigned}`. Có khi `status = SIGNED`.'
         rejectReason:
           type: [string, 'null']
         locked:
@@ -2002,6 +2610,10 @@ components:
         linkExpiresAt:
           type: [string, 'null']
           format: date-time
+        notifyChannel:
+          type: [string, 'null']
+          enum: [CAS_ID, EMAIL, null]
+          description: "Kênh CAS đã báo người ký khi tới bước của họ; `null` khi bước chưa tới lượt. `CAS_ID`: người ký đã có Cas ID (bước `CAS_ID`/`CASID_ORG` luôn là `CAS_ID`) — được báo và ký trong ứng dụng Cas ID, không có email/link trang ký (không dùng `UNLOCK_LINK`/`NEW_LINK`). `EMAIL`: người ký bước `VNEID` chưa có Cas ID — nhận email chứa link `/s/{linkToken}`."
         remoteSign:
           type: [object, 'null']
           properties:

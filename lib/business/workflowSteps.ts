@@ -3,7 +3,11 @@ import {
   SignatureFieldValidationError,
   type SignatureFieldProps,
 } from '../domain/SignatureField';
-import type { WorkflowStepMethod } from '../cas/CasProvider';
+import {
+  WORKFLOW_STEP_METHODS,
+  methodTakesCccd,
+  type WorkflowStepMethod,
+} from '../cas/CasProvider';
 
 /**
  * The rules of a business workflow ("trình ký doanh nghiệp") `steps` list,
@@ -53,10 +57,10 @@ export function parseWorkflowSteps(raw: unknown): ParseWorkflowStepsResult {
       return fail(`${at} must be an object`);
     const step = item as Record<string, unknown>;
 
-    const method = step.method;
-    if (method !== 'VNEID' && method !== 'CASID_ORG') {
-      return fail(`${at}.method must be "VNEID" or "CASID_ORG"`);
+    if (!WORKFLOW_STEP_METHODS.includes(step.method as WorkflowStepMethod)) {
+      return fail(`${at}.method must be one of ${WORKFLOW_STEP_METHODS.join(', ')}`);
     }
+    const method = step.method as WorkflowStepMethod;
 
     let role: string | null = null;
     if (step.role !== undefined && step.role !== null) {
@@ -68,7 +72,9 @@ export function parseWorkflowSteps(raw: unknown): ParseWorkflowStepsResult {
 
     let identificationNumber: string | null = null;
     let email: string | null = null;
-    if (method === 'VNEID') {
+    const given = (value: unknown) => value !== undefined && value !== null && value !== '';
+    if (methodTakesCccd(method)) {
+      // VNEID and CAS_ID name a person; CCCDs are unique across steps.
       const cccd =
         typeof step.identificationNumber === 'string'
           ? step.identificationNumber.replace(/\s+/g, '')
@@ -77,22 +83,21 @@ export function parseWorkflowSteps(raw: unknown): ParseWorkflowStepsResult {
       const earlier = seenCccd.get(cccd);
       if (earlier !== undefined) {
         return fail(
-          `${at}.identificationNumber repeats steps[${earlier}] (each VNEID step needs its own CCCD)`
+          `${at}.identificationNumber repeats steps[${earlier}] (each step needs its own CCCD)`
         );
       }
       seenCccd.set(cccd, index);
       identificationNumber = cccd;
+    } else if (given(step.identificationNumber)) {
+      return fail(`${at}: a ${method} step takes no identificationNumber`);
+    }
+    if (method === 'VNEID') {
       const mail = typeof step.email === 'string' ? step.email.trim() : '';
       if (!isValidEmail(mail))
         return fail(`${at}.email must be a valid email (≤${MAX_EMAIL_LENGTH} chars)`);
       email = mail;
-    } else if (
-      (step.identificationNumber !== undefined &&
-        step.identificationNumber !== null &&
-        step.identificationNumber !== '') ||
-      (step.email !== undefined && step.email !== null && step.email !== '')
-    ) {
-      return fail(`${at}: a CASID_ORG step takes no identificationNumber or email`);
+    } else if (given(step.email)) {
+      return fail(`${at}: a ${method} step takes no email`);
     }
 
     if (!Array.isArray(step.signatureFields)) return fail(`${at}.signatureFields must be an array`);

@@ -18,3 +18,8 @@
 | `providers/viettel.svg` | Wikimedia Commons, `File:Viettel_logo_2021.svg` | Ảnh tạm, dùng chung cho MySign và Viettel-CA |
 | `providers/misa-esign.png` | https://esign.misa.vn | Ảnh tạm |
 | `providers/bkav.svg` | Wikimedia Commons, `File:Logo_Bkav.svg` | Ảnh tạm (logo trên bkavca.vn là bản trắng) |
+| `providers/vneid/easyca.png` | https://easyca.vn/wp-content/themes/sds-easyca/images/easyCA.png | Ảnh tạm, cắt viền, nền trong suốt |
+| `providers/vneid/cmc-ca.png` | Icon app "CMC eSign" trên App Store (CMC Cyber Security) | Ảnh tạm, cắt lấy phần logo "CMC CA" |
+| `providers/vneid/viettel-ca.png` | https://viettel-ca.vn/media/images/logo_viettel-ca_new_2021_2_small.jpg | Ảnh tạm, cắt viền, nền trong suốt |
+| `providers/vneid/fpt-ca.png` | Icon app "FPT-CA MPKI" trên App Store (FPT IS) | Ảnh tạm, cắt lấy logo FPT |
+| `providers/vneid/nacencomm-ca2.png` | https://www.nacencomm.vn/app_logo.png | Ảnh tạm, cắt viền (CA2 là thương hiệu của Nacencomm) |

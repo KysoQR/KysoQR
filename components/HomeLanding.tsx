@@ -18,6 +18,7 @@ import { MAX_SIGN_UPLOAD_SIZE_MB } from './signing/constants';
 import {
   forgetIdentityKey,
   getRecentSignatures,
+  hasVerificationCode,
   isPendingSignature,
   type RecentSignature,
 } from '@/lib/recentSignatures';
@@ -25,6 +26,7 @@ import { downloadSignedPdfBlob, signedFileName, triggerBlobDownload } from '@/li
 import { getSignedPdf, saveSignedPdf } from '@/lib/signedPdfStore';
 import { cleanupBrowserStorage, clearBrowserHistory } from '@/lib/browserHistory';
 import { SESSION_KEYS, removeSessionItem, setSessionItem } from '@/lib/signingSessionStorage';
+import { useInFlight } from '@/lib/useInFlight';
 
 const SUPPORTED_FILE_FORMATS = ['PDF'];
 const HOME_STEP_KEYS = ['upload', 'place', 'sign', 'download'] as const;
@@ -96,6 +98,9 @@ export function HomeLanding({
   };
   const [recentDownloadError, setRecentDownloadError] = useState<string | null>(null);
   const [downloadingCode, setDownloadingCode] = useState<string | null>(null);
+  /** One signed-PDF fetch at a time from the recent list: each CAS download
+   * spends one of an identityKey's ~5 uses, a double click must not spend two. */
+  const recentLock = useInFlight();
   const [openingCode, setOpeningCode] = useState<string | null>(null);
 
   const handleFileSelected = (selected: File | null) => {
@@ -129,6 +134,7 @@ export function HomeLanding({
   };
 
   const handleDownloadRecent = async (entry: RecentSignature) => {
+    if (!recentLock.start()) return;
     setDownloadingCode(entry.code);
     setRecentDownloadError(null);
     try {
@@ -139,6 +145,7 @@ export function HomeLanding({
       setRecentDownloadError(t('home.recentSignatures.downloadError'));
     } finally {
       setDownloadingCode(null);
+      recentLock.end();
     }
   };
 
@@ -174,11 +181,13 @@ export function HomeLanding({
         removeSessionItem(SESSION_KEYS.vneidIssuer);
       }
       removeSessionItem(SESSION_KEYS.vneidCccd);
+      removeSessionItem(SESSION_KEYS.vneidCert);
       removeSessionItem(SESSION_KEYS.qrExpiresAt);
       removeSessionItem(SESSION_KEYS.businessSigners);
       onResumePending();
       return;
     }
+    if (!recentLock.start()) return;
     setOpeningCode(entry.code);
     setRecentDownloadError(null);
     try {
@@ -193,9 +202,15 @@ export function HomeLanding({
         onRecentOpened(new File([blob], entry.name, { type: 'application/pdf' }), entry);
         return;
       }
-      router.push(`/verify/?code=${encodeURIComponent(entry.code)}`);
+      if (hasVerificationCode(entry.code)) {
+        router.push(`/verify/?code=${encodeURIComponent(entry.code)}`);
+      } else {
+        // No verification code to look up (business workflow): just say it.
+        setRecentDownloadError(t('home.recentSignatures.downloadError'));
+      }
     } finally {
       setOpeningCode(null);
+      recentLock.end();
     }
   };
 

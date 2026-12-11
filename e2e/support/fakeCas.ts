@@ -49,6 +49,7 @@ const remoteSign = (patch: Partial<RemoteSignState> = {}): RemoteSignState => ({
   status: 'WAITING_USER',
   sendCount: 1,
   maxSends: 3,
+  canSend: false,
   sentAt: new Date().toISOString(),
   expiresAt: inMinutes(5),
   canResend: false,
@@ -68,14 +69,14 @@ const maskEmail = (email: string) => (email.includes('@') ? `${email[0]}***@${em
 export const reviewItem = (patch: Partial<ReviewItem> = {}): ReviewItem => ({
   signRequestId: `WF-${Math.random().toString(36).slice(2, 8)}`,
   documentName: 'Hợp đồng lao động.pdf',
-  templateKey: 'labor_contract',
+  templateKey: 'employee_director_company',
   status: 'RUNNING',
   currentStep: 1,
   totalSteps: 3,
   createdAt: new Date().toISOString(),
   completedAt: null,
   steps: [
-    { order: 1, role: 'Người lao động', method: 'VNEID', status: 'ACTIVE', signer: '001******345', signedAt: null },
+    { order: 1, role: 'Nhân viên', method: 'VNEID', status: 'ACTIVE', signer: '001******345', signedAt: null },
     { order: 2, role: 'Giám đốc', method: 'VNEID', status: 'WAITING', signer: '001******999', signedAt: null },
     { order: 3, role: 'Công ty', method: 'CASID_ORG', status: 'WAITING', signer: null, signedAt: null },
   ],
@@ -156,8 +157,9 @@ export class FakeCas {
     };
   }
 
-  /** The business confirmed on Cas ID: step 1 gets its link. */
-  confirmWorkflow() {
+  /** The business confirmed on Cas ID: step 1 starts -- by email link
+   * unless the test says the signer already has a Cas ID. */
+  confirmWorkflow(channel: 'EMAIL' | 'CAS_ID' = 'EMAIL') {
     this.setWorkflow({
       status: 'RUNNING',
       currentStep: 1,
@@ -167,7 +169,7 @@ export class FakeCas {
       canCancel: true,
       canNewLink: true,
     });
-    this.setStep(1, { status: 'ACTIVE' });
+    this.setStep(1, { status: 'ACTIVE', notifyChannel: channel });
   }
 
   confirmReview(items: ReviewItem[], total = items.length) {
@@ -207,7 +209,8 @@ export class FakeCas {
       const once = this.nextCheckReply;
       this.nextCheckReply = null;
       if (once) return json(route, once);
-      return route.fulfill({ json: { hasCredit: (this.credits.get(cccd) ?? 0) > 0 } });
+      const availableCredits = this.credits.get(cccd) ?? 0;
+      return route.fulfill({ json: { hasCredit: availableCredits > 0, availableCredits } });
     });
 
     await page.route('**/api/vneid/certs/lookup', (route) => {
@@ -242,7 +245,7 @@ export class FakeCas {
         amount: this.unitPrice * quantity,
         currency: 'VND',
         checkoutUrl: 'https://pay.payos.vn/web/e2e-test',
-        qrCode: '00020101021238570010A000000727012700069704220113VQRQE2ETEST0208QRIBFTTA5303704540510000',
+        qrCode: vietQr(this.unitPrice * quantity, `Luot ky ${orderId.replace('-', '').toUpperCase()}`),
         bin: '970422',
         accountNumber: 'VQRQE2ETEST',
         accountName: 'CONG TY TEST',
@@ -294,9 +297,11 @@ export class FakeCas {
             signer: step.identificationNumber ? maskCccd(step.identificationNumber) : null,
             email: step.email ? maskEmail(step.email) : null,
             signedAt: null,
+            orgIdSigned: null,
             rejectReason: null,
             locked: false,
             linkExpiresAt: null,
+            notifyChannel: null,
             remoteSign: null,
           })),
           canRefreshQr: true,
@@ -452,7 +457,7 @@ export async function startVneid(page: Page, { placeBox = true } = {}) {
 }
 
 export async function placeSignatureBox(page: Page) {
-  await page.getByRole('button', { name: 'Chọn vị trí ký' }).click();
+  await page.getByTestId('toolbar-add-field').click();
   await expect(page.getByText('Chữ ký #1').first()).toBeVisible();
 }
 
@@ -475,10 +480,10 @@ export function paymentDialog(page: Page) {
   return page.getByRole('dialog', { name: 'Mua lượt ký VNeID' });
 }
 
-/** From a checked CCCD with a certificate: pick the default one and send
- * (the picker is already open right after the check). */
+/** From a checked CCCD with a certificate: pick the default one and send.
+ * The picker opens by itself once the check finds a credit + certificate. */
 export async function sendToVneid(page: Page) {
-  if (!(await picker(page).isVisible())) await signButton(page).click();
+  await expect(picker(page)).toBeVisible();
   await picker(page).getByRole('button', { name: 'Gửi yêu cầu ký' }).click();
   await expect(page.getByText('Chờ xác nhận trên VNeID')).toBeVisible();
 }
@@ -502,22 +507,49 @@ export function signerRow(page: Page, role: string) {
 /** Fill a VNeID signer's CCCD + email and give them one box. */
 export async function fillSigner(page: Page, role: string, cccd: string, email: string) {
   const row = signerRow(page, role);
+  // Roles that default to Cas ID (the director) need VNeID picked for an email.
+  const picker = row.getByRole('button', { name: `Cách ký của ${role}` });
+  if ((await picker.count()) > 0) {
+    await picker.click();
+    await row.getByRole('menuitemradio', { name: 'VNeID' }).click();
+  }
   await row.getByLabel(`Số CCCD của ${role}`).fill(cccd);
   await row.getByLabel(`Email nhận link ký của ${role}`).fill(email);
   await row.getByRole('button', { name: `Thêm ô ký cho ${role}` }).click();
 }
 
 export function businessSubmit(page: Page) {
-  return page.getByRole('button', { name: 'Trình ký qua VNeID' });
+  return page.getByRole('button', { name: 'Trình ký ngay' });
 }
 
-/** HĐLĐ fully composed: 2 VNeID signers + the company, one box each. */
-export async function composeLaborContract(page: Page) {
-  await fillSigner(page, 'Người lao động', '001099012345', 'nld@example.com');
+/** Picks a workflow template in "Mẫu quy trình" (default: `employee`, 1 signer). */
+export async function selectTemplate(page: Page, key: 'employee' | 'employee_company' | 'employee_director_company') {
+  await page.getByLabel('Mẫu quy trình').selectOption(key);
+}
+
+/** "Nhân viên - Giám đốc - Công ty" fully composed: 2 VNeID signers + the company, one box each. */
+export async function composeFullWorkflow(page: Page) {
+  await selectTemplate(page, 'employee_director_company');
+  await fillSigner(page, 'Nhân viên', '001099012345', 'nld@example.com');
   await fillSigner(page, 'Giám đốc', '001099099999', 'gd@example.com');
   await signerRow(page, 'Công ty').getByRole('button', { name: 'Thêm ô ký cho Công ty' }).click();
 }
 
 export function businessDialog(page: Page, name: RegExp | string = /Xác thực doanh nghiệp để trình ký|Trạng thái trình ký/) {
   return page.getByRole('dialog', { name });
+}
+
+/** A well-formed VietQR payload (EMVCo TLV); the transfer note in tag 62 / sub-tag 08. */
+function vietQr(amount: number, note: string): string {
+  const tlv = (tag: string, value: string) => `${tag}${String(value.length).padStart(2, '0')}${value}`;
+  return (
+    tlv('00', '01') +
+    tlv('01', '12') +
+    tlv('38', tlv('00', 'A000000727') + tlv('01', tlv('00', '970422') + tlv('01', 'VQRQE2ETEST')) + tlv('02', 'QRIBFTTA')) +
+    tlv('53', '704') +
+    tlv('54', String(amount)) +
+    tlv('58', 'VN') +
+    tlv('62', tlv('08', note)) +
+    '6304ABCD'
+  );
 }

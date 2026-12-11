@@ -12,12 +12,6 @@ import {
   type WorkflowAction,
 } from './WorkflowTimeline';
 
-const ENDED_NOTES: Record<string, string> = {
-  STOPPED: 'business.status.stoppedBody',
-  EXPIRED: 'business.status.expiredBody',
-  CANCELLED: 'business.status.cancelledBody',
-};
-
 /**
  * Right pane of the wizard during a business workflow: the file, where the
  * workflow stands (with the same timeline and actions as the popup), and
@@ -93,12 +87,6 @@ export function BusinessStatusPane({
             ? t('business.status.business', { name: workflow.business.name })
             : t('business.status.businessPending')}
         </p>
-        {outcome.kind === 'ended' && (
-          <p className="rounded-lg bg-error-bg px-2.5 py-1.5 text-xs text-error-text">
-            {t(ENDED_NOTES[status] ?? 'business.status.cancelledBody')}
-            {workflow?.stopReason ? ` ${workflow.stopReason}` : ''}
-          </p>
-        )}
         {outcome.kind === 'completed' && (
           <p className="text-xs text-primary-strong">{t('business.status.finishing')}</p>
         )}
@@ -107,6 +95,7 @@ export function BusinessStatusPane({
         )}
         <WorkflowTimeline
           workflow={outcome.kind === 'ended' ? null : workflow}
+          hideStepStatus={status === 'CANCELLED'}
           steps={steps}
           colors={colors}
           busy={busy}

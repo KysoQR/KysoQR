@@ -4,8 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { InlineSpinner } from '@/components/signing/Spinners';
 import { formatFileSize } from '@/components/signing/constants';
-import type { SigningRoundDetail } from '@/lib/cas/CasProvider';
-import type { RecentSignature } from '@/lib/recentSignatures';
+import { toStepMethod, type SigningRoundDetail } from '@/lib/cas/CasProvider';
+import {
+  hasVerificationCode,
+  type RecentSignature,
+  type RecentSignatureStep,
+} from '@/lib/recentSignatures';
+import { formatDateTime } from '@/components/signing/business/WorkflowTimeline';
 
 /**
  * Right pane of the signing wizard in review mode -- a "phiên ký gần nhất"
@@ -35,6 +40,7 @@ export function ReviewSignedPane({
   codeCopied,
   onCopyCode,
   onViewDetails,
+  onViewStepDetails,
   onDownload,
   onContinueSigning,
   onRemoveFile,
@@ -48,6 +54,8 @@ export function ReviewSignedPane({
   codeCopied: boolean;
   onCopyCode: () => void;
   onViewDetails: (data: SigningRoundDetail) => void;
+  /** Business workflow: look up one step's signing round by its orgIdSigned. */
+  onViewStepDetails: (orgIdSigned: string) => void;
   onDownload: () => void;
   onContinueSigning: () => void;
   /** X on the file row: leave review mode, back to an empty upload area. */
@@ -55,8 +63,9 @@ export function ReviewSignedPane({
   /** "Ký tài liệu mới": back to the empty upload area. */
   onSignNewDocument: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const roundData = round && round !== 'error' ? round : null;
+  const steps = review.steps ?? [];
 
   return (
     <>
@@ -93,6 +102,14 @@ export function ReviewSignedPane({
           </span>
         </div>
         <div className="divide-y divide-border-subtle">
+          {review.business?.name && (
+            <InfoRow label={t('review.business')}>
+              {review.business.name}
+              {review.business.taxCode
+                ? ` · ${t('signLink.info.taxCode')} ${review.business.taxCode}`
+                : ''}
+            </InfoRow>
+          )}
           {roundData?.signer.displayName && (
             <InfoRow label={t('review.signer')}>{roundData.signer.displayName}</InfoRow>
           )}
@@ -108,20 +125,25 @@ export function ReviewSignedPane({
           <InfoRow label={t('review.signedAt')}>
             {roundData?.signedAt || formatLocal(review.signedAt)}
           </InfoRow>
-          <InfoRow label={t('done.verificationCodeLabel')}>
-            <span className="inline-flex items-center gap-1">
-              <code className="break-all font-mono">{review.code}</code>
-              <button
-                type="button"
-                onClick={onCopyCode}
-                title={t('done.copyCodeTitle')}
-                aria-label={t('done.copyCodeTitle')}
-                className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-primary-strong hover:bg-white"
-              >
-                <Icon icon={codeCopied ? 'lucide:check' : 'lucide:copy'} className="h-3.5 w-3.5" />
-              </button>
-            </span>
-          </InfoRow>
+          {hasVerificationCode(review.code) && (
+            <InfoRow label={t('done.verificationCodeLabel')}>
+              <span className="inline-flex items-center gap-1">
+                <code className="break-all font-mono">{review.code}</code>
+                <button
+                  type="button"
+                  onClick={onCopyCode}
+                  title={t('done.copyCodeTitle')}
+                  aria-label={t('done.copyCodeTitle')}
+                  className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-primary-strong hover:bg-white"
+                >
+                  <Icon
+                    icon={codeCopied ? 'lucide:check' : 'lucide:copy'}
+                    className="h-3.5 w-3.5"
+                  />
+                </button>
+              </span>
+            </InfoRow>
+          )}
         </div>
         {round === null && (
           <p role="status" className="mt-1.5 flex items-center gap-2 text-text-muted">
@@ -141,6 +163,25 @@ export function ReviewSignedPane({
           </button>
         )}
       </div>
+
+      {steps.length > 0 && (
+        <div
+          className="rounded-xl border border-border-subtle bg-white px-3 py-2.5 text-xs"
+          data-testid="review-steps"
+        >
+          <div className="pb-1.5 font-semibold text-text-main">{t('review.steps')}</div>
+          <ol className="flex flex-col divide-y divide-border-subtle">
+            {steps.map((step) => (
+              <ReviewStep
+                key={step.order}
+                step={step}
+                language={i18n.language}
+                onViewDetails={onViewStepDetails}
+              />
+            ))}
+          </ol>
+        </div>
+      )}
 
       <div className="flex flex-col gap-2">
         <button
@@ -169,5 +210,47 @@ export function ReviewSignedPane({
         </button>
       </div>
     </>
+  );
+}
+
+/** One step of a signed business workflow: who signed, how, when, and its code. */
+function ReviewStep({
+  step,
+  language,
+  onViewDetails,
+}: {
+  step: RecentSignatureStep;
+  language: string;
+  onViewDetails: (orgIdSigned: string) => void;
+}) {
+  const { t } = useTranslation();
+  const signedAt = formatDateTime(step.signedAt, language);
+  return (
+    <li className="py-2 first:pt-0 last:pb-0">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="min-w-0 font-semibold text-text-main">
+          {step.order}. {step.role || t('business.compose.stepBadge', { n: step.order })}
+        </span>
+        {signedAt && <span className="shrink-0 text-text-muted">{signedAt}</span>}
+      </div>
+      <p className="mt-0.5 text-text-muted">
+        {t(`business.method.${toStepMethod(step.method)}`)}
+        {step.signer ? ` · ${t('business.status.signer', { cccd: step.signer })}` : ''}
+      </p>
+      {step.orgIdSigned && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <code className="break-all font-mono text-text-main">{step.orgIdSigned}</code>
+          <button
+            type="button"
+            onClick={() => onViewDetails(step.orgIdSigned as string)}
+            aria-haspopup="dialog"
+            className="inline-flex items-center gap-1 text-primary-strong hover:underline"
+          >
+            {t('review.viewDetails')}
+            <Icon icon="lucide:maximize-2" className="h-3 w-3" />
+          </button>
+        </div>
+      )}
+    </li>
   );
 }

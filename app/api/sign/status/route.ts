@@ -7,9 +7,11 @@ import { checkRateLimit, clientIpFromRequest, rateLimitedResponse } from '@/lib/
 export const runtime = 'nodejs';
 
 /**
- * GET /api/sign/status?signRequestId=... — stateless proxy to CAS's request-status. `orgIdSigned`/`expiresIn` are
- * forwarded as-is when present but are NOT guaranteed (unconfirmed against
- * CAS's official docs) — client must tolerate their absence.
+ * GET /api/sign/status?signRequestId=... — stateless proxy to CAS's request-status.
+ * `orgIdSigned` is set once COMPLETED (never for a business workflow: each
+ * step carries its own in `workflow.steps[].orgIdSigned`). `expiresIn` is
+ * forwarded when present but is NOT in CAS's docs -- client must tolerate
+ * its absence.
  */
 export async function GET(request: Request): Promise<Response> {
   const rateLimit = checkRateLimit(`sign-status:${clientIpFromRequest(request)}`, {

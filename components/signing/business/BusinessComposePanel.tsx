@@ -1,22 +1,26 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { ButtonSpinner } from '@/components/signing/Spinners';
 import { cccdDigits, formatCccd } from '@/lib/vneid/client';
+import { SignerMethodLogo } from './SignerMethodLogo';
 import {
+  CHOOSABLE_METHODS,
+  METHOD_CHOOSABLE_ROLES,
   ROLE_COLORS,
   WORKFLOW_TEMPLATES,
   composeIssues,
-  creditsNeeded,
   moveSigner,
+  needsCccd,
   unassignedFields,
   type ComposeDraft,
   type ComposeSigner,
   type PlacedField,
   type SignerIssue,
 } from '@/lib/business/workflows';
+import type { WorkflowStepMethod } from '@/lib/cas/CasProvider';
 
 /**
  * "Doanh nghiệp · Trình ký qua VNeID" -- the compose pane (screens 2.1,
@@ -41,7 +45,7 @@ export function BusinessComposePanel({
   /** Already confirmed with the user when anything would be lost. */
   onTemplateChange: (templateKey: string) => void;
   fields: readonly PlacedField[];
-  /** The signer new boxes go to (toolbar "Chọn vị trí ký"). */
+  /** The signer new boxes go to (toolbar "Thêm vị trí ký"). */
   activeSignerId: string | null;
   onAddField: (signerId: string) => void;
   submitting: boolean;
@@ -56,7 +60,6 @@ export function BusinessComposePanel({
   const issues = useMemo(() => composeIssues(draft, fields), [draft, fields]);
   const ready = [...issues.values()].every((list) => list.length === 0);
   const unassigned = unassignedFields(draft, fields);
-  const credits = creditsNeeded(draft);
 
   const roleName = (signer: Pick<ComposeSigner, 'roleKey'>) =>
     t(`business.roles.${signer.roleKey}`);
@@ -110,7 +113,6 @@ export function BusinessComposePanel({
       <ol className="flex flex-col gap-2" aria-label={t('business.compose.signersTitle')}>
         {draft.signers.map((signer, index) => {
           const color = ROLE_COLORS[signer.roleKey];
-          const count = fields.filter((f) => f.signer === signer.id).length;
           const list = issues.get(signer.id) ?? [];
           const cccdKey = `${signer.id}:cccd`;
           const emailKey = `${signer.id}:email`;
@@ -170,46 +172,37 @@ export function BusinessComposePanel({
                 <span className="min-w-0 flex-1 break-words text-sm font-semibold leading-tight text-text-main">
                   {role}
                 </span>
+                {METHOD_CHOOSABLE_ROLES.has(signer.roleKey) ? (
+                  <MethodPicker
+                    method={signer.method}
+                    label={t('business.compose.methodLabel', { role })}
+                    disabled={submitting}
+                    onChange={(method) => updateSigner(signer.id, { method })}
+                  />
+                ) : (
+                  <SignerMethodLogo method={signer.method} />
+                )}
                 <button
                   type="button"
                   onClick={() => onAddField(signer.id)}
                   disabled={submitting}
                   aria-label={t('business.compose.addFieldAria', { role })}
-                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full border px-2 py-1 text-[11px] font-semibold transition hover:bg-gray-50 disabled:opacity-50"
-                  style={{ borderColor: color, color }}
+                  // Filled while this signer has no box yet: the next thing to press.
+                  className={`inline-flex shrink-0 items-center gap-0.5 rounded-full border px-2 py-1 text-[11px] font-semibold shadow-sm transition disabled:opacity-50 ${
+                    noField ? 'text-white hover:opacity-90' : 'hover:bg-gray-50'
+                  }`}
+                  style={
+                    noField
+                      ? { borderColor: color, backgroundColor: color }
+                      : { borderColor: color, color }
+                  }
                 >
                   <Icon icon="lucide:plus" className="h-3 w-3" />
                   {t('business.compose.addField')}
                 </button>
               </div>
-              <div className="mt-1 flex items-center gap-1 pl-14">
-                <span className="min-w-0 flex-1 text-[11px] text-text-muted">
-                  {t(`business.method.${signer.method}`)} ·{' '}
-                  {t('business.compose.fieldCount', { count })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => move(index, index - 1)}
-                  disabled={submitting || index === 0}
-                  aria-label={t('business.compose.moveUp', { role })}
-                  title={t('business.compose.moveUp', { role })}
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-text-muted hover:bg-gray-100 disabled:opacity-30"
-                >
-                  <Icon icon="lucide:arrow-up" className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => move(index, index + 1)}
-                  disabled={submitting || index === draft.signers.length - 1}
-                  aria-label={t('business.compose.moveDown', { role })}
-                  title={t('business.compose.moveDown', { role })}
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-text-muted hover:bg-gray-100 disabled:opacity-30"
-                >
-                  <Icon icon="lucide:arrow-down" className="h-4 w-4" />
-                </button>
-              </div>
 
-              {signer.method === 'VNEID' ? (
+              {needsCccd(signer) && (
                 <div className="mt-2 flex flex-col gap-1.5 pl-8">
                   <input
                     id={`business-cccd-${signer.id}`}
@@ -218,11 +211,11 @@ export function BusinessComposePanel({
                     onBlur={() => touch(cccdKey)}
                     inputMode="numeric"
                     autoComplete="off"
-                    placeholder="0000 0000 0000"
+                    placeholder={t('business.compose.cccdPlaceholder')}
                     disabled={submitting}
                     aria-label={t('business.compose.cccdLabel', { role })}
                     aria-invalid={Boolean(showCccd)}
-                    className={`w-full rounded-lg border bg-white px-2.5 py-1.5 font-mono text-sm tracking-wider text-text-main outline-none focus:ring-2 placeholder:tracking-normal ${
+                    className={`w-full rounded-lg border bg-white px-2.5 py-1.5 font-mono text-sm tracking-wider text-text-main outline-none focus:ring-2 placeholder:font-sans placeholder:tracking-normal ${
                       showCccd
                         ? 'border-error-border focus:ring-error-text/30'
                         : 'border-border-subtle focus:border-primary focus:ring-primary/30'
@@ -231,38 +224,44 @@ export function BusinessComposePanel({
                   {showCccd && cccdIssue && (
                     <p className="text-[11px] text-error-text">{issueText(cccdIssue)}</p>
                   )}
-                  <input
-                    id={`business-email-${signer.id}`}
-                    type="email"
-                    value={signer.email}
-                    onChange={(e) => updateSigner(signer.id, { email: e.target.value })}
-                    onBlur={() => touch(emailKey)}
-                    autoComplete="off"
-                    maxLength={255}
-                    placeholder={t('business.compose.emailPlaceholder')}
-                    disabled={submitting}
-                    aria-label={t('business.compose.emailLabel', { role })}
-                    aria-invalid={Boolean(showEmail)}
-                    className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-sm text-text-main outline-none focus:ring-2 ${
-                      showEmail
-                        ? 'border-error-border focus:ring-error-text/30'
-                        : 'border-border-subtle focus:border-primary focus:ring-primary/30'
-                    }`}
-                  />
-                  {showEmail && emailIssue && (
+                  {signer.method === 'VNEID' && (
+                    <input
+                      id={`business-email-${signer.id}`}
+                      type="email"
+                      value={signer.email}
+                      onChange={(e) => updateSigner(signer.id, { email: e.target.value })}
+                      onBlur={() => touch(emailKey)}
+                      autoComplete="off"
+                      maxLength={255}
+                      placeholder={t('business.compose.emailPlaceholder')}
+                      disabled={submitting}
+                      aria-label={t('business.compose.emailLabel', { role })}
+                      aria-invalid={Boolean(showEmail)}
+                      className={`w-full rounded-lg border bg-white px-2.5 py-1.5 text-sm text-text-main outline-none focus:ring-2 ${
+                        showEmail
+                          ? 'border-error-border focus:ring-error-text/30'
+                          : 'border-border-subtle focus:border-primary focus:ring-primary/30'
+                      }`}
+                    />
+                  )}
+                  {signer.method === 'VNEID' && showEmail && emailIssue && (
                     <p className="text-[11px] text-error-text">{issueText(emailIssue)}</p>
                   )}
                 </div>
-              ) : (
-                <p className="mt-2 flex items-center gap-1.5 pl-8 text-[11px] text-text-muted">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-                  <img src="/cas-id-logo.webp" alt="" className="h-3.5 w-3.5" />
-                  {t('business.compose.companyNote')}
-                </p>
               )}
-              {noField && (attempted || fields.length > 0) && (
-                <p className="mt-1.5 pl-8 text-[11px] text-amber-700">
-                  {t('business.issues.noField')}
+              {/* Shown from the start: users otherwise miss that each signer
+                  needs a box. A hint at first, an error once submit was pressed. */}
+              {noField && (
+                <p
+                  className={`mt-1.5 flex items-start gap-1 pl-8 text-[11px] ${
+                    attempted ? 'text-error-text' : 'text-amber-700'
+                  }`}
+                >
+                  <Icon
+                    icon={attempted ? 'lucide:circle-alert' : 'lucide:mouse-pointer-click'}
+                    className="mt-px h-3.5 w-3.5 shrink-0"
+                  />
+                  <span>{t('business.issues.noField')}</span>
                 </p>
               )}
             </li>
@@ -276,20 +275,6 @@ export function BusinessComposePanel({
         </p>
       )}
 
-      <div className="rounded-lg bg-surface-soft px-3 py-2 text-xs">
-        <p className="font-semibold text-text-main" data-testid="business-credits">
-          {t('business.compose.credits', { count: credits })}
-        </p>
-        <p className="mt-0.5 text-text-muted">{t('business.compose.creditsNote')}</p>
-        <p className="mt-1 text-text-muted">{t('business.compose.emailNote')}</p>
-      </div>
-
-      {attempted && !ready && (
-        <p role="alert" className="text-xs text-error-text">
-          {t('business.compose.fixFirst')}
-        </p>
-      )}
-
       <button
         type="button"
         onClick={() => {
@@ -299,14 +284,101 @@ export function BusinessComposePanel({
         // Not disabled while incomplete: pressing it shows what's missing (2.2a).
         disabled={submitting}
         className={`inline-flex w-full items-center justify-center gap-2 rounded-full px-6 py-2.5 text-base font-semibold text-white shadow-sm transition ${
-          ready && unassigned === 0
-            ? 'bg-primary hover:bg-primary/90'
-            : 'cursor-not-allowed bg-primary/50'
+          // Faded but still a pointer: it is pressable, pressing lists what's missing.
+          ready && unassigned === 0 ? 'bg-primary hover:bg-primary/90' : 'bg-primary/50'
         } disabled:cursor-not-allowed disabled:opacity-60`}
       >
         {submitting && <ButtonSpinner />}
         {submitting ? t('common.submitting') : t('business.compose.submit')}
       </button>
+    </div>
+  );
+}
+
+/** The signer's method logo with a chevron; opens a small menu to switch
+ * between VNeID and Cas ID. Closes on pick, outside click or Escape. */
+function MethodPicker({
+  method,
+  label,
+  disabled,
+  onChange,
+}: {
+  method: WorkflowStepMethod;
+  label: string;
+  disabled: boolean;
+  onChange: (method: WorkflowStepMethod) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        disabled={disabled}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={label}
+        className="inline-flex items-center gap-0.5 rounded-md p-0.5 transition hover:bg-gray-100 disabled:opacity-50"
+      >
+        <SignerMethodLogo method={method} />
+        <Icon
+          icon="lucide:chevron-down"
+          className={`h-3.5 w-3.5 text-text-muted transition ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label={label}
+          className="absolute right-0 top-full z-20 mt-1 min-w-[8.5rem] rounded-lg border border-border-subtle bg-white p-1 shadow-lg"
+        >
+          {CHOOSABLE_METHODS.map((choice) => {
+            const selected = choice === method;
+            return (
+              <button
+                key={choice}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                data-method-choice={choice}
+                onClick={() => {
+                  if (!selected) onChange(choice);
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-semibold transition hover:bg-gray-50 ${
+                  selected ? 'text-text-main' : 'text-text-muted'
+                }`}
+              >
+                <SignerMethodLogo method={choice} className="h-4 w-4" />
+                <span className="flex-1">
+                  {choice === 'VNEID'
+                    ? t('business.compose.methodVneid')
+                    : t('business.compose.methodCasId')}
+                </span>
+                {selected && <Icon icon="lucide:check" className="h-3.5 w-3.5 text-primary" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
+import { PollStatusNotice } from '@/components/signing/PollStatusNotice';
 import QR from '@/components/QR';
 import { QRErrorBoundary } from '@/components/signing/QRErrorBoundary';
 import { ButtonSpinner } from '@/components/signing/Spinners';
@@ -38,6 +39,9 @@ export function BusinessWorkflowDialog({
   notice,
   error,
   onAction,
+  onRefresh,
+  refreshing,
+  pollStopped,
   onClose,
 }: {
   workflow: WorkflowView | null;
@@ -52,6 +56,11 @@ export function BusinessWorkflowDialog({
   notice: string | null;
   error: string | null;
   onAction: (action: WorkflowAction) => void;
+  /** "Cập nhật trạng thái": read the latest status now. */
+  onRefresh: () => void;
+  refreshing: boolean;
+  /** The wizard stopped polling by itself (lib/polling.ts): show "Cập nhật trạng thái". */
+  pollStopped: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -99,10 +108,12 @@ export function BusinessWorkflowDialog({
         </div>
 
         <div className="flex flex-col overflow-y-auto overscroll-contain px-5 py-5">
+          {pollStopped && (
+            <PollStatusNotice className="mb-4" onRefresh={onRefresh} refreshing={refreshing} />
+          )}
           {awaiting ? (
             <div className="flex flex-col items-center text-center">
-              <p className="text-sm text-text-secondary">{t('business.qr.instruction')}</p>
-              <div className="relative mt-4 rounded-xl border border-border-subtle bg-white p-3 shadow-sm">
+              <div className="relative rounded-xl border border-border-subtle bg-white p-3 shadow-sm">
                 {qrContent ? (
                   <QRErrorBoundary
                     fallback={
@@ -112,7 +123,7 @@ export function BusinessWorkflowDialog({
                     }
                   >
                     <div className={qrExpired ? 'opacity-20 blur-[2px]' : ''}>
-                      <QR value={qrContent} size={220} level="H" logoSrc="/cas-id-logo.webp" />
+                      <QR value={qrContent} size={220} level="H" logoSrc="/cas-id-app-icon.svg" />
                     </div>
                   </QRErrorBoundary>
                 ) : (
@@ -159,10 +170,6 @@ export function BusinessWorkflowDialog({
               <p className="mt-3 w-full text-left text-xs font-semibold text-text-main">
                 {t('business.qr.credits', { count: credits })}
               </p>
-              <p className="mt-2 flex w-full items-start gap-2 rounded-xl border border-warning-border bg-warning-bg px-3 py-2 text-left text-xs text-warning-text">
-                <Icon icon="lucide:lock" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {t('business.qr.lockWarning')}
-              </p>
               {error && (
                 <p
                   role="alert"
@@ -183,19 +190,27 @@ export function BusinessWorkflowDialog({
               )}
             </div>
           ) : (
-            <div className="flex flex-col gap-3">
-              <WorkflowProgress
-                status={workflow.status}
-                steps={workflow.steps}
-                totalSteps={workflow.totalSteps}
-              />
-              {workflow.business?.name && (
-                <p className="text-xs text-text-secondary">
-                  {t('business.status.business', { name: workflow.business.name })}
-                </p>
-              )}
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5 rounded-xl bg-surface-soft px-3.5 py-3">
+                <WorkflowProgress
+                  status={workflow.status}
+                  steps={workflow.steps}
+                  totalSteps={workflow.totalSteps}
+                />
+                {workflow.business?.name && (
+                  <p className="flex items-center gap-1.5 text-xs text-text-secondary">
+                    <Icon
+                      icon="lucide:building-2"
+                      className="h-3.5 w-3.5 shrink-0 text-text-muted"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 break-words">{workflow.business.name}</span>
+                  </p>
+                )}
+              </div>
               <WorkflowTimeline
                 workflow={workflow}
+                hideStepStatus={workflow.status === 'CANCELLED'}
                 steps={steps}
                 colors={colors}
                 busy={busy}

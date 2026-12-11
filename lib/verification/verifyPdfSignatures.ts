@@ -301,6 +301,21 @@ export async function verifyPdfSignatures(
   return detailed.map((entry) => entry.result);
 }
 
+/**
+ * Most signatures (and document timestamps) one PDF may carry. Each one costs
+ * CPU and can fan out into outbound certificate downloads, so a file stuffed
+ * with hundreds of them must not tie the server up: such a file is refused
+ * as a whole (400 TOO_MANY_SIGNATURES) instead of being verified partly.
+ */
+export const MAX_SIGNATURES_PER_PDF = 30;
+
+export class TooManySignaturesError extends Error {
+  constructor(readonly count: number) {
+    super(`The PDF carries ${count} signatures; at most ${MAX_SIGNATURES_PER_PDF} are verified`);
+    this.name = 'TooManySignaturesError';
+  }
+}
+
 /** Same as `verifyPdfSignatures`, plus a log-only `detail` per entry
  * explaining any non-valid verdict (see `VerificationLogDetail`). */
 export async function verifyPdfSignaturesDetailed(
@@ -322,6 +337,7 @@ export async function verifyPdfSignaturesDetailed(
   }
 
   const all = extraction.values;
+  if (all.length > MAX_SIGNATURES_PER_PDF) throw new TooManySignaturesError(all.length);
   // Signatures of this one PDF share intermediate-certificate downloads (one
   // fetch per CA, not one per signature); never shared across requests.
   const aiaInFlight: AiaInFlight = new Map();

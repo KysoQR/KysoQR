@@ -7,6 +7,8 @@
  * handlers that call this interface and in CasEsignProvider itself.
  */
 
+import type { SignatureFieldProps } from '../domain/SignatureField';
+
 /** A signature box in CAS's own convention (yRatio = bottom edge from page bottom). */
 export interface CasSignatureField {
   page: number;
@@ -48,20 +50,40 @@ export interface SubmitDocumentInput {
   templateKey?: string | null;
 }
 
-export const WORKFLOW_STEP_METHODS = ['VNEID', 'CASID_ORG'] as const;
-/** `VNEID`: a person signs with their VNeID certificate via a link CAS
- * emails them. `CASID_ORG`: the business signs with Cas ID. */
+export const WORKFLOW_STEP_METHODS = ['VNEID', 'CAS_ID', 'CASID_ORG'] as const;
+/** `VNEID`: a person signs with their VNeID certificate (link by email, or
+ * in the Cas ID app when they have an account). `CAS_ID`: a person signs
+ * only with a Cas ID certificate in the Cas ID app -- no signing page; the
+ * CCCD must have a Cas ID account (else E_SIGN_PERSON_NOT_FOUND).
+ * `CASID_ORG`: the business signs with Cas ID. */
 export type WorkflowStepMethod = (typeof WORKFLOW_STEP_METHODS)[number];
+
+/** A method CAS reported (any string) as one we know; unknown → VNEID. */
+export function toStepMethod(method: string): WorkflowStepMethod {
+  return (WORKFLOW_STEP_METHODS as readonly string[]).includes(method)
+    ? (method as WorkflowStepMethod)
+    : 'VNEID';
+}
+
+/** Steps that name their signer by CCCD (everything but the business). */
+export function methodTakesCccd(method: WorkflowStepMethod): boolean {
+  return method !== 'CASID_ORG';
+}
 
 export interface WorkflowStepInput {
   method: WorkflowStepMethod;
   role?: string | null;
-  /** VNEID only (required, 12 digits, unique across VNEID steps). */
+  /** 12 digits, unique across steps. Required for VNEID and CAS_ID; never
+   * for CASID_ORG. */
   identificationNumber?: string | null;
   /** VNEID only (required): where CAS emails the signing link. */
   email?: string | null;
   signatureFields: CasSignatureField[];
 }
+
+/** CAS `flow`: VNEID_SELF = personal VNeID, SUBMIT = business workflow;
+ * absent = Cas ID. */
+export type SubmitFlow = 'VNEID_SELF' | 'SUBMIT';
 
 /** Remote-signing providers CAS supports besides Cas ID itself. */
 export type SignProvider = 'VNEID';
@@ -87,6 +109,12 @@ export interface SubmitDocumentResult {
 // ---------------------------------------------------------------------------
 // VNeID personal signing: credits, certificate lookup, remote-sign tracking
 // ---------------------------------------------------------------------------
+
+export interface CreditCheck {
+  hasCredit: boolean;
+  /** Usable now, credits held for an unfinished VNeID send already deducted. */
+  availableCredits: number | null;
+}
 
 /** One "lượt ký" is spent per VNeID send; credits belong to a CCCD. */
 export interface CreditPricing {
@@ -174,6 +202,8 @@ export interface CertLookupResult {
 }
 
 export const REMOTE_SIGN_STATUSES = [
+  /** Business-workflow step only: nothing sent to VNeID yet. */
+  'NOT_SENT',
   'SENDING',
   'WAITING_USER',
   'EXPIRED',
@@ -215,8 +245,26 @@ export interface RemoteSignState {
   canCancel: boolean;
   /** Credits a RESEND would cost (0 = free). */
   nextSendCredits: number | null;
+  /** Business-workflow step only: the signer may send (again) via VNEID_STEP. */
+  canSend: boolean;
   errorCode: RemoteSignErrorCode | string | null;
   errorMessage: string | null;
+}
+
+/** `flow = VNEID_STEP`: send a business-workflow step to the signer's
+ * VNeID app. No file -- CAS signs the copy the step is waiting on. */
+export interface SubmitStepVneidInput {
+  /** The STEP's id (`{workflowUuid}-{n}`), never the parent's. */
+  signRequestId: string;
+  identificationNumber: string;
+  lookupId: string;
+  credentialId: string;
+}
+
+export interface SubmitStepVneidResult {
+  signRequestId: string;
+  state: string | null;
+  remoteSign: RemoteSignState | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -231,9 +279,10 @@ export const WORKFLOW_STATUSES = [
   'EXPIRED',
   'CANCELLED',
 ] as const;
-/** `CANCELLING` comes back from request-action right after a CANCEL. Kept
- * open: an unknown future status must not crash the UI. */
-export type WorkflowStatus = (typeof WORKFLOW_STATUSES)[number] | 'CANCELLING';
+/** `CANCELLING` comes back from request-action right after a CANCEL,
+ * `STOPPING` right after a signer's REJECT (then `STOPPED`). Kept open: an
+ * unknown future status must not crash the UI. */
+export type WorkflowStatus = (typeof WORKFLOW_STATUSES)[number] | 'CANCELLING' | 'STOPPING';
 
 export const WORKFLOW_STEP_STATUSES = [
   'WAITING',
@@ -258,11 +307,26 @@ export interface WorkflowStepView {
   /** Masked email, e.g. "a***@example.com". */
   email: string | null;
   signedAt: string | null;
+  /** This step's code printed on its signature box, for the signing-round
+   * lookup. Set once the step is SIGNED. */
+  orgIdSigned: string | null;
   rejectReason: string | null;
   locked: boolean;
   linkExpiresAt: string | null;
-  remoteSign: { status: string | null; sentAt: string | null; expiresAt: string | null; errorCode: string | null } | null;
+  /** How CAS told this signer it is their turn; null until the step starts.
+   * `CAS_ID`: in the Cas ID app (always for CAS_ID / CASID_ORG, and for a VNEID
+   * signer who already has a Cas ID) -- no email, no `/s/` link.
+   * `EMAIL`: an email with the `/s/{linkToken}` signing link. */
+  notifyChannel: NotifyChannel | string | null;
+  remoteSign: {
+    status: string | null;
+    sentAt: string | null;
+    expiresAt: string | null;
+    errorCode: string | null;
+  } | null;
 }
+
+export type NotifyChannel = 'CAS_ID' | 'EMAIL';
 
 export interface WorkflowBusiness {
   name: string | null;
@@ -352,9 +416,8 @@ export interface RequestActionResult {
 }
 
 /**
- * Mirrors the real CAS `request-status` response. `orgIdSigned`/`expiresIn` are
- * NOT documented on CAS's official API reference — treat both as unconfirmed
- * until verified against a real sandbox call.
+ * Mirrors the real CAS `request-status` response. `expiresIn` is NOT
+ * documented on CAS's official API reference -- treat it as unconfirmed.
  */
 export interface RequestStatusResult {
   signRequestId: string;
@@ -363,14 +426,71 @@ export interface RequestStatusResult {
   signedAt: string | null;
   identityKey: string | null;
   identityKeyExpiresAt: string | null;
-  /** Unconfirmed against official CAS docs — optional, UI must tolerate absence. */
+  /** Code printed on the signed PDF, for the signing-round lookup. Set when
+   * COMPLETED; always null for a business workflow (each step carries its
+   * own in `workflow.steps[].orgIdSigned`). */
   orgIdSigned?: string | null;
   /** Unconfirmed against official CAS docs — optional, UI must tolerate absence. */
   expiresIn?: number | null;
+  /** The `flow` the request was created with; absent for Cas ID. */
+  flow?: SubmitFlow | string | null;
   /** VNeID personal signing only. */
   remoteSign?: RemoteSignState | null;
   /** Business workflow only. */
   workflow?: WorkflowView | null;
+}
+
+/** `E_SIGN_LINK_INVALID` (unknown link / request over), `E_SIGN_LINK_EXPIRED`,
+ * `E_SIGN_LINK_LOCKED` (3 wrong CCCDs), `E_SIGN_SIGNER_MISMATCH` (wrong
+ * CCCD; CAS's message says how many tries are left). */
+export type SignLinkError = 'INVALID' | 'EXPIRED' | 'LOCKED' | 'SIGNER_MISMATCH';
+
+/** A VNeID send of a business-workflow step (signing page only). Up to
+ * `maxSends` (5) per step, no extra credit. */
+export interface SignLinkRemoteSign {
+  /** NOT_SENT | SENDING | WAITING_USER | PROCESSING | COMPLETED | EXPIRED | FAILED | REJECTED | CANCELLED */
+  status: string;
+  sentAt: string | null;
+  expiresAt: string | null;
+  errorCode: string | null;
+  sendCount: number | null;
+  maxSends: number | null;
+  canSend: boolean;
+}
+
+export interface SignLinkStep {
+  order: number | null;
+  totalSteps: number | null;
+  role: string | null;
+  /** Masked CCCD. */
+  signer: string | null;
+  status: string | null;
+  linkExpiresAt: string | null;
+  /** This step's signing-round code, once signed. */
+  orgIdSigned: string | null;
+  /** The step's signature boxes, converted to the UI convention (yRatio =
+   * top edge from the page top) -- the downloaded file does not carry them. */
+  signatureFields: SignLinkField[];
+}
+
+export interface SignLinkField extends SignatureFieldProps {
+  fieldType: 'SIGNATURE' | 'INITIAL' | 'STAMP' | string;
+}
+
+/** `request-status` by `linkToken` + CCCD: checks the CCCD (a wrong one
+ * counts toward the lock) and says what the link is for. */
+export interface SignLinkStatus {
+  /** SIGN: this person's turn. DOWNLOAD: the workflow is done, final copy only. */
+  mode: 'SIGN' | 'DOWNLOAD' | string;
+  /** SIGN: the STEP's id (certs/lookup, VNEID_STEP, REJECT). DOWNLOAD: the parent's. */
+  signRequestId: string;
+  parentSignRequestId: string | null;
+  documentName: string | null;
+  business: WorkflowBusiness | null;
+  step: SignLinkStep | null;
+  workflowStatus: string | null;
+  /** SIGN only. */
+  remoteSign: SignLinkRemoteSign | null;
 }
 
 export interface DownloadFileResult {
@@ -415,18 +535,40 @@ export interface CasProvider {
   submitDocument(input: SubmitDocumentInput): Promise<SubmitDocumentResult>;
   requestStatus(signRequestId: string): Promise<RequestStatusResult>;
   downloadFile(identityKey: string): Promise<DownloadFileResult>;
+  /** The PDF behind a signing link CAS emailed to a business-workflow
+   * signer: the copy awaiting their signature (earlier steps' signatures
+   * in), or the final one once the workflow is done. The CCCD must be that
+   * step's signer -- 3 wrong tries lock the link. */
+  downloadFileByLink(linkToken: string, identificationNumber: string): Promise<DownloadFileResult>;
+  /** What a signing link is for (and whether the CCCD is its signer). */
+  getSignLinkStatus(linkToken: string, identificationNumber: string): Promise<SignLinkStatus>;
   getSigningRound(orgIdSigned: string): Promise<SigningRoundResult>;
 
   // VNeID personal signing (needs the `esign:vneid` scope on this client).
-  /** Whether this CCCD has at least 1 credit left (CAS never returns the balance). */
-  checkCredits(identificationNumber: string): Promise<{ hasCredit: boolean }>;
+  /** Whether this CCCD has at least 1 credit left, and how many it can use
+   * right now (null when CAS leaves `availableCredits` out). */
+  checkCredits(identificationNumber: string): Promise<CreditCheck>;
   getCreditPricing(): Promise<CreditPricing>;
   createCreditOrder(input: CreateCreditOrderInput): Promise<CreditOrder>;
   getCreditOrder(orderId: string): Promise<CreditOrder>;
   /** Needs ≥1 credit on the CCCD, else 402 (see isCreditRequiredError). */
-  lookupCertificates(identificationNumber: string): Promise<CertLookupResult>;
+  lookupCertificates(
+    identificationNumber: string,
+    stepSignRequestId?: string
+  ): Promise<CertLookupResult>;
+  /** Business-workflow VNeID step: send (or resend, up to 5 times, no extra
+   * credit) the step to the signer's VNeID app. */
+  submitStepVneid(input: SubmitStepVneidInput): Promise<SubmitStepVneidResult>;
   getCertificateLookup(lookupId: string): Promise<CertLookupResult>;
   requestAction(signRequestId: string, action: RequestAction): Promise<RequestActionResult>;
+  /** `request-action` REJECT for a business workflow's VNeID step: the step's
+   * signer (CCCD) declines, which stops the whole workflow. `reason` (≤500)
+   * goes into the stop email. Kept out of REQUEST_ACTIONS on purpose. */
+  rejectStep(
+    stepSignRequestId: string,
+    identificationNumber: string,
+    reason: string | null
+  ): Promise<void>;
 
   // Business workflow review ("Yêu cầu đã trình ký").
   startReview(): Promise<ReviewStart>;
@@ -455,4 +597,13 @@ export interface CasProvider {
   isWorkflowStepsInvalidError(error: unknown): boolean;
   /** `E_SIGN_REVIEW_TOKEN_INVALID`: review token unknown or expired. */
   isReviewTokenInvalidError(error: unknown): boolean;
+  /** Why CAS refused an emailed signing link, or null for any other error. */
+  signLinkError(error: unknown): SignLinkError | null;
+  /** `E_SIGN_VNEID_CREDENTIAL_INVALID`: the chosen certificate can't be used. */
+  isCredentialInvalidError(error: unknown): boolean;
+  /** `E_SIGN_VNEID_SEND_LIMIT`: this step was sent 5 times already. */
+  isSendLimitError(error: unknown): boolean;
+  /** `E_SIGN_ACTION_NOT_ALLOWED`: not this step's turn, a send is still open,
+   * or it's already signed -- re-read the status. */
+  isActionNotAllowedError(error: unknown): boolean;
 }

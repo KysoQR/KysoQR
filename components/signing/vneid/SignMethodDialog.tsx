@@ -16,10 +16,6 @@ type Option = {
   accent: string;
   /** Main fee line, e.g. "10.000đ/lượt ký" or "Miễn phí lượt ký". */
   fee: string;
-  /** Offer or condition under it, e.g. "Miễn phí lượt ký đầu tiên". */
-  feeNote: string;
-  /** The note is an offer (gift, green) rather than a condition (muted). */
-  feeNoteIsOffer: boolean;
 };
 
 /**
@@ -53,17 +49,20 @@ export function SignMethodDialog({
       logo: <img src="/brand/vneid.svg" alt="" className="h-8 w-8" />,
       accent: '#dc2626',
       fee: t('vneid.method.options.vneid.fee'),
-      feeNote: t('vneid.method.options.vneid.feeNote'),
-      feeNoteIsOffer: true,
     },
     {
       method: 'BUSINESS',
       key: 'business',
-      logo: <Icon icon="lucide:building-2" className="h-7 w-7" />,
+      logo: (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+          <img src="/cas-id-app-icon.svg" alt="" className="h-7 w-7 rounded-md" />
+          {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+          <img src="/brand/vneid.svg" alt="" className="h-7 w-7" />
+        </>
+      ),
       accent: '#00a85e',
       fee: t('vneid.method.options.business.fee'),
-      feeNote: t('vneid.method.options.business.feeNote'),
-      feeNoteIsOffer: true,
     },
   ];
 
@@ -114,7 +113,7 @@ export function SignMethodDialog({
             className="inline-flex items-center gap-1.5 font-semibold text-primary-strong hover:underline"
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-            <img src="/cas-id-logo.webp" alt="" className="h-4 w-4 rounded-sm" />
+            <img src="/cas-id-app-icon.svg" alt="" className="h-4 w-4 rounded-sm" />
             {t('vneid.method.casIdLink')}
           </button>
           <span className="text-text-muted">{t('vneid.method.casIdLinkNote')}</span>
@@ -149,7 +148,7 @@ function MethodCard({
     >
       <span className="flex items-start justify-between gap-2">
         <span
-          className="flex h-12 w-12 items-center justify-center rounded-xl"
+          className="flex h-12 min-w-12 items-center justify-center gap-1.5 rounded-xl px-2.5"
           style={{
             backgroundColor: `color-mix(in srgb, ${option.accent} 10%, white)`,
             color: option.accent,
@@ -187,15 +186,6 @@ function MethodCard({
             {t('vneid.method.feeLabel')}
           </span>
           <span className="block text-lg font-semibold text-text-main">{option.fee}</span>
-          <span
-            className={`mt-0.5 flex items-start gap-1 text-xs font-medium ${option.feeNoteIsOffer ? 'text-primary-strong' : 'text-text-secondary'}`}
-          >
-            <Icon
-              icon={option.feeNoteIsOffer ? 'lucide:gift' : 'lucide:info'}
-              className="mt-0.5 h-3.5 w-3.5 shrink-0"
-            />
-            {option.feeNote}
-          </span>
         </span>
         <span className="mt-3 flex items-center justify-center gap-1.5 rounded-full border-2 border-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent)] transition group-hover:bg-[var(--accent)] group-hover:text-white group-focus-visible:bg-[var(--accent)] group-focus-visible:text-white">
           {t('vneid.method.choose')}

@@ -14,7 +14,8 @@ export const RECENT_TTL_MS = 30 * 60 * 1000;
 export interface RecentSignature {
   /** orgIdSigned, e.g. "kysoqr.com#8F2K-4T7Q" -- used for the signing-round
    * lookup popup. A round still waiting for the signer has no orgIdSigned
-   * yet, so it uses `pendingCode(signRequestId)` until it is signed. */
+   * yet, so it uses `pendingCode(signRequestId)` until it is signed; a signed
+   * business workflow has none at all (`signedLocalCode`). */
   code: string;
   /** Missing on entries saved before pending rounds were listed = signed. */
   status?: 'pending' | 'signed';
@@ -41,11 +42,39 @@ export interface RecentSignature {
   provider?: 'VNEID' | 'BUSINESS';
   /** VNeID rounds: the chosen certificate's issuer, for "Phương thức". */
   issuer?: string;
+  /** Signed business workflow: the business it was submitted for. */
+  business?: { name: string | null; taxCode: string | null };
+  /** Signed business workflow: each step's signature. The workflow itself
+   * has no orgIdSigned -- every step has its own on its signature box. */
+  steps?: RecentSignatureStep[];
+}
+
+export interface RecentSignatureStep {
+  order: number;
+  role: string | null;
+  method: string;
+  /** Masked CCCD ("001******345"), VNeID steps only. */
+  signer: string | null;
+  signedAt: string | null;
+  orgIdSigned: string | null;
 }
 
 /** List/storage key for a round still waiting for the signer. */
 export function pendingCode(signRequestId: string): string {
   return `pending:${signRequestId}`;
+}
+
+/** Key for a signed round CAS gave no orgIdSigned for (a business
+ * workflow's status carries none): stored and listed like any other, but
+ * there is no verification code to show or look up. */
+export function signedLocalCode(signRequestId: string): string {
+  return `signed:${signRequestId}`;
+}
+
+/** Whether `code` is a real orgIdSigned (look-up-able on /verify), not a
+ * pending or local stand-in key. */
+export function hasVerificationCode(code: string): boolean {
+  return !code.startsWith('pending:') && !code.startsWith('signed:');
 }
 
 export function isPendingSignature(entry: RecentSignature): boolean {
