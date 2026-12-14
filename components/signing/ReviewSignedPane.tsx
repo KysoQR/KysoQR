@@ -3,14 +3,13 @@
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { InlineSpinner } from '@/components/signing/Spinners';
+import { SignedStepsCard } from '@/components/signing/SignedStepsCard';
 import { formatFileSize } from '@/components/signing/constants';
-import { toStepMethod, type SigningRoundDetail } from '@/lib/cas/CasProvider';
+import { type SigningRoundDetail } from '@/lib/cas/CasProvider';
 import {
   hasVerificationCode,
   type RecentSignature,
-  type RecentSignatureStep,
 } from '@/lib/recentSignatures';
-import { formatDateTime } from '@/components/signing/business/WorkflowTimeline';
 
 /**
  * Right pane of the signing wizard in review mode -- a "phiên ký gần nhất"
@@ -63,7 +62,7 @@ export function ReviewSignedPane({
   /** "Ký tài liệu mới": back to the empty upload area. */
   onSignNewDocument: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const roundData = round && round !== 'error' ? round : null;
   const steps = review.steps ?? [];
 
@@ -165,22 +164,7 @@ export function ReviewSignedPane({
       </div>
 
       {steps.length > 0 && (
-        <div
-          className="rounded-xl border border-border-subtle bg-white px-3 py-2.5 text-xs"
-          data-testid="review-steps"
-        >
-          <div className="pb-1.5 font-semibold text-text-main">{t('review.steps')}</div>
-          <ol className="flex flex-col divide-y divide-border-subtle">
-            {steps.map((step) => (
-              <ReviewStep
-                key={step.order}
-                step={step}
-                language={i18n.language}
-                onViewDetails={onViewStepDetails}
-              />
-            ))}
-          </ol>
-        </div>
+        <SignedStepsCard steps={steps} onViewDetails={onViewStepDetails} />
       )}
 
       <div className="flex flex-col gap-2">
@@ -210,47 +194,5 @@ export function ReviewSignedPane({
         </button>
       </div>
     </>
-  );
-}
-
-/** One step of a signed business workflow: who signed, how, when, and its code. */
-function ReviewStep({
-  step,
-  language,
-  onViewDetails,
-}: {
-  step: RecentSignatureStep;
-  language: string;
-  onViewDetails: (orgIdSigned: string) => void;
-}) {
-  const { t } = useTranslation();
-  const signedAt = formatDateTime(step.signedAt, language);
-  return (
-    <li className="py-2 first:pt-0 last:pb-0">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="min-w-0 font-semibold text-text-main">
-          {step.order}. {step.role || t('business.compose.stepBadge', { n: step.order })}
-        </span>
-        {signedAt && <span className="shrink-0 text-text-muted">{signedAt}</span>}
-      </div>
-      <p className="mt-0.5 text-text-muted">
-        {t(`business.method.${toStepMethod(step.method)}`)}
-        {step.signer ? ` · ${t('business.status.signer', { cccd: step.signer })}` : ''}
-      </p>
-      {step.orgIdSigned && (
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <code className="break-all font-mono text-text-main">{step.orgIdSigned}</code>
-          <button
-            type="button"
-            onClick={() => onViewDetails(step.orgIdSigned as string)}
-            aria-haspopup="dialog"
-            className="inline-flex items-center gap-1 text-primary-strong hover:underline"
-          >
-            {t('review.viewDetails')}
-            <Icon icon="lucide:maximize-2" className="h-3 w-3" />
-          </button>
-        </div>
-      )}
-    </li>
   );
 }

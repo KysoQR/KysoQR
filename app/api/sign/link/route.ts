@@ -1,3 +1,4 @@
+import type { SignLinkWorkflowStep } from '@/lib/cas/CasProvider';
 import { readSignLinkRequest, signLinkErrorResponse } from '@/lib/signLinkRoute';
 import { NO_STORE, casProviderOrResponse, vneidCasErrorResponse } from '@/lib/vneid/routeSupport';
 
@@ -11,6 +12,8 @@ export const runtime = 'nodejs';
  * is for -- `mode` SIGN (their turn) or DOWNLOAD (workflow done).
  *
  * The parent request id is dropped: the page only ever needs the step's.
+ * When a parent id is known, the workflow's steps (masked, no email) are
+ * fetched best-effort so the link page can show each step's signing round.
  * The CCCD is forwarded, never stored or logged. Rate limit shared with
  * /api/sign/link-file.
  */
@@ -21,12 +24,34 @@ export async function POST(request: Request): Promise<Response> {
   const { provider, response } = casProviderOrResponse('sign:link');
   if (response) return response;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { parentSignRequestId, ...status } = await provider.getSignLinkStatus(
       input.linkToken,
       input.identificationNumber
     );
-    return Response.json(status, { headers: NO_STORE });
+    const parentId = parentSignRequestId ?? (status.mode === 'DOWNLOAD' ? status.signRequestId : null);
+    let workflowSteps: SignLinkWorkflowStep[] | undefined;
+    if (parentId && typeof provider.requestStatus === 'function') {
+      try {
+        const parentStatus = await provider.requestStatus(parentId);
+        if (parentStatus.workflow?.steps.length) {
+          workflowSteps = parentStatus.workflow.steps.map((s) => ({
+            order: s.order,
+            role: s.role,
+            method: s.method,
+            status: s.status,
+            signer: s.signer,
+            signedAt: s.signedAt,
+            orgIdSigned: s.orgIdSigned,
+          }));
+        }
+      } catch {
+        // Best-effort: the link page still works without workflowSteps.
+      }
+    }
+    return Response.json(
+      { ...status, ...(workflowSteps ? { workflowSteps } : {}) },
+      { headers: NO_STORE }
+    );
   } catch (error) {
     return (
       signLinkErrorResponse(error, provider) ??

@@ -3,6 +3,7 @@ import {
   CCCD_NO_CERT,
   CCCD_WITH_CERT,
   FakeCas,
+  SAMPLE_PDF,
   certificate,
   checkCccd,
   inMinutes,
@@ -82,7 +83,7 @@ test('a citizen ID with certificates and a credit goes straight to the picker', 
   page,
 }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await expect(picker(page)).toBeVisible();
   await expect(page.getByText('Có 2 chứng thư số trên VNeID')).toBeVisible();
   await expect(page.getByTestId('vneid-credits-left')).toHaveText(
@@ -98,6 +99,7 @@ test('the VNeID pane shows before any box, but signing waits for one', async ({
 }) => {
   await startVneid(page, { placeBox: false });
   await page.locator('#vneid-cccd').fill(CCCD_WITH_CERT);
+  await page.locator('#vneid-credit-token').fill(cas.tokenOf(CCCD_WITH_CERT));
   await expect(signButton(page)).toBeDisabled();
   expect(cas.calls.creditChecks).toEqual([]);
   // The "add signing position" button right under the CCCD places a box like the toolbar's.
@@ -112,7 +114,7 @@ test('a citizen ID without a certificate gets the registration guide (credit kep
 }) => {
   cas.credit(CCCD_NO_CERT);
   await startVneid(page);
-  await checkCccd(page, CCCD_NO_CERT);
+  await checkCccd(page, CCCD_NO_CERT, cas.tokenOf(CCCD_NO_CERT));
   await expect(page.getByText('Bạn chưa có chứng thư số trên VNeID.')).toBeVisible();
   await expect(page.getByText('Kích hoạt chứng thư chữ ký số')).toBeVisible();
   // Locked for 5 minutes from this first lookup (CAS answers the same until then).
@@ -124,7 +126,7 @@ test('after registering a certificate, "check again" finds it', async ({ page })
   await page.clock.install();
   cas.credit(CCCD_NO_CERT);
   await startVneid(page);
-  await checkCccd(page, CCCD_NO_CERT);
+  await checkCccd(page, CCCD_NO_CERT, cas.tokenOf(CCCD_NO_CERT));
   await expect(page.getByText('Bạn chưa có chứng thư số trên VNeID.')).toBeVisible();
   cas.certs.set(CCCD_NO_CERT, [certificate()]);
   // Still locked after 30 s: the window is 5 minutes from the first lookup.
@@ -143,7 +145,7 @@ test('CAS rate limit: a "retry in mm:ss" countdown, then usable again', async ({
     json: { error: 'CAS_RATE_LIMITED', message: 'slow down' },
     headers: { 'Retry-After': '3' },
   };
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await expect(page.getByRole('alert').filter({ hasText: /Thử lại sau 0:0\d/ })).toBeVisible();
   const check = signButton(page);
   await expect(check).toBeDisabled();
@@ -156,7 +158,7 @@ test('CAS rate limit: a "retry in mm:ss" countdown, then usable again', async ({
 test('VNeID busy / not permitted show their own message', async ({ page }) => {
   await startVneid(page);
   cas.nextCheckReply = { status: 503, json: { error: 'VNEID_PROVIDER_BUSY', message: 'busy' } };
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await expect(
     page.getByRole('alert').filter({ hasText: 'Hệ thống VNeID đang bận' })
   ).toBeVisible();
@@ -167,20 +169,24 @@ test('VNeID busy / not permitted show their own message', async ({ page }) => {
   ).toBeVisible();
 });
 
-test('changing the citizen ID after a check means checking again', async ({ page }) => {
+test('changing the citizen ID after a check clears the typed token and means checking again', async ({
+  page,
+}) => {
   cas.credit('079099000679');
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await picker(page).getByRole('button', { name: 'Huỷ' }).click();
   await page.locator('#vneid-cccd').fill('079099000679');
   await expect(page.getByText('Có 2 chứng thư số trên VNeID')).toHaveCount(0);
+  await expect(page.locator('#vneid-credit-token')).toHaveValue('');
+  await page.locator('#vneid-credit-token').fill(cas.tokenOf('079099000679'));
   await signButton(page).click();
   expect(cas.calls.creditChecks).toEqual([CCCD_WITH_CERT, '079099000679']);
 });
 
 test('the picker only lets a valid certificate be chosen', async ({ page }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   const dialog = picker(page);
   const radios = dialog.getByRole('radio');
   await expect(radios).toHaveCount(3);
@@ -203,7 +209,7 @@ test('the picker only lets a valid certificate be chosen', async ({ page }) => {
 
 test('cancelling the picker sends nothing', async ({ page }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await picker(page).getByRole('button', { name: 'Huỷ' }).click();
   await expect(picker(page)).toHaveCount(0);
   await expect(signButton(page)).toBeEnabled();
@@ -216,7 +222,7 @@ test('cancelling the picker sends nothing', async ({ page }) => {
 
 test('a lookup that expired before sending asks for a new check', async ({ page }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await page.route('**/api/sign/request', (route) =>
     route.fulfill({ status: 410, json: { error: 'VNEID_LOOKUP_EXPIRED', message: 'expired' } })
   );
@@ -231,7 +237,7 @@ test('waiting screen: countdown, VNeID steps, no QR; F5 keeps it without a new r
   page,
 }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await sendToVneid(page);
   // Sending opens the guide popup: intro, the VNeID steps and the countdown.
   const guide = page.getByRole('dialog', { name: 'Chờ xác nhận trên VNeID' });
@@ -259,7 +265,7 @@ test('waiting screen: countdown, VNeID steps, no QR; F5 keeps it without a new r
 
 test('confirmed on VNeID: signed, with "VNeID · CMC CA" as the method', async ({ page }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await sendToVneid(page);
   cas.setRemote({ status: 'COMPLETED', canCancel: false }, 'SIGNED');
   await expect(page.getByText('VNeID · CMC CA')).toBeVisible({ timeout: 20_000 });
@@ -285,7 +291,7 @@ test('5 minutes without confirming: resending is free, then costs a credit', asy
   page,
 }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await sendToVneid(page);
   cas.setRemote({
     status: 'EXPIRED',
@@ -312,7 +318,7 @@ test('5 minutes without confirming: resending is free, then costs a credit', asy
 
 test('expired with no resend left ends the round', async ({ page }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await sendToVneid(page);
   cas.setRemote({
     status: 'EXPIRED',
@@ -326,7 +332,7 @@ test('expired with no resend left ends the round', async ({ page }) => {
 
 test('declined on VNeID: not signed, VNeID wording', async ({ page }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await sendToVneid(page);
   cas.setRemote({ status: 'REJECTED', canCancel: false, errorCode: 'ESIGN_VNEID_REJECTED' });
   const notice = page.getByRole('dialog', { name: 'Yêu cầu ký đã bị từ chối' });
@@ -341,7 +347,7 @@ test('provider failure refunds the credit; the next attempt is free', async ({
   page,
 }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await sendToVneid(page);
   cas.setRemote({
     status: 'FAILED',
@@ -351,8 +357,10 @@ test('provider failure refunds the credit; the next attempt is free', async ({
   const notice = page.getByRole('dialog', { name: 'Ký không thành công' });
   await expect(notice).toContainText('Lượt ký đã được hoàn lại');
   await notice.getByRole('button', { name: 'Ký lại' }).click();
-  // The credit is still there (CAS refunded it): no payment asked.
-  await checkCccd(page, CCCD_WITH_CERT);
+  // The token was cached for 3 days and the credit was refunded: no payment asked.
+  await page.locator('#vneid-cccd').fill(CCCD_WITH_CERT);
+  await expect(page.getByTestId('vneid-saved-token')).toBeVisible();
+  await signButton(page).click();
   await expect(page.getByTestId('vneid-credits-left')).toHaveText(
     'Số lượt ký còn lại: 1 lượt'
   );
@@ -372,7 +380,7 @@ test('a credit only counts for its own citizen ID', async ({ page }) => {
 
 test('a request already sent to VNeID offers no "cancel request" button', async ({ page }) => {
   await startVneid(page);
-  await checkCccd(page, CCCD_WITH_CERT);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
   await sendToVneid(page);
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Huỷ yêu cầu' })).toHaveCount(0);
@@ -380,4 +388,50 @@ test('a request already sent to VNeID offers no "cancel request" button', async 
   await page.getByRole('dialog').getByRole('button').filter({ hasText: /^Đóng$/ }).click();
   await expect(page.getByRole('button', { name: 'Huỷ yêu cầu' })).toHaveCount(0);
   expect(cas.calls.actions).toEqual([]);
+});
+
+test('wrong credit token: shows error under token input, lets user re-enter the right one', async ({
+  page,
+}) => {
+  await startVneid(page);
+  const tokenInput = page.locator('#vneid-credit-token');
+  await expect(tokenInput).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Hiện mã lượt ký' }).click();
+  await expect(tokenInput).toHaveAttribute('type', 'text');
+
+  await checkCccd(page, CCCD_WITH_CERT, 'wrong-token');
+  await expect(page.locator('#vneid-token-error')).toContainText('Mã lượt ký không đúng');
+  await expect(paymentDialog(page)).toHaveCount(0);
+
+  await tokenInput.fill(cas.tokenOf(CCCD_WITH_CERT));
+  await signButton(page).click();
+  await expect(picker(page)).toBeVisible();
+  await expect(page.getByTestId('vneid-saved-token')).toBeVisible();
+});
+
+test('saved token is reused across reload and can be overridden with "Nhập mã khác"', async ({
+  page,
+}) => {
+  await startVneid(page);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
+  await picker(page).getByRole('button', { name: 'Huỷ' }).click();
+
+  await page.reload();
+  await page.setInputFiles('#home-file-input', SAMPLE_PDF);
+  await methodDialog(page).getByRole('button', { name: /Tự ký qua VNeID/ }).click();
+  await page.getByTestId('toolbar-add-field').click();
+  await page.locator('#vneid-cccd').fill(CCCD_WITH_CERT);
+  await expect(page.getByTestId('vneid-saved-token')).toContainText(
+    'Đang dùng mã lượt ký đã lưu trên trình duyệt này'
+  );
+  await expect(page.getByTestId('vneid-saved-token')).toContainText('tok-0790••••');
+  await signButton(page).click();
+  await expect(picker(page)).toBeVisible();
+  await picker(page).getByRole('button', { name: 'Huỷ' }).click();
+
+  await page.getByRole('button', { name: 'Nhập mã khác' }).click();
+  await expect(page.locator('#vneid-credit-token')).toBeVisible();
+  // Leaving the overridden token box empty opens the payment dialog.
+  await signButton(page).click();
+  await expect(paymentDialog(page)).toBeVisible();
 });

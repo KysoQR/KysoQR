@@ -13,6 +13,7 @@ import { formatVnd, vneidFetch } from '@/lib/vneid/client';
 import { usePollBudget } from '@/lib/polling';
 import { PollStatusNotice } from '@/components/signing/PollStatusNotice';
 import { useInFlight } from '@/lib/useInFlight';
+import { savePaidOrder } from '@/lib/vneid/creditToken';
 import {
   SETTLED_ORDER_STATUSES,
   clearPendingOrder,
@@ -83,6 +84,7 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
         setView((current) => (current.kind === 'order' ? current : { kind: 'unknown' }));
       } else {
         setView({ kind: 'order', order });
+        if (order.status === 'PAID') savePaidOrder(order.orderId);
         // Only a change is news for the signing tab: notifying on every
         // tick made it poll again each time, on top of its own loop.
         if (order.status !== lastStatus) {
@@ -111,6 +113,7 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
       const order = await load(pending.orderId);
       if (order) {
         setView({ kind: 'order', order });
+        if (order.status === 'PAID') savePaidOrder(order.orderId);
         notifyOrderUpdated();
       }
     } finally {

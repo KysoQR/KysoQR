@@ -27,6 +27,7 @@ const check = await import('./credits/check/route');
 const pricing = await import('./credits/pricing/route');
 const orders = await import('./credits/orders/route');
 const orderById = await import('./credits/orders/[orderId]/route');
+const orderToken = await import('./credits/orders/[orderId]/token/route');
 const lookup = await import('./certs/lookup/route');
 const lookupById = await import('./certs/lookup/[lookupId]/route');
 const action = await import('../sign/action/route');
@@ -34,6 +35,7 @@ const review = await import('../sign/review/route');
 const reviewList = await import('../sign/review/list/route');
 
 const CCCD = '001099012345';
+const CT = 'v1.eyJhIjo3fQ.sig';
 let ip = 0;
 const headers = () => ({ 'x-forwarded-for': `10.9.${Math.floor(++ip / 250)}.${ip % 250}` });
 const postJson = (url: string, body: unknown) =>
@@ -59,14 +61,14 @@ afterEach(() => {
 describe('POST /api/vneid/credits/check', () => {
   it('forwards the CCCD with the 4-4-4 grouping spaces removed', async () => {
     fake.checkCredits = vi.fn(async () => ({ hasCredit: true, availableCredits: 3 }));
-    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: '0010 9901 2345' })));
+    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: '0010 9901 2345', creditAccessToken: CT })));
     expect(res).toEqual({ status: 200, body: { hasCredit: true, availableCredits: 3 } });
-    expect(cas.checkCredits).toHaveBeenCalledWith(CCCD);
+    expect(cas.checkCredits).toHaveBeenCalledWith(CCCD, CT);
   });
 
   it('leaves availableCredits out when CAS did not send it', async () => {
     fake.checkCredits = vi.fn(async () => ({ hasCredit: false, availableCredits: null }));
-    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD })));
+    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD, creditAccessToken: CT })));
     expect(res).toEqual({ status: 200, body: { hasCredit: false } });
   });
 
@@ -75,6 +77,10 @@ describe('POST /api/vneid/credits/check', () => {
     ['an array', [], 'INVALID_JSON'],
     ['a 9-digit old ID', { identificationNumber: '123456789' }, 'INVALID_IDENTIFICATION_NUMBER'],
     ['letters', { identificationNumber: '00109901234a' }, 'INVALID_IDENTIFICATION_NUMBER'],
+    ['no creditAccessToken', { identificationNumber: CCCD }, 'INVALID_CREDIT_ACCESS_TOKEN'],
+    ['a blank creditAccessToken', { identificationNumber: CCCD, creditAccessToken: '  ' }, 'INVALID_CREDIT_ACCESS_TOKEN'],
+    ['a 513-character creditAccessToken', { identificationNumber: CCCD, creditAccessToken: 'a'.repeat(513) }, 'INVALID_CREDIT_ACCESS_TOKEN'],
+    ['a creditAccessToken with spaces inside', { identificationNumber: CCCD, creditAccessToken: 'a b' }, 'INVALID_CREDIT_ACCESS_TOKEN'],
   ])('400 for %s, CAS never called', async (_label, body, code) => {
     fake.checkCredits = vi.fn();
     const res = await read(await check.POST(postJson('/api/vneid/credits/check', body)));
@@ -85,7 +91,7 @@ describe('POST /api/vneid/credits/check', () => {
 
   it('CAS rate limit → 429 CAS_RATE_LIMITED with CAS\'s Retry-After', async () => {
     fake.checkCredits = vi.fn(async () => Promise.reject(casError(429, 'RATE_LIMIT', 30)));
-    const response = await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD }));
+    const response = await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD, creditAccessToken: CT }));
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('30');
     expect((await response.json()).error).toBe('CAS_RATE_LIMITED');
@@ -93,15 +99,21 @@ describe('POST /api/vneid/credits/check', () => {
 
   it('missing esign:vneid scope → 502 VNEID_NOT_PERMITTED', async () => {
     fake.checkCredits = vi.fn(async () => Promise.reject(casError(403, 'APP_NOT_PERMITTED_ACCESS')));
-    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD })));
+    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD, creditAccessToken: CT })));
     expect(res.status).toBe(502);
     expect(res.body.error).toBe('VNEID_NOT_PERMITTED');
     expect(res.body.detail.casErrorCode).toBe('APP_NOT_PERMITTED_ACCESS');
   });
 
+  it('wrong / expired token → 403 VNEID_CREDIT_ACCESS_DENIED', async () => {
+    fake.checkCredits = vi.fn(async () => Promise.reject(casError(403, 'E_SIGN_CREDIT_ACCESS_DENIED')));
+    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD, creditAccessToken: CT })));
+    expect(res).toMatchObject({ status: 403, body: { error: 'VNEID_CREDIT_ACCESS_DENIED' } });
+  });
+
   it('any other CAS failure → 502 CAS_CREDITS_FAILED', async () => {
     fake.checkCredits = vi.fn(async () => Promise.reject(casError(500, 'BOOM')));
-    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD })));
+    const res = await read(await check.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD, creditAccessToken: CT })));
     expect(res.status).toBe(502);
     expect(res.body.error).toBe('CAS_CREDITS_FAILED');
   });
@@ -197,8 +209,8 @@ describe('POST /api/vneid/credits/orders', () => {
 });
 
 describe('GET /api/vneid/credits/orders/{orderId}', () => {
-  it('returns the order', async () => {
-    fake.getCreditOrder = vi.fn(async () => ({ orderId: 'o-1', status: 'PAID' }));
+  it('returns the order, never its creditAccessToken', async () => {
+    fake.getCreditOrder = vi.fn(async () => ({ orderId: 'o-1', status: 'PAID', creditAccessToken: CT }));
     const res = await read(await orderById.GET(get('/api/vneid/credits/orders/o-1'), params({ orderId: 'o-1' })));
     expect(res).toEqual({ status: 200, body: { order: { orderId: 'o-1', status: 'PAID' } } });
   });
@@ -217,23 +229,89 @@ describe('GET /api/vneid/credits/orders/{orderId}', () => {
   });
 });
 
+describe('POST /api/vneid/credits/orders/{orderId}/token', () => {
+  const call = (orderId: string, body: unknown) =>
+    orderToken.POST(postJson(`/api/vneid/credits/orders/${orderId}/token`, body), params({ orderId }));
+
+  it('PAID and the CCCD matches → the token and the credit check', async () => {
+    fake.getCreditOrder = vi.fn(async () => ({ orderId: 'o-1', status: 'PAID', creditAccessToken: CT }));
+    fake.checkCredits = vi.fn(async () => ({ hasCredit: true, availableCredits: 5 }));
+    const res = await read(await call('o-1', { identificationNumber: '0010 9901 2345' }));
+    expect(res).toEqual({ status: 200, body: { creditAccessToken: CT, hasCredit: true, availableCredits: 5 } });
+    expect(cas.checkCredits).toHaveBeenCalledWith(CCCD, CT);
+  });
+
+  it('the order is for another CCCD → 403, no token', async () => {
+    fake.getCreditOrder = vi.fn(async () => ({ orderId: 'o-1', status: 'PAID', creditAccessToken: CT }));
+    fake.checkCredits = vi.fn(async () => Promise.reject(casError(403, 'E_SIGN_CREDIT_ACCESS_DENIED')));
+    const res = await read(await call('o-1', { identificationNumber: CCCD }));
+    expect(res).toMatchObject({ status: 403, body: { error: 'VNEID_CREDIT_ACCESS_DENIED' } });
+    expect(JSON.stringify(res.body)).not.toContain(CT);
+  });
+
+  it('not PAID yet → 409 VNEID_ORDER_NOT_PAID, no credit check', async () => {
+    fake.getCreditOrder = vi.fn(async () => ({ orderId: 'o-1', status: 'PENDING', creditAccessToken: null }));
+    fake.checkCredits = vi.fn();
+    const res = await read(await call('o-1', { identificationNumber: CCCD }));
+    expect(res).toMatchObject({ status: 409, body: { error: 'VNEID_ORDER_NOT_PAID' } });
+    expect(cas.checkCredits).not.toHaveBeenCalled();
+  });
+
+  it('PAID but CAS sent no token → 502 CAS_ORDER_TOKEN_FAILED', async () => {
+    fake.getCreditOrder = vi.fn(async () => ({ orderId: 'o-1', status: 'PAID', creditAccessToken: null }));
+    const res = await read(await call('o-1', { identificationNumber: CCCD }));
+    expect(res).toMatchObject({ status: 502, body: { error: 'CAS_ORDER_TOKEN_FAILED' } });
+  });
+
+  it.each([
+    ['a malformed id', '../x', { identificationNumber: CCCD }, 'INVALID_ORDER_ID'],
+    ['not JSON', 'o-1', 'nope', 'INVALID_JSON'],
+    ['a bad CCCD', 'o-1', { identificationNumber: '123' }, 'INVALID_IDENTIFICATION_NUMBER'],
+  ])('400 for %s, CAS never called', async (_label, orderId, body, code) => {
+    fake.getCreditOrder = vi.fn();
+    const res = await read(await call(orderId, body));
+    expect(res).toMatchObject({ status: 400, body: { error: code } });
+    expect(cas.getCreditOrder).not.toHaveBeenCalled();
+  });
+
+  it('unknown order → 404', async () => {
+    fake.getCreditOrder = vi.fn(async () => Promise.reject(casError(400, 'E_SIGN_CREDIT_ORDER_NOT_FOUND')));
+    const res = await read(await call('o-2', { identificationNumber: CCCD }));
+    expect(res).toMatchObject({ status: 404, body: { error: 'VNEID_ORDER_NOT_FOUND' } });
+  });
+});
+
 describe('POST /api/vneid/certs/lookup', () => {
-  it('returns the lookup', async () => {
+  it('returns the lookup, sending the CCCD\'s creditAccessToken', async () => {
     const certLookup = { lookupId: 'l-1', provider: 'VNEID', expiresAt: null, total: 0, certificates: [] };
     fake.lookupCertificates = vi.fn(async () => certLookup);
-    const res = await read(await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD })));
+    const res = await read(await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD, creditAccessToken: CT })));
     expect(res).toEqual({ status: 200, body: { certLookup } });
+    expect(cas.lookupCertificates).toHaveBeenCalledWith(CCCD, { creditAccessToken: CT });
+  });
+
+  it('no creditAccessToken → 400, CAS never called', async () => {
+    fake.lookupCertificates = vi.fn();
+    const res = await read(await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD })));
+    expect(res).toMatchObject({ status: 400, body: { error: 'INVALID_CREDIT_ACCESS_TOKEN' } });
+    expect(cas.lookupCertificates).not.toHaveBeenCalled();
+  });
+
+  it('wrong / expired token → 403 VNEID_CREDIT_ACCESS_DENIED', async () => {
+    fake.lookupCertificates = vi.fn(async () => Promise.reject(casError(403, 'E_SIGN_CREDIT_ACCESS_DENIED')));
+    const res = await read(await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD, creditAccessToken: CT })));
+    expect(res).toMatchObject({ status: 403, body: { error: 'VNEID_CREDIT_ACCESS_DENIED' } });
   });
 
   it('no credit → 402 VNEID_CREDIT_REQUIRED', async () => {
     fake.lookupCertificates = vi.fn(async () => Promise.reject(casError(402, 'E_SIGN_CREDIT_REQUIRED')));
-    const res = await read(await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD })));
+    const res = await read(await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD, creditAccessToken: CT })));
     expect(res).toMatchObject({ status: 402, body: { error: 'VNEID_CREDIT_REQUIRED' } });
   });
 
   it('lookup queue busy (a CAS 429) → 503 VNEID_PROVIDER_BUSY, not a rate limit', async () => {
     fake.lookupCertificates = vi.fn(async () => Promise.reject(casError(429, 'E_SIGN_VNEID_LOOKUP_BUSY')));
-    const res = await read(await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD })));
+    const res = await read(await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD, creditAccessToken: CT })));
     expect(res).toMatchObject({ status: 503, body: { error: 'VNEID_PROVIDER_BUSY' } });
   });
 
@@ -246,7 +324,7 @@ describe('POST /api/vneid/certs/lookup', () => {
         new Request('http://127.0.0.1:3000/api/vneid/certs/lookup', {
           method: 'POST',
           headers: fixed,
-          body: JSON.stringify({ identificationNumber: CCCD }),
+          body: JSON.stringify({ identificationNumber: CCCD, creditAccessToken: CT }),
         })
       );
       statuses.push(response.status);
@@ -367,7 +445,7 @@ describe('CAS not configured', () => {
       },
     }));
     const fresh = await import('./credits/check/route');
-    const res = await read(await fresh.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD })));
+    const res = await read(await fresh.POST(postJson('/api/vneid/credits/check', { identificationNumber: CCCD, creditAccessToken: CT })));
     expect(res).toMatchObject({ status: 500, body: { error: 'CAS_NOT_CONFIGURED' } });
     vi.doUnmock('@/lib/cas/getCasProvider');
   });

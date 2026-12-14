@@ -201,6 +201,16 @@ export function maskCccd(digits: string): string {
   return value.length === 12 ? `${value.slice(0, 3)}******${value.slice(9)}` : '';
 }
 
+/** Show only the beginning of a saved credit token so the user can recognize
+ * which token is cached without exposing the full secret. */
+export function previewCreditToken(token: string): string {
+  const value = token.trim();
+  if (!value) return '';
+  if (value.length <= 4) return `${value.slice(0, 1)}••••`;
+  const head = Math.min(12, Math.max(4, Math.floor(value.length / 2)));
+  return `${value.slice(0, head)}••••`;
+}
+
 /** The i18n key for a failed /api/vneid/* or /api/sign/request call. */
 export function vneidErrorKey(error: string | undefined): string {
   switch (error) {
@@ -217,6 +227,10 @@ export function vneidErrorKey(error: string | undefined): string {
       return 'vneid.errors.credentialInvalid';
     case 'VNEID_CREDIT_REQUIRED':
       return 'vneid.errors.creditRequired';
+    case 'VNEID_CREDIT_ACCESS_DENIED':
+      return 'vneid.errors.creditAccessDenied';
+    case 'INVALID_CREDIT_ACCESS_TOKEN':
+      return 'vneid.errors.invalidCreditToken';
     case 'VNEID_SEND_LIMIT':
       return 'vneid.errors.sendLimit';
     case 'ACTION_NOT_ALLOWED':

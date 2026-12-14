@@ -51,7 +51,7 @@ function Row({
     <div className="flex items-baseline gap-4 border-b border-border-subtle py-2.5 last:border-b-0">
       <span className="w-[130px] shrink-0 text-xs text-text-soft">{label}</span>
       <span
-        className={`flex-1 text-right text-sm font-medium ${nowrap ? 'truncate whitespace-nowrap' : 'wrap-break-word'}`}
+        className={`min-w-0 flex-1 text-right text-sm font-medium ${nowrap ? 'truncate whitespace-nowrap' : 'wrap-break-word'}`}
       >
         {value}
       </span>
@@ -190,11 +190,7 @@ export function SigningRoundResult({ data }: Props) {
       {/* Signer + device */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Panel icon="lucide:user-round-check" title={t('signingRound.signer.title')}>
-          <Row
-            label={t('signingRound.signer.displayName')}
-            value={data.signer.displayName}
-            nowrap
-          />
+          <Row label={t('signingRound.signer.displayName')} value={data.signer.displayName} />
           <Row label={t('signingRound.signer.authMethod')} value={data.authMethod} />
         </Panel>
 

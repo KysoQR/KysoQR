@@ -156,6 +156,11 @@ export interface CreditOrder {
   expiredAt: string | null;
   paidAt: string | null;
   creditedAt: string | null;
+  /** Only when `status = PAID`: what `checkCredits` / `lookupCertificates`
+   * need for this order's CCCD (this app only). Each read mints a fresh one;
+   * older ones stay valid until they expire (90 days by default). Never sent
+   * on to the browser by the order status route. */
+  creditAccessToken?: string | null;
 }
 
 export interface CreditOrderInvoice {
@@ -478,6 +483,17 @@ export interface SignLinkField extends SignatureFieldProps {
   fieldType: 'SIGNATURE' | 'INITIAL' | 'STAMP' | string;
 }
 
+export interface SignLinkWorkflowStep {
+  order: number;
+  role: string | null;
+  method: WorkflowStepMethod | string;
+  status: WorkflowStepStatus | string;
+  /** Masked CCCD, e.g. "001******345". */
+  signer: string | null;
+  signedAt: string | null;
+  orgIdSigned: string | null;
+}
+
 /** `request-status` by `linkToken` + CCCD: checks the CCCD (a wrong one
  * counts toward the lock) and says what the link is for. */
 export interface SignLinkStatus {
@@ -492,6 +508,8 @@ export interface SignLinkStatus {
   workflowStatus: string | null;
   /** SIGN only. */
   remoteSign: SignLinkRemoteSign | null;
+  /** Sanitized workflow steps (no email), attached by /api/sign/link when available. */
+  workflowSteps?: SignLinkWorkflowStep[];
 }
 
 export interface DownloadFileResult {
@@ -547,15 +565,20 @@ export interface CasProvider {
 
   // VNeID personal signing (needs the `esign:vneid` scope on this client).
   /** Whether this CCCD has at least 1 credit left, and how many it can use
-   * right now (null when CAS leaves `availableCredits` out). */
-  checkCredits(identificationNumber: string): Promise<CreditCheck>;
+   * right now (null when CAS leaves `availableCredits` out). Needs the
+   * `creditAccessToken` of a paid order for this CCCD, else 403 (see
+   * isCreditAccessDeniedError). */
+  checkCredits(identificationNumber: string, creditAccessToken: string): Promise<CreditCheck>;
   getCreditPricing(): Promise<CreditPricing>;
   createCreditOrder(input: CreateCreditOrderInput): Promise<CreditOrder>;
   getCreditOrder(orderId: string): Promise<CreditOrder>;
-  /** Needs ≥1 credit on the CCCD, else 402 (see isCreditRequiredError). */
+  /** Personal signing: needs the CCCD's `creditAccessToken` (else 403, see
+   * isCreditAccessDeniedError) and ≥1 credit on it (else 402, see
+   * isCreditRequiredError). Business-workflow step: the step's
+   * `stepSignRequestId` instead, no credit check. */
   lookupCertificates(
     identificationNumber: string,
-    stepSignRequestId?: string
+    auth: { creditAccessToken: string } | { stepSignRequestId: string }
   ): Promise<CertLookupResult>;
   /** Business-workflow VNeID step: send (or resend, up to 5 times, no extra
    * credit) the step to the signer's VNeID app. */
@@ -589,6 +612,9 @@ export interface CasProvider {
   isCertificateNotFoundError(error: unknown): boolean;
   /** HTTP 402 `E_SIGN_CREDIT_REQUIRED`: the CCCD has no credit left. */
   isCreditRequiredError(error: unknown): boolean;
+  /** HTTP 403 `E_SIGN_CREDIT_ACCESS_DENIED`: `creditAccessToken` wrong,
+   * missing, expired, or for another app / CCCD. */
+  isCreditAccessDeniedError(error: unknown): boolean;
   /** `E_SIGN_VNEID_LOOKUP_NOT_FOUND`: lookup session gone/expired -- look up again. */
   isLookupNotFoundError(error: unknown): boolean;
   /** Certificate provider down (`E_SIGN_CERT_PROVIDER_UNAVAILABLE`) or the

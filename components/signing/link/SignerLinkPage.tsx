@@ -8,7 +8,7 @@ import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import { ButtonSpinner } from '@/components/signing/Spinners';
 import { cccdDigits, formatCccd, isCompleteCccd } from '@/lib/vneid/client';
-import { LinkVneidSign } from './LinkVneidSign';
+import { LinkVneidSign, type LinkSignedResult } from './LinkVneidSign';
 import { LinkWorkspace, type LinkFileState, type LinkStatus } from './LinkWorkspace';
 import { useInFlight } from '@/lib/useInFlight';
 
@@ -174,6 +174,67 @@ export function SignerLinkPage({ linkToken }: { linkToken: string }) {
     [fileName, setFile, t]
   );
 
+  /** Refresh the link status after signing so `workflowSteps` shows all signed rounds. */
+  const handleSigned = useCallback(
+    async ({ identityKey, orgIdSigned, signedAt }: LinkSignedResult) => {
+      setView((current) => {
+        if (current.kind !== 'open') return current;
+        const step = current.status.step;
+        const nextStep =
+          step && orgIdSigned ? { ...step, orgIdSigned, status: 'SIGNED' } : step;
+        const existingSteps = current.status.workflowSteps;
+        let nextSteps = existingSteps;
+        if (orgIdSigned) {
+          if (existingSteps && existingSteps.length > 0 && step?.order) {
+            nextSteps = existingSteps.map((s) =>
+              s.order === step.order
+                ? { ...s, status: 'SIGNED', orgIdSigned, signedAt: signedAt ?? s.signedAt }
+                : s
+            );
+          } else if (!existingSteps || existingSteps.length === 0) {
+            nextSteps = [
+              {
+                order: step?.order ?? 1,
+                role: step?.role ?? null,
+                method: 'VNEID',
+                status: 'SIGNED',
+                signer: step?.signer ?? null,
+                signedAt: signedAt ?? null,
+                orgIdSigned,
+              },
+            ];
+          }
+        }
+        return {
+          ...current,
+          signedKey: identityKey,
+          status: { ...current.status, step: nextStep, workflowSteps: nextSteps },
+        };
+      });
+      void loadSignedFile(identityKey);
+      try {
+        const res = await postLink('/api/sign/link', linkToken, cccd);
+        if (!res.ok) return;
+        const refreshed = (await res.json().catch(() => null)) as LinkStatus | null;
+        if (!refreshed) return;
+        setView((current) =>
+          current.kind === 'open'
+            ? {
+                ...current,
+                status: {
+                  ...refreshed,
+                  workflowSteps: refreshed.workflowSteps ?? current.status.workflowSteps,
+                },
+              }
+            : current
+        );
+      } catch {
+        // Best-effort refresh; optimistic step info stays visible.
+      }
+    },
+    [cccd, linkToken, loadSignedFile]
+  );
+
   const cccdError =
     view.kind === 'form' && view.error ? view.error : cccd && !complete ? t('vneid.cccdIncomplete') : null;
 
@@ -200,7 +261,7 @@ export function SignerLinkPage({ linkToken }: { linkToken: string }) {
                   stepId={view.status.signRequestId}
                   initialRemoteSign={view.status.remoteSign}
                   onLinkDead={onLinkDead}
-                  onSigned={loadSignedFile}
+                  onSigned={(result) => void handleSigned(result)}
                 />
               ) : null
             }

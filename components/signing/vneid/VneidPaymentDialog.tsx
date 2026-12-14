@@ -19,6 +19,10 @@ import {
   vneidFetch,
 } from '@/lib/vneid/client';
 import {
+  clearPaidOrder,
+  saveCreditToken,
+} from '@/lib/vneid/creditToken';
+import {
   ORDER_EVENT_KEY,
   SETTLED_ORDER_STATUSES,
   clearPendingOrder,
@@ -73,6 +77,12 @@ type State =
 /** Packages offered above "Custom". */
 const PRESET_QUANTITIES = [1, 5, 10] as const;
 
+type TokenState =
+  | { kind: 'idle' }
+  | { kind: 'loading'; orderId: string }
+  | { kind: 'ready'; orderId: string; token: string }
+  | { kind: 'error'; orderId: string; message: string };
+
 /**
  * "Buy VNeID signing credits" (the CCCD, i.e. citizen ID, has no credit;
  * CAS needs one before the certificate lookup):
@@ -81,8 +91,10 @@ const PRESET_QUANTITIES = [1, 5, 10] as const;
  *    the 15-minute countdown to `expiredAt`; the order is polled every 4 s
  *    (CAS has no webhook) and re-polled at once when the payOS return page
  *    in another tab says so;
- * 3. PAID -> `onPaid` (the panel checks again); EXPIRED / CANCELLED -> "Create
- *    a new payment code"; UNDERPAID -> contact support with the order id.
+ * 3. PAID -> fetch `creditAccessToken` (saving it to 3-day browser cache)
+ *    and show the token with Copy / .txt download / warning before `onPaid`;
+ *    EXPIRED / CANCELLED -> "Create a new payment code"; UNDERPAID -> contact
+ *    support with the order id.
  * The order is remembered (lib/vneid/pendingOrder.ts), so closing this or
  * reloading and pressing the Buy credits button again for the same CCCD reopens it
  * instead of creating a second one.
@@ -90,12 +102,14 @@ const PRESET_QUANTITIES = [1, 5, 10] as const;
 export function VneidPaymentDialog({
   cccd,
   pricing,
+  initialPaid = null,
   onPaid,
   onClose,
 }: {
   cccd: string;
   pricing: CreditPricing | null;
-  onPaid: () => void;
+  initialPaid?: { order: CreditOrder; token: string } | null;
+  onPaid: (token: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -114,8 +128,18 @@ export function VneidPaymentDialog({
   const [invoice, setInvoice] = useState<InvoiceForm>(EMPTY_INVOICE);
   // A remembered order for this CCCD is reopened instead of showing the form.
   const [state, setState] = useState<State>(() =>
-    getPendingOrderFor(cccd) ? { kind: 'resuming' } : { kind: 'form' }
+    initialPaid
+      ? { kind: 'order', order: initialPaid.order }
+      : getPendingOrderFor(cccd)
+        ? { kind: 'resuming' }
+        : { kind: 'form' }
   );
+  const [tokenState, setTokenState] = useState<TokenState>(() =>
+    initialPaid
+      ? { kind: 'ready', orderId: initialPaid.order.orderId, token: initialPaid.token }
+      : { kind: 'idle' }
+  );
+  const [tokenFetchNonce, setTokenFetchNonce] = useState(0);
   const [error, setError] = useState<string | null>(null);
   /** "I have paid" clicked: a read is on its way (automatic polls are silent). */
   const [checking, setChecking] = useState(false);
@@ -237,13 +261,57 @@ export function VneidPaymentDialog({
     };
   }, [orderId, settled, pollOnce, takePoll]);
 
-  // Paid: carry on by itself after a moment (the button does it at once).
-  const paid = order?.status === 'PAID';
+  // Paid: fetch the creditAccessToken for this CCCD and cache it for 3 days.
+  const paidOrderId = order?.status === 'PAID' ? order.orderId : null;
   useEffect(() => {
-    if (!paid) return;
-    const id = window.setTimeout(onPaid, 1500);
-    return () => window.clearTimeout(id);
-  }, [paid, onPaid]);
+    if (!paidOrderId) return;
+    if (
+      tokenState.kind === 'ready' &&
+      tokenState.orderId === paidOrderId
+    ) {
+      return;
+    }
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- start async token fetch when order becomes PAID
+    setTokenState({ kind: 'loading', orderId: paidOrderId });
+    void (async () => {
+      try {
+        const res = await postJson<{ creditAccessToken?: string }>(
+          `/api/vneid/credits/orders/${encodeURIComponent(paidOrderId)}/token`,
+          { identificationNumber: cccd }
+        );
+        if (cancelled) return;
+        if (res.ok && res.data.creditAccessToken) {
+          const token = res.data.creditAccessToken;
+          await saveCreditToken(cccd, token);
+          clearPaidOrder();
+          if (cancelled) return;
+          setTokenState({ kind: 'ready', orderId: paidOrderId, token });
+          return;
+        }
+        setTokenState({
+          kind: 'error',
+          orderId: paidOrderId,
+          message: res.data.error
+            ? t(vneidErrorKey(res.data.error), {
+                time: formatCountdown(res.retryAfterSeconds ?? 60),
+              })
+            : t('vneid.payment.tokenFetchError'),
+        });
+      } catch {
+        if (!cancelled) {
+          setTokenState({
+            kind: 'error',
+            orderId: paidOrderId,
+            message: t('vneid.payment.tokenFetchError'),
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [paidOrderId, cccd, tokenFetchNonce, t]); // eslint-disable-line react-hooks/exhaustive-deps -- guarded by tokenState.orderId check
 
   const deadline = order?.expiredAt ? new Date(order.expiredAt).getTime() : NaN;
   const remaining = useCountdown(
@@ -299,6 +367,7 @@ export function VneidPaymentDialog({
   const startOver = () => {
     clearPendingOrder();
     setError(null);
+    setTokenState({ kind: 'idle' });
     setState({ kind: 'form' });
   };
 
@@ -629,6 +698,12 @@ export function VneidPaymentDialog({
           {order && settled && (
             <SettledOrder
               order={order}
+              cccd={cccd}
+              tokenState={tokenState}
+              onRetryToken={() => {
+                setTokenState({ kind: 'idle' });
+                setTokenFetchNonce((n) => n + 1);
+              }}
               onContinue={onPaid}
               onStartOver={startOver}
               onClose={onClose}
@@ -643,16 +718,71 @@ export function VneidPaymentDialog({
 
 function SettledOrder({
   order,
+  cccd,
+  tokenState,
+  onRetryToken,
   onContinue,
   onStartOver,
   onClose,
 }: {
   order: CreditOrder;
-  onContinue: () => void;
+  cccd: string;
+  tokenState: TokenState;
+  onRetryToken: () => void;
+  onContinue: (token: string) => void;
   onStartOver: () => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const readyToken =
+    tokenState.kind === 'ready' && tokenState.orderId === order.orderId
+      ? tokenState.token
+      : null;
+
+  const copyToken = async () => {
+    if (!readyToken) return;
+    try {
+      await navigator.clipboard?.writeText(readyToken);
+      setCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable (e.g. non-secure context): input stays selectable.
+    }
+  };
+
+  const downloadTokenTxt = () => {
+    if (!readyToken) return;
+    const dateSource = order.paidAt ?? order.creditedAt ?? new Date().toISOString();
+    const parsed = new Date(dateSource);
+    const date = Number.isNaN(parsed.getTime())
+      ? dateSource
+      : parsed.toLocaleString(i18n.language === 'en' ? 'en-GB' : 'vi-VN');
+    const content = t('vneid.payment.tokenFileContent', {
+      cccd: maskCccd(cccd),
+      count: order.quantity,
+      date,
+      token: readyToken,
+    });
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `kysoqr-vneid-ma-luot-ky-${cccd.slice(-4)}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   const variant =
     order.status === 'PAID'
       ? { icon: 'lucide:circle-check', circle: 'bg-green-50 text-green-600', title: 'paidTitle' }
@@ -691,12 +821,86 @@ function SettledOrder({
         {t(`vneid.payment.${variant.title}`)}
       </h3>
       <p className="mt-1.5 text-xs text-text-secondary">{body}</p>
+
+      {order.status === 'PAID' && (
+        <div className="mt-4 w-full text-left">
+          {readyToken ? (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="vneid-paid-token"
+                  className="block text-xs font-medium text-text-main"
+                >
+                  {t('vneid.payment.tokenLabel')}
+                </label>
+                <input
+                  id="vneid-paid-token"
+                  type="text"
+                  readOnly
+                  value={readyToken}
+                  onClick={(e) => e.currentTarget.select()}
+                  className="w-full rounded-lg border border-border-subtle bg-gray-50 px-3 py-2 font-mono text-xs text-text-main outline-none focus:border-primary"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyToken()}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-white px-3 py-2 text-xs font-semibold text-text-main transition hover:border-primary hover:text-primary-strong"
+                  >
+                    <Icon
+                      icon={copied ? 'lucide:check' : 'lucide:copy'}
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    {copied ? t('vneid.payment.copiedToken') : t('vneid.payment.copyToken')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={downloadTokenTxt}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-subtle bg-white px-3 py-2 text-xs font-semibold text-text-main transition hover:border-primary hover:text-primary-strong"
+                  >
+                    <Icon icon="lucide:download" className="h-3.5 w-3.5 shrink-0" />
+                    {t('vneid.payment.downloadToken')}
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+                <Icon
+                  icon="lucide:shield-alert"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
+                />
+                <p>{t('vneid.payment.tokenWarning')}</p>
+              </div>
+            </div>
+          ) : tokenState.kind === 'error' ? (
+            <div className="space-y-2 rounded-lg border border-warning-border bg-warning-bg p-3 text-center text-xs text-warning-text">
+              <p>{tokenState.message}</p>
+              <button
+                type="button"
+                onClick={onRetryToken}
+                className="inline-flex items-center justify-center gap-1.5 rounded-full border border-warning-border bg-white px-4 py-1.5 text-xs font-semibold text-text-main hover:border-primary"
+              >
+                <Icon icon="lucide:refresh-cw" className="h-3.5 w-3.5" />
+                {t('vneid.payment.retryToken')}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center gap-2 py-3 text-xs text-text-muted">
+              <InlineSpinner />
+              <span>{t('vneid.payment.fetchingToken')}</span>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="mt-4 flex w-full flex-col gap-2">
         {order.status === 'PAID' ? (
           <button
             type="button"
-            onClick={onContinue}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90"
+            disabled={!readyToken}
+            onClick={() => {
+              if (readyToken) onContinue(readyToken);
+            }}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {t('vneid.payment.continue')}
           </button>

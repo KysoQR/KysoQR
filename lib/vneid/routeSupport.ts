@@ -28,6 +28,19 @@ export function readCccd(value: unknown): string | null {
   return CCCD_PATTERN.test(digits) ? digits : null;
 }
 
+/** CAS caps `creditAccessToken` at 512 characters. */
+export const CREDIT_ACCESS_TOKEN_MAX = 512;
+
+/** The trimmed `creditAccessToken` (from a paid credit order, see
+ * `POST /api/vneid/credits/orders/{orderId}/token`), or null if it is
+ * missing, empty, too long, or holds whitespace / control characters. */
+export function readCreditAccessToken(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const token = value.trim();
+  if (!token || token.length > CREDIT_ACCESS_TOKEN_MAX) return null;
+  return /^[\x21-\x7e]+$/.test(token) ? token : null;
+}
+
 /** Largest JSON body a route reads (the biggest real one, an invoice, is ~1KB). */
 export const MAX_JSON_BODY_BYTES = 64 * 1024;
 

@@ -72,13 +72,17 @@ describe('clearBrowserHistory', () => {
     expect(clearAllStoredPdfs).toHaveBeenCalled();
   });
 
-  it('also forgets the pending VNeID credit order (CCCD included)', async () => {
+  it('also forgets the pending VNeID credit order and saved credit tokens', async () => {
     local.map.set('kysoqr.vneidPendingOrder', '{"orderId":"o-1","expiredAt":null}');
     local.map.set('kysoqr.vneidOrderEvent', '1');
+    local.map.set('kysoqr.vneidCreditTokens', '{"hash":{"token":"tok","expiresAt":9999999999999}}');
+    local.map.set('kysoqr.vneidPaidOrder', '{"orderId":"o-1","expiresAt":9999999999999}');
     session.map.set('kysoqr.vneidOrderCccd', '001099012345');
     await clearBrowserHistory();
     expect(local.map.has('kysoqr.vneidPendingOrder')).toBe(false);
     expect(local.map.has('kysoqr.vneidOrderEvent')).toBe(false);
+    expect(local.map.has('kysoqr.vneidCreditTokens')).toBe(false);
+    expect(local.map.has('kysoqr.vneidPaidOrder')).toBe(false);
     expect(session.map.has('kysoqr.vneidOrderCccd')).toBe(false);
   });
 });

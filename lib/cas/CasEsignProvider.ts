@@ -43,6 +43,7 @@ const CAS_ERR_PERSON_NOT_FOUND = 'E_SIGN_PERSON_NOT_FOUND';
 const CAS_ERR_SIGNING_ROUND_NOT_FOUND = 'E_SIGN_SIGNING_ROUND_NOT_FOUND';
 const CAS_ERR_CERTIFICATE_NOT_FOUND = 'E_SIGN_CERTIFICATE_NOT_FOUND';
 const CAS_ERR_CREDIT_REQUIRED = 'E_SIGN_CREDIT_REQUIRED';
+const CAS_ERR_CREDIT_ACCESS_DENIED = 'E_SIGN_CREDIT_ACCESS_DENIED';
 const CAS_ERR_LOOKUP_NOT_FOUND = 'E_SIGN_VNEID_LOOKUP_NOT_FOUND';
 const CAS_ERR_LOOKUP_BUSY = 'E_SIGN_VNEID_LOOKUP_BUSY';
 const CAS_ERR_WORKFLOW_STEPS_INVALID = 'E_SIGN_WORKFLOW_STEPS_INVALID';
@@ -296,6 +297,7 @@ function toCreditOrder(raw: unknown): CreditOrder {
     expiredAt: str(r.expiredAt),
     paidAt: str(r.paidAt),
     creditedAt: str(r.creditedAt),
+    creditAccessToken: r.status === 'PAID' ? str(r.creditAccessToken) : null,
   };
 }
 
@@ -537,10 +539,10 @@ export class CasEsignProvider implements CasProvider {
     };
   }
 
-  async checkCredits(identificationNumber: string): Promise<CreditCheck> {
+  async checkCredits(identificationNumber: string, creditAccessToken: string): Promise<CreditCheck> {
     const response = await this.postJson<{ hasCredit?: unknown; availableCredits?: unknown }>(
       '/esign/credits/check',
-      { identificationNumber }
+      { identificationNumber, creditAccessToken }
     );
     const available = int(response.availableCredits);
     return {
@@ -585,12 +587,18 @@ export class CasEsignProvider implements CasProvider {
     return toCreditOrder(response.order);
   }
 
-  async lookupCertificates(identificationNumber: string, stepSignRequestId?: string): Promise<CertLookupResult> {
+  async lookupCertificates(
+    identificationNumber: string,
+    auth: { creditAccessToken: string } | { stepSignRequestId: string }
+  ): Promise<CertLookupResult> {
     const response = await this.postJson<{ certLookup?: unknown }>('/esign/certs/lookup', {
       provider: 'VNEID',
       identificationNumber,
-      // Business-workflow VNeID step only (no credit check: the business paid).
-      ...(stepSignRequestId ? { signRequestId: stepSignRequestId } : {}),
+      // Business-workflow VNeID step: the step's id, no credit check (the
+      // business paid). Personal signing: the CCCD's credit access token.
+      ...('stepSignRequestId' in auth
+        ? { signRequestId: auth.stepSignRequestId }
+        : { creditAccessToken: auth.creditAccessToken }),
     });
     return toCertLookup(response.certLookup);
   }
@@ -737,6 +745,10 @@ export class CasEsignProvider implements CasProvider {
       error instanceof CasESignError &&
       (error.errorCode === CAS_ERR_CREDIT_REQUIRED || error.status === 402)
     );
+  }
+
+  isCreditAccessDeniedError(error: unknown): boolean {
+    return error instanceof CasESignError && error.errorCode === CAS_ERR_CREDIT_ACCESS_DENIED;
   }
 
   isLookupNotFoundError(error: unknown): boolean {

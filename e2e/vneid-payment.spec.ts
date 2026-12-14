@@ -78,10 +78,11 @@ test('order form: quantity, total, optional VAT invoice checked before sending',
   ]);
 });
 
-test('paid (via the payOS return page in another tab): credit -> certificates -> sign', async ({
+test('paid (via the payOS return page in another tab): shows token, copy, download .txt, then certificates -> sign', async ({
   page,
   context,
 }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const dialog = await openPayment(page);
   await dialog.getByRole('button', { name: 'Tạo mã thanh toán' }).click();
   await expect(dialog.getByText('VQRQE2ETEST')).toBeVisible();
@@ -95,13 +96,67 @@ test('paid (via the payOS return page in another tab): credit -> certificates ->
   await expect(returnTab.getByRole('heading', { name: 'Thanh toán thành công' })).toBeVisible();
   await expect(returnTab.getByText('ord-1')).toBeVisible();
 
-  // The signing tab moves on by itself: dialog closes, CCCD is re-checked.
+  // The signing tab stays on the payment popup showing the credit token to save.
+  await expect(dialog.getByRole('heading', { name: 'Thanh toán thành công' })).toBeVisible({
+    timeout: 20_000,
+  });
+  const tokenField = dialog.locator('#vneid-paid-token');
+  await expect(tokenField).toHaveValue('tok-ord-1');
+  await expect(tokenField).toHaveAttribute('readonly', '');
+  await expect(
+    dialog.getByText('Lưu mã này ở nơi an toàn, không chia sẻ. Trình duyệt chỉ nhớ 3 ngày.')
+  ).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Sao chép' }).click();
+  await expect(dialog.getByRole('button', { name: 'Đã sao chép' })).toBeVisible();
+
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    dialog.getByRole('button', { name: 'Tải file .txt' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('kysoqr-vneid-ma-luot-ky-0678.txt');
+
+  await dialog.getByRole('button', { name: 'Tiếp tục ký' }).click();
   await expect(page.getByText('Có 2 chứng thư số trên VNeID')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('vneid-credits-left')).toHaveText('Số lượt ký còn lại: 1 lượt');
   await expect(paymentDialog(page)).toHaveCount(0);
   await expect(signButton(page)).toBeEnabled();
   expect(await page.evaluate(() => localStorage.getItem('kysoqr.vneidPendingOrder'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('kysoqr.vneidCreditTokens'))).not.toBeNull();
   await sendToVneid(page);
+});
+
+test('if signing tab was closed before PAID, entering the CCCD later recovers the token popup', async ({
+  page,
+  context,
+}) => {
+  const dialog = await openPayment(page);
+  await dialog.getByRole('button', { name: 'Tạo mã thanh toán' }).click();
+  await expect(dialog.getByText('VQRQE2ETEST')).toBeVisible();
+  // Close the signing tab (navigate away) before the order becomes PAID.
+  await page.goto('/verify');
+
+  cas.setOrderStatus('ord-1', 'PAID');
+  const returnTab = await context.newPage();
+  await cas.install(returnTab);
+  await returnTab.goto('/vneid/payment-return/?code=00&status=PAID&orderCode=123');
+  await expect(returnTab.getByRole('heading', { name: 'Thanh toán thành công' })).toBeVisible();
+  expect(await returnTab.evaluate(() => localStorage.getItem('kysoqr.vneidPaidOrder'))).toContain(
+    'ord-1'
+  );
+
+  // Return to signing page, load PDF, enter the CCCD -> recovers token popup automatically.
+  await page.goto('/');
+  await page.setInputFiles('#home-file-input', SAMPLE_PDF);
+  await page
+    .getByRole('dialog', { name: 'Bạn muốn ký tài liệu này thế nào?' })
+    .getByRole('button', { name: /Tự ký qua VNeID/ })
+    .click();
+  await page.locator('#vneid-cccd').fill(CCCD_WITH_CERT);
+  const recoveredDialog = paymentDialog(page);
+  await expect(recoveredDialog.locator('#vneid-paid-token')).toHaveValue('tok-ord-1', {
+    timeout: 15_000,
+  });
 });
 
 test('unpaid for 15 minutes: new code, document and citizen ID kept', async ({ page }) => {

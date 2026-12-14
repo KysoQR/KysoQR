@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { ButtonSpinner } from '@/components/signing/Spinners';
-import type { CertLookupResult, CreditPricing } from '@/lib/cas/CasProvider';
+import type { CertLookupResult, CreditOrder, CreditPricing } from '@/lib/cas/CasProvider';
 import {
   cccdDigits,
   formatCccd,
@@ -13,9 +13,18 @@ import {
   noCertWindowStart,
   isCompleteCccd,
   postJson,
+  previewCreditToken,
   vneidErrorKey,
+  vneidFetch,
   type VneidCertificate,
 } from '@/lib/vneid/client';
+import {
+  clearCreditToken,
+  clearPaidOrder,
+  getCreditToken,
+  getPaidOrder,
+  saveCreditToken,
+} from '@/lib/vneid/creditToken';
 import { VneidCertificatePicker } from './VneidCertificatePicker';
 import { VneidNoCertificate } from './VneidNoCertificate';
 import { VneidPaymentDialog } from './VneidPaymentDialog';
@@ -81,6 +90,16 @@ export function VneidSignerPanel({
 }) {
   const { t } = useTranslation();
   const [cccd, setCccd] = useState('');
+  const cccdRef = useRef(cccd);
+  /** Credit token saved in localStorage (3 days) for the current 12-digit CCCD. */
+  const [cachedToken, setCachedToken] = useState<string | null>(null);
+  const [editingToken, setEditingToken] = useState(false);
+  const [tokenInput, setTokenInput] = useState('');
+  const [showToken, setShowToken] = useState(false);
+  const [tokenError, setTokenError] = useState<string | null>(null);
+  const [recoveredPaid, setRecoveredPaid] = useState<{ order: CreditOrder; token: string } | null>(
+    null
+  );
   /** One credits check + certificate lookup at a time (double clicks on "Sign with VNeID"). */
   const checkLock = useInFlight();
   /** Start of the 5-minute no-certificate window (see NO_CERT_RECHECK_MS), per CCCD. */
@@ -95,6 +114,90 @@ export function VneidSignerPanel({
   const [paymentOpen, setPaymentOpen] = useState(false);
   const complete = isCompleteCccd(cccd);
   const checking = check.kind === 'checking';
+  const canSignRef = useRef(canSign);
+  useEffect(() => {
+    canSignRef.current = canSign;
+  }, [canSign]);
+
+  // Load cached token (or recover token from a paid order created before the signing tab closed)
+  // whenever the CCCD reaches 12 digits.
+  useEffect(() => {
+    if (!complete) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clear cached token when CCCD becomes incomplete
+      setCachedToken(null);
+      setEditingToken(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const saved = await getCreditToken(cccd);
+      if (cancelled) return;
+      if (saved) {
+        setCachedToken(saved);
+        setEditingToken(false);
+        return;
+      }
+      setCachedToken(null);
+      const paidOrderId = getPaidOrder();
+      if (!paidOrderId) return;
+      try {
+        const res = await postJson<{
+          creditAccessToken?: string;
+          availableCredits?: number;
+        }>(`/api/vneid/credits/orders/${encodeURIComponent(paidOrderId)}/token`, {
+          identificationNumber: cccd,
+        });
+        if (cancelled) return;
+        if (res.status === 404 || res.status === 409) {
+          clearPaidOrder();
+          return;
+        }
+        if (!res.ok || !res.data.creditAccessToken) return;
+        const token = res.data.creditAccessToken;
+        await saveCreditToken(cccd, token);
+        clearPaidOrder();
+        if (cancelled) return;
+        setCachedToken(token);
+        setEditingToken(false);
+        setTokenInput('');
+        setTokenError(null);
+
+        let order: CreditOrder | null = null;
+        try {
+          const orderRes = await vneidFetch<{ order?: CreditOrder }>(
+            `/api/vneid/credits/orders/${encodeURIComponent(paidOrderId)}`
+          );
+          if (orderRes.ok && orderRes.data.order) order = orderRes.data.order;
+        } catch {
+          // fallback below
+        }
+        if (cancelled) return;
+        const fallbackOrder: CreditOrder = order ?? {
+          orderId: paidOrderId,
+          status: 'PAID',
+          quantity: res.data.availableCredits ?? 1,
+          amount: 0,
+          currency: 'VND',
+          checkoutUrl: null,
+          qrCode: null,
+          bin: null,
+          accountNumber: null,
+          accountName: null,
+          expiredAt: null,
+          paidAt: new Date().toISOString(),
+          creditedAt: null,
+          creditAccessToken: null,
+        };
+        setRecoveredPaid({ order: fallbackOrder, token });
+        setPaymentOpen(true);
+      } catch {
+        // non-critical recovery attempt
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [cccd, complete]);
 
   const retryAt = check.kind === 'error' ? (check.retryAt ?? null) : null;
   const clearRetry = useCallback(
@@ -125,23 +228,69 @@ export function VneidSignerPanel({
 
   /** Credits check + certificate lookup; `openNext` then opens what comes
    * next (payment dialog or certificate picker). */
-  const runCheck = async (openNext = true) => {
+  const runCheck = async (openNext = true, explicitToken?: string) => {
     if (!complete || checking || !checkLock.start()) return;
     try {
-      await doCheck(openNext);
+      await doCheck(openNext, explicitToken);
     } finally {
       checkLock.end();
     }
   };
 
-  const doCheck = async (openNext: boolean) => {
+  const handleTokenDenied = async (targetCccd: string, errorCode?: string) => {
+    await clearCreditToken(targetCccd);
+    if (cccdRef.current !== targetCccd) return;
+    setCachedToken(null);
+    setHasCredit(null);
+    setAvailableCredits(null);
+    setTokenError(t(vneidErrorKey(errorCode ?? 'VNEID_CREDIT_ACCESS_DENIED')));
+    setCheck({ kind: 'idle' });
+  };
+
+  const doCheck = async (openNext: boolean, explicitToken?: string) => {
+    const targetCccd = cccd;
     setCheck({ kind: 'checking' });
+    setTokenError(null);
     try {
+      let token = (explicitToken ?? '').trim();
+      let fromManualInput = false;
+      if (!token) {
+        if (editingToken) {
+          token = tokenInput.trim();
+          fromManualInput = Boolean(token);
+        } else if (tokenInput.trim()) {
+          token = tokenInput.trim();
+          fromManualInput = true;
+        } else {
+          token = cachedToken ?? (await getCreditToken(targetCccd)) ?? '';
+        }
+      }
+      if (cccdRef.current !== targetCccd) return;
+
+      if (!token) {
+        setHasCredit(false);
+        setAvailableCredits(null);
+        setCheck({ kind: 'noCredit' });
+        if (openNext) setPaymentOpen(true);
+        return;
+      }
+
       const credits = await postJson<{ hasCredit?: boolean; availableCredits?: number }>(
         '/api/vneid/credits/check',
-        { identificationNumber: cccd }
+        { identificationNumber: targetCccd, creditAccessToken: token }
       );
-      if (!credits.ok) return failWith(credits);
+      if (cccdRef.current !== targetCccd) return;
+      if (!credits.ok) {
+        if (
+          credits.status === 403 ||
+          credits.data.error === 'VNEID_CREDIT_ACCESS_DENIED' ||
+          credits.data.error === 'INVALID_CREDIT_ACCESS_TOKEN'
+        ) {
+          await handleTokenDenied(targetCccd, credits.data.error);
+          return;
+        }
+        return failWith(credits);
+      }
       setHasCredit(Boolean(credits.data.hasCredit));
       setAvailableCredits(
         typeof credits.data.availableCredits === 'number' ? credits.data.availableCredits : null
@@ -154,9 +303,19 @@ export function VneidSignerPanel({
 
       const lookedUpAt = Date.now();
       const lookup = await postJson<{ certLookup?: CertLookupResult }>('/api/vneid/certs/lookup', {
-        identificationNumber: cccd,
+        identificationNumber: targetCccd,
+        creditAccessToken: token,
       });
+      if (cccdRef.current !== targetCccd) return;
       if (!lookup.ok) {
+        if (
+          lookup.status === 403 ||
+          lookup.data.error === 'VNEID_CREDIT_ACCESS_DENIED' ||
+          lookup.data.error === 'INVALID_CREDIT_ACCESS_TOKEN'
+        ) {
+          await handleTokenDenied(targetCccd, lookup.data.error);
+          return;
+        }
         if (lookup.data.error === 'VNEID_CREDIT_REQUIRED') {
           setHasCredit(false);
           setAvailableCredits(null);
@@ -166,12 +325,20 @@ export function VneidSignerPanel({
         }
         return failWith(lookup);
       }
+      if (fromManualInput) {
+        await saveCreditToken(targetCccd, token);
+        if (cccdRef.current === targetCccd) {
+          setCachedToken(token);
+          setEditingToken(false);
+          setTokenInput('');
+        }
+      }
       const result = lookup.data.certLookup;
       if (!result || !result.certificates.some((cert) => cert.selectable)) {
         // 5 minutes from the first lookup of this CCCD; a recheck keeps it.
         const prev = noCertSinceRef.current;
-        const since = noCertWindowStart(prev?.cccd === cccd ? prev.at : null, lookedUpAt);
-        noCertSinceRef.current = { cccd, at: since };
+        const since = noCertWindowStart(prev?.cccd === targetCccd ? prev.at : null, lookedUpAt);
+        noCertSinceRef.current = { cccd: targetCccd, at: since };
         return setCheck({ kind: 'noCert', recheckAt: since + NO_CERT_RECHECK_MS });
       }
       noCertSinceRef.current = null;
@@ -179,19 +346,25 @@ export function VneidSignerPanel({
       if (openNext) setPickerOpen(true);
     } catch (err) {
       console.warn('[vneid] check failed', err);
-      setCheck({ kind: 'error', messageKey: 'vneid.errors.generic' });
+      if (cccdRef.current === targetCccd) {
+        setCheck({ kind: 'error', messageKey: 'vneid.errors.generic' });
+      }
     }
   };
 
-  // Paid: close the payment dialog and check again (credit -> certificate
-  // lookup -> picker).
+  // Paid: close the payment dialog and check again using the new token.
   const runCheckRef = useRef(runCheck);
   useEffect(() => {
     runCheckRef.current = runCheck;
   });
-  const handlePaid = useCallback(() => {
+  const handlePaid = useCallback((token: string) => {
     setPaymentOpen(false);
-    void runCheckRef.current();
+    setRecoveredPaid(null);
+    setCachedToken(token);
+    setEditingToken(false);
+    setTokenInput('');
+    setTokenError(null);
+    void runCheckRef.current(canSignRef.current, token);
   }, []);
 
   const handlePick = async (certificate: VneidCertificate) => {
@@ -246,9 +419,16 @@ export function VneidSignerPanel({
             onChange={(e) => {
               const next = cccdDigits(e.target.value);
               if (next === cccd) return;
+              cccdRef.current = next;
               setCccd(next);
               setHasCredit(null);
               setAvailableCredits(null);
+              setTokenInput('');
+              setTokenError(null);
+              setCachedToken(null);
+              setEditingToken(false);
+              setShowToken(false);
+              setRecoveredPaid(null);
               // A different CCCD must be checked again.
               setCheck((current) =>
                 current.kind === 'error' && current.retryAt ? current : { kind: 'idle' }
@@ -278,6 +458,108 @@ export function VneidSignerPanel({
           </p>
         )}
       </div>
+
+      {complete && cachedToken && !editingToken ? (
+        <div data-testid="vneid-saved-token" className="w-full space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="block text-xs font-medium text-text-main">
+              {t('vneid.token.savedLabel')}
+            </span>
+            <button
+              type="button"
+              disabled={submitting || checking}
+              onClick={() => {
+                setEditingToken(true);
+                setTokenInput('');
+                setTokenError(null);
+                setHasCredit(null);
+                setAvailableCredits(null);
+                setCheck((current) =>
+                  current.kind === 'error' && current.retryAt ? current : { kind: 'idle' }
+                );
+              }}
+              className="shrink-0 text-xs font-semibold text-primary-strong hover:underline disabled:opacity-50"
+            >
+              {t('vneid.token.useDifferent')}
+            </button>
+          </div>
+          <div className="flex w-full items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 font-mono text-sm tracking-wider text-emerald-950 shadow-sm">
+            <Icon icon="lucide:key-round" className="h-4 w-4 shrink-0 text-emerald-700" />
+            <span className="min-w-0 flex-1 truncate">{previewCreditToken(cachedToken)}</span>
+          </div>
+          <p className="text-[11px] text-emerald-800">{t('vneid.token.usingSaved')}</p>
+        </div>
+      ) : (
+        <div className="w-full space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="vneid-credit-token" className="block text-xs font-medium text-text-main">
+              {t('vneid.token.label')}
+            </label>
+            {complete && cachedToken && editingToken && (
+              <button
+                type="button"
+                disabled={submitting || checking}
+                onClick={() => {
+                  setEditingToken(false);
+                  setTokenInput('');
+                  setTokenError(null);
+                  setHasCredit(null);
+                  setAvailableCredits(null);
+                  setCheck((current) =>
+                    current.kind === 'error' && current.retryAt ? current : { kind: 'idle' }
+                  );
+                }}
+                className="text-[11px] font-medium text-primary-strong hover:underline disabled:opacity-50"
+              >
+                {t('vneid.token.useSaved')}
+              </button>
+            )}
+          </div>
+          <div className="relative flex w-full items-center">
+            <input
+              id="vneid-credit-token"
+              type={showToken ? 'text' : 'password'}
+              value={tokenInput}
+              onChange={(e) => {
+                setTokenInput(e.target.value);
+                setTokenError(null);
+                setHasCredit(null);
+                setAvailableCredits(null);
+                setCheck((current) =>
+                  current.kind === 'error' && current.retryAt ? current : { kind: 'idle' }
+                );
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSignClick();
+              }}
+              autoComplete="off"
+              placeholder={t('vneid.token.placeholder')}
+              disabled={submitting}
+              aria-invalid={tokenError ? true : undefined}
+              aria-describedby={tokenError ? 'vneid-token-error' : undefined}
+              className={`min-w-0 flex-1 rounded-lg border bg-white py-1.5 pl-3 pr-9 font-mono text-sm text-text-main shadow-sm outline-none focus:ring-2 disabled:bg-gray-50 placeholder:font-sans placeholder:text-xs ${
+                tokenError
+                  ? 'border-error-border focus:border-error-text focus:ring-error-text/30'
+                  : 'border-border-subtle focus:border-primary focus:ring-primary/30'
+              }`}
+            />
+            <button
+              type="button"
+              onClick={() => setShowToken((s) => !s)}
+              aria-label={showToken ? t('vneid.token.hide') : t('vneid.token.show')}
+              title={showToken ? t('vneid.token.hide') : t('vneid.token.show')}
+              className="absolute right-1.5 flex h-7 w-7 items-center justify-center rounded text-text-muted hover:bg-gray-100 hover:text-text-main"
+            >
+              <Icon icon={showToken ? 'lucide:eye-off' : 'lucide:eye'} className="h-4 w-4" />
+            </button>
+          </div>
+          {tokenError && (
+            <p id="vneid-token-error" role="alert" className="text-[11px] text-error-text">
+              {tokenError}
+            </p>
+          )}
+        </div>
+      )}
 
       <button
         type="button"
@@ -355,8 +637,25 @@ export function VneidSignerPanel({
         <VneidPaymentDialog
           cccd={cccd}
           pricing={pricing}
+          initialPaid={recoveredPaid}
           onPaid={handlePaid}
-          onClose={() => setPaymentOpen(false)}
+          onClose={() => {
+            setPaymentOpen(false);
+            setRecoveredPaid(null);
+            if (complete) {
+              void getCreditToken(cccd).then((saved) => {
+                if (saved && cccdRef.current === cccd) {
+                  setCachedToken(saved);
+                  setEditingToken(false);
+                  setTokenInput('');
+                  setTokenError(null);
+                  setCheck((current) =>
+                    current.kind === 'noCredit' ? { kind: 'idle' } : current
+                  );
+                }
+              });
+            }
+          }}
         />
       )}
 

@@ -26,10 +26,12 @@ info:
 
     Sign with the certificate in the **VNeID** app instead of Cas ID. Needs CAS to grant KysoQR the `esign:vneid` scope (missing → `502 VNEID_NOT_PERMITTED`).
 
-    1. `POST /api/vneid/credits/check` with the citizen ID → `hasCredit`.
+    1. `POST /api/vneid/credits/check` with the citizen ID + `creditAccessToken` → `hasCredit`. No token (never bought) → go to step 2.
+       Wrong/expired token, or one for another citizen ID → `403 VNEID_CREDIT_ACCESS_DENIED`.
     2. No credit: `GET /api/vneid/credits/pricing` → `POST /api/vneid/credits/orders` → show `qrCode`/`checkoutUrl` →
-       poll `GET /api/vneid/credits/orders/{orderId}` until `PAID` (link expires in 15 minutes, no webhook).
-    3. `POST /api/vneid/certs/lookup` → `lookupId` + certificates; the user picks one with `selectable = true`.
+       poll `GET /api/vneid/credits/orders/{orderId}` until `PAID` (link expires in 15 minutes, no webhook) →
+       `POST /api/vneid/credits/orders/{orderId}/token` with the citizen ID → `creditAccessToken`. The user must keep it to use the remaining credits later.
+    3. `POST /api/vneid/certs/lookup` with the citizen ID + `creditAccessToken` → `lookupId` + certificates; the user picks one with `selectable = true`.
     4. `POST /api/sign/request` with `provider=VNEID`, `identificationNumber`, `lookupId`, `credentialId` → no QR;
        CAS pushes the request to the VNeID app and holds 1 credit.
     5. Poll `GET /api/sign/status` and read `remoteSign` (`WAITING_USER` until `expiresAt`, `EXPIRED` → `POST /api/sign/action` `RESEND`, …).
@@ -599,6 +601,28 @@ paths:
                               description: "`SIGNATURE` signature · `INITIAL` initials · `STAMP` stamp."
                   workflowStatus:
                     type: [string, 'null']
+                  workflowSteps:
+                    type: array
+                    description: 'Workflow steps (without email) so the link page can list each step signing round.'
+                    items:
+                      type: object
+                      required: [order, method, status]
+                      properties:
+                        order:
+                          type: integer
+                        role:
+                          type: [string, 'null']
+                        method:
+                          type: string
+                        status:
+                          type: string
+                        signer:
+                          type: [string, 'null']
+                        signedAt:
+                          type: [string, 'null']
+                          format: date-time
+                        orgIdSigned:
+                          type: [string, 'null']
                   remoteSign:
                     type: [object, 'null']
                     description: '`SIGN` only: the VNeID send of this step (up to `maxSends` = 5, no extra credit).'
@@ -1233,7 +1257,9 @@ paths:
         Calls CAS `POST /esign/credits/check`: yes/no, plus `availableCredits` when CAS sends it.
         Credits belong to the citizen ID (no Cas ID account needed); each send to VNeID uses 1 credit.
 
-        Rate limit: 20 requests / 60 seconds per IP. The citizen ID is only forwarded, never stored or logged.
+        Needs the citizen ID's `creditAccessToken` (from `POST /api/vneid/credits/orders/{orderId}/token` after buying credits).
+
+        Rate limit: 20 requests / 60 seconds per IP. The citizen ID and token are only forwarded, never stored or logged.
 
         Source: `app/api/vneid/credits/check/route.ts`.
       requestBody:
@@ -1241,7 +1267,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CccdBody'
+              $ref: '#/components/schemas/CccdTokenBody'
       responses:
         '200':
           description: Check result.
@@ -1260,7 +1286,9 @@ paths:
                     description: 'Credits usable right now (credits held for a VNeID send still in progress already deducted). Omitted when CAS does not send it.'
               example: { hasCredit: true, availableCredits: 3 }
         '400':
-          $ref: '#/components/responses/InvalidCccd'
+          $ref: '#/components/responses/InvalidCccdOrToken'
+        '403':
+          $ref: '#/components/responses/VneidCreditAccessDenied'
         '429':
           $ref: '#/components/responses/TooManyRequestsCas'
         '500':
@@ -1408,6 +1436,7 @@ paths:
       description: |
         Calls CAS `GET /esign/credits/orders/{orderId}`. Poll every 3–5 seconds while `PENDING`/`PROCESSING`.
         `PAID` = credits added to the citizen ID; `UNDERPAID`/`EXPIRED`/`CANCELLED` = stop.
+        Never returns `creditAccessToken` (anyone holding the `orderId` can call this route): get it from `POST /api/vneid/credits/orders/{orderId}/token`.
 
         Rate limit: 60 requests / 60 seconds per IP.
 
@@ -1459,13 +1488,108 @@ paths:
         '503':
           $ref: '#/components/responses/VneidProviderBusy'
 
+  /api/vneid/credits/orders/{orderId}/token:
+    post:
+      tags: [VNeID signing]
+      operationId: getVneidCreditAccessToken
+      summary: Get the credit access token (creditAccessToken) of a paid order
+      description: |
+        Reads the order via CAS `GET /esign/credits/orders/{orderId}`; once `PAID` it carries `creditAccessToken`, which
+        `POST /api/vneid/credits/check` and `POST /api/vneid/certs/lookup` need for that citizen ID.
+
+        A CAS order doesn't record the citizen ID, so the server checks the one in the body with CAS `POST /esign/credits/check`
+        and the token: a mismatch → `403 VNEID_CREDIT_ACCESS_DENIED`, and no token is returned. That check's result is returned too
+        (`hasCredit`, `availableCredits`).
+
+        Each call gets a new token from CAS; older ones stay valid until they expire (90 days by default). Remind the user to keep
+        the token somewhere safe and not share it.
+
+        Rate limit: 10 requests / 60 seconds per IP.
+
+        Source: `app/api/vneid/credits/orders/[orderId]/token/route.ts`.
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          description: The `orderId` from `POST /api/vneid/credits/orders`.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9-]{1,64}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CccdBody'
+      responses:
+        '200':
+          description: The credit access token and current credits.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [creditAccessToken, hasCredit]
+                properties:
+                  creditAccessToken:
+                    type: string
+                    maxLength: 512
+                    description: Send with `credits/check` and `certs/lookup` for this citizen ID. Only KysoQR can use it.
+                  hasCredit:
+                    type: boolean
+                  availableCredits:
+                    type: integer
+                    minimum: 0
+                    description: Left out when CAS doesn't send it.
+              example: { creditAccessToken: v1.eyJhIjo3LCJjIjoiLi4uIn0.c2lnbmF0dXJl, hasCredit: true, availableCredits: 5 }
+        '400':
+          description: The body isn't a JSON object, `identificationNumber` isn't exactly 12 digits, or `orderId` is malformed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_JSON, INVALID_IDENTIFICATION_NUMBER, INVALID_ORDER_ID]
+        '403':
+          description: The order isn't for the citizen ID sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_CREDIT_ACCESS_DENIED]
+        '404':
+          description: CAS has no such order (or it belongs to another app).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_ORDER_NOT_FOUND]
+        '409':
+          description: The order isn't `PAID` yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_ORDER_NOT_PAID]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS failed, timed out, sent no token, or KysoQR lacks the VNeID signing permission.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_ORDER_TOKEN_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
   /api/vneid/certs/lookup:
     post:
       tags: [VNeID signing]
       operationId: lookupVneidCertificates
       summary: Look up a citizen ID's VNeID certificates
       description: |
-        Calls CAS `POST /esign/certs/lookup` (provider `VNEID`). The citizen ID needs at least 1 credit, otherwise → `402 VNEID_CREDIT_REQUIRED`.
+        Calls CAS `POST /esign/certs/lookup` (provider `VNEID`). Needs the citizen ID's `creditAccessToken` (wrong/expired → `403 VNEID_CREDIT_ACCESS_DENIED`), and the citizen ID needs at least 1 credit, otherwise → `402 VNEID_CREDIT_REQUIRED`.
 
         Returns a `lookupId` (valid 15 minutes) and the certificates; serial numbers and holder names are masked by CAS. An empty list = no VNeID certificate yet.
         Certificates with `selectable = false` (expired/revoked) can't be used to sign.
@@ -1479,7 +1603,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CccdBody'
+              $ref: '#/components/schemas/CccdTokenBody'
       responses:
         '200':
           description: Lookup result.
@@ -1492,7 +1616,9 @@ paths:
                   certLookup:
                     $ref: '#/components/schemas/CertLookup'
         '400':
-          $ref: '#/components/responses/InvalidCccd'
+          $ref: '#/components/responses/InvalidCccdOrToken'
+        '403':
+          $ref: '#/components/responses/VneidCreditAccessDenied'
         '402':
           $ref: '#/components/responses/VneidCreditRequired'
         '429':
@@ -1848,6 +1974,29 @@ components:
               summary: Bad citizen ID
               value: { error: INVALID_IDENTIFICATION_NUMBER, message: identificationNumber must be 12 digits }
       x-error-codes: [INVALID_JSON, INVALID_IDENTIFICATION_NUMBER]
+    InvalidCccdOrToken:
+      description: The body isn't a JSON object, `identificationNumber` isn't exactly 12 digits, or `creditAccessToken` is missing (or over 512 characters).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            missing_token:
+              summary: No credit access token
+              value: { error: INVALID_CREDIT_ACCESS_TOKEN, message: creditAccessToken is required (at most 512 characters) }
+      x-error-codes: [INVALID_JSON, INVALID_IDENTIFICATION_NUMBER, INVALID_CREDIT_ACCESS_TOKEN]
+    VneidCreditAccessDenied:
+      description: '`creditAccessToken` is wrong, expired, or not for this citizen ID (CAS `E_SIGN_CREDIT_ACCESS_DENIED`). No token yet: buy credits via `POST /api/vneid/credits/orders`.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            access_denied:
+              summary: Wrong token
+              description: '`message` is in Vietnamese, as the API returns it; branch on `error`.'
+              value: { error: VNEID_CREDIT_ACCESS_DENIED, message: Mã lượt ký không đúng hoặc đã hết hạn. }
+      x-error-codes: [VNEID_CREDIT_ACCESS_DENIED]
     VneidCreditRequired:
       description: The citizen ID has no VNeID signing credit (left) (CAS `E_SIGN_CREDIT_REQUIRED`). Buy credits via `POST /api/vneid/credits/orders`.
       content:
@@ -2273,6 +2422,19 @@ components:
           type: string
           pattern: '^\d{12}$'
           description: 12-digit citizen ID (spaces allowed, stripped by the server). VNeID doesn't accept the 9-digit old ID.
+
+    CccdTokenBody:
+      type: object
+      required: [identificationNumber, creditAccessToken]
+      properties:
+        identificationNumber:
+          type: string
+          pattern: '^\d{12}$'
+          description: 12-digit citizen ID (spaces allowed, stripped by the server). VNeID doesn't accept the 9-digit old ID.
+        creditAccessToken:
+          type: string
+          maxLength: 512
+          description: The citizen ID's credit access token, from `POST /api/vneid/credits/orders/{orderId}/token` after buying credits.
 
     CreditPricing:
       type: object

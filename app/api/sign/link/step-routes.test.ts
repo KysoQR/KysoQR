@@ -62,7 +62,7 @@ describe('POST /api/sign/link/certs', () => {
     const res = await read(await post(certs.POST, { linkToken: TOKEN, identificationNumber: CCCD, signRequestId: 'someone-else-1' }));
     expect(res).toEqual({ status: 200, body: { certLookup: LOOKUP } });
     expect(cas.getSignLinkStatus).toHaveBeenCalledWith(TOKEN, CCCD);
-    expect(cas.lookupCertificates).toHaveBeenCalledWith(CCCD, STEP_ID);
+    expect(cas.lookupCertificates).toHaveBeenCalledWith(CCCD, { stepSignRequestId: STEP_ID });
   });
 
   it('mode DOWNLOAD → 409 SIGN_LINK_NOT_SIGNABLE, no lookup', async () => {

@@ -202,7 +202,7 @@ export function VneidWaitingPane({
 }
 
 /** Who is signing: the masked CCCD (citizen ID) and the chosen certificate. */
-function SignerInfoCard({
+export function SignerInfoCard({
   maskedCccd,
   certificate,
 }: {
