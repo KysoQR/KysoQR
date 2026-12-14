@@ -53,7 +53,12 @@ const MAX_KEY_POLLS = 5;
 /** A lookup this close to its 15 minutes is looked up again rather than reused. */
 const LOOKUP_MARGIN_MS = 60_000;
 
-type Lookup = { lookupId: string; expiresAtMs: number; certificates: VneidCertificate[] };
+type Lookup = {
+  lookupId: string;
+  expiresAtMs: number;
+  recheckAt: number;
+  certificates: VneidCertificate[];
+};
 type Busy = 'lookup' | 'send' | null;
 
 export interface LinkSignedResult {
@@ -319,49 +324,56 @@ export function LinkVneidSign({
     [onLinkDead, t]
   );
 
-  const startSign = useCallback(async () => {
-    if (busy || (noCert && recheckWaiting)) return;
-    setError(null);
-    setNoCert(false);
-    if (lookup && lookup.expiresAtMs - Date.now() > LOOKUP_MARGIN_MS) {
-      setPickerOpen(true);
-      return;
-    }
-    if (!signLock.start()) return;
-    setBusy('lookup');
-    const lookedUpAt = Date.now();
-    try {
-      const res = await postJson<{ certLookup?: CertLookupResult }>('/api/sign/link/certs', {
-        linkToken,
-        identificationNumber: cccd,
-      });
-      const certLookup = res.data.certLookup;
-      if (!res.ok || !certLookup) {
-        handleError(res.data.error, res.retryAfterSeconds, res.status);
+  const startSign = useCallback(
+    async (forceRefresh = false) => {
+      if (busy || (noCert && recheckWaiting)) return;
+      setError(null);
+      setNoCert(false);
+      if (!forceRefresh && lookup && lookup.expiresAtMs - Date.now() > LOOKUP_MARGIN_MS) {
+        setPickerOpen(true);
         return;
       }
-      if (!certLookup.certificates.some((cert) => cert.selectable)) {
-        setLookup(null);
-        setNoCert(true);
-        // 5 minutes from the first lookup; a recheck inside them keeps it.
-        setNoCertSince((prev) => noCertWindowStart(prev, lookedUpAt));
-        return;
+      if (!signLock.start()) return;
+      setBusy('lookup');
+      const lookedUpAt = Date.now();
+      try {
+        const res = await postJson<{ certLookup?: CertLookupResult }>('/api/sign/link/certs', {
+          linkToken,
+          identificationNumber: cccd,
+        });
+        const certLookup = res.data.certLookup;
+        if (!res.ok || !certLookup) {
+          setPickerOpen(false);
+          handleError(res.data.error, res.retryAfterSeconds, res.status);
+          return;
+        }
+        if (!certLookup.certificates.some((cert) => cert.selectable)) {
+          setPickerOpen(false);
+          setLookup(null);
+          setNoCert(true);
+          // 5 minutes from the first lookup; a recheck inside them keeps it.
+          setNoCertSince((prev) => noCertWindowStart(prev, lookedUpAt));
+          return;
+        }
+        setNoCertSince(null);
+        const expires = certLookup.expiresAt ? Date.parse(certLookup.expiresAt) : NaN;
+        setLookup({
+          lookupId: certLookup.lookupId,
+          expiresAtMs: Number.isFinite(expires) ? expires : Date.now() + 15 * 60_000,
+          recheckAt: lookedUpAt + NO_CERT_RECHECK_MS,
+          certificates: certLookup.certificates,
+        });
+        setPickerOpen(true);
+      } catch {
+        setPickerOpen(false);
+        setError(t('signLink.error.network'));
+      } finally {
+        setBusy(null);
+        signLock.end();
       }
-      setNoCertSince(null);
-      const expires = certLookup.expiresAt ? Date.parse(certLookup.expiresAt) : NaN;
-      setLookup({
-        lookupId: certLookup.lookupId,
-        expiresAtMs: Number.isFinite(expires) ? expires : Date.now() + 15 * 60_000,
-        certificates: certLookup.certificates,
-      });
-      setPickerOpen(true);
-    } catch {
-      setError(t('signLink.error.network'));
-    } finally {
-      setBusy(null);
-      signLock.end();
-    }
-  }, [busy, cccd, handleError, linkToken, lookup, t, signLock, noCert, recheckWaiting]);
+    },
+    [busy, cccd, handleError, linkToken, lookup, t, signLock, noCert, recheckWaiting]
+  );
 
   const send = useCallback(
     async (certificate: VneidCertificate) => {
@@ -767,6 +779,9 @@ export function LinkVneidSign({
         <VneidCertificatePicker
           certificates={lookup.certificates}
           submitting={busy === 'send'}
+          recheckAt={lookup.recheckAt}
+          rechecking={busy === 'lookup'}
+          onRecheck={() => void startSign(true)}
           onSubmit={(certificate) => void send(certificate)}
           onClose={() => setPickerOpen(false)}
         />

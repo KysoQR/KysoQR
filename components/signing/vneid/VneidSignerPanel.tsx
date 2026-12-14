@@ -52,7 +52,7 @@ type CheckState =
   | { kind: 'idle' }
   | { kind: 'checking' }
   | { kind: 'noCredit' }
-  | { kind: 'ready'; lookup: CertLookupResult }
+  | { kind: 'ready'; lookup: CertLookupResult; recheckAt: number }
   | { kind: 'noCert'; recheckAt: number }
   | { kind: 'error'; messageKey: string; retryAt?: number };
 
@@ -112,8 +112,12 @@ export function VneidSignerPanel({
   const [availableCredits, setAvailableCredits] = useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
+  const [refreshingCerts, setRefreshingCerts] = useState(false);
   const complete = isCompleteCccd(cccd);
   const checking = check.kind === 'checking';
+  const readyRecheckAt = check.kind === 'ready' ? check.recheckAt : null;
+  const readyRemaining = useCountdown(readyRecheckAt);
+  const readyWaiting = readyRemaining !== null && readyRemaining > 0;
   const canSignRef = useRef(canSign);
   useEffect(() => {
     canSignRef.current = canSign;
@@ -215,6 +219,7 @@ export function VneidSignerPanel({
     status: number;
   }) => {
     console.warn('[vneid] request failed', res.status, res.data);
+    setPickerOpen(false);
     const messageKey = vneidErrorKey(res.data.error);
     setCheck({
       kind: 'error',
@@ -227,29 +232,37 @@ export function VneidSignerPanel({
   };
 
   /** Credits check + certificate lookup; `openNext` then opens what comes
-   * next (payment dialog or certificate picker). */
-  const runCheck = async (openNext = true, explicitToken?: string) => {
-    if (!complete || checking || !checkLock.start()) return;
+   * next (payment dialog or certificate picker). `keepReady` keeps the current
+   * ready card/picker mounted while refreshing the list. */
+  const runCheck = async (openNext = true, explicitToken?: string, keepReady = false) => {
+    if (!complete || checking || refreshingCerts || !checkLock.start()) return;
     try {
-      await doCheck(openNext, explicitToken);
+      await doCheck(openNext, explicitToken, keepReady);
     } finally {
+      setRefreshingCerts(false);
       checkLock.end();
     }
   };
 
-  const handleTokenDenied = async (targetCccd: string, errorCode?: string) => {
-    await clearCreditToken(targetCccd);
+  const handleTokenDenied = async (
+    targetCccd: string,
+    errorCode?: string,
+    clearSaved = true
+  ) => {
+    if (clearSaved) await clearCreditToken(targetCccd);
     if (cccdRef.current !== targetCccd) return;
-    setCachedToken(null);
+    setPickerOpen(false);
+    if (clearSaved) setCachedToken(null);
     setHasCredit(null);
     setAvailableCredits(null);
     setTokenError(t(vneidErrorKey(errorCode ?? 'VNEID_CREDIT_ACCESS_DENIED')));
     setCheck({ kind: 'idle' });
   };
 
-  const doCheck = async (openNext: boolean, explicitToken?: string) => {
+  const doCheck = async (openNext: boolean, explicitToken?: string, keepReady = false) => {
     const targetCccd = cccd;
-    setCheck({ kind: 'checking' });
+    if (keepReady) setRefreshingCerts(true);
+    else setCheck({ kind: 'checking' });
     setTokenError(null);
     try {
       let token = (explicitToken ?? '').trim();
@@ -286,7 +299,11 @@ export function VneidSignerPanel({
           credits.data.error === 'VNEID_CREDIT_ACCESS_DENIED' ||
           credits.data.error === 'INVALID_CREDIT_ACCESS_TOKEN'
         ) {
-          await handleTokenDenied(targetCccd, credits.data.error);
+          await handleTokenDenied(
+            targetCccd,
+            credits.data.error,
+            !fromManualInput || token === cachedToken
+          );
           return;
         }
         return failWith(credits);
@@ -296,6 +313,7 @@ export function VneidSignerPanel({
         typeof credits.data.availableCredits === 'number' ? credits.data.availableCredits : null
       );
       if (!credits.data.hasCredit) {
+        setPickerOpen(false);
         setCheck({ kind: 'noCredit' });
         if (openNext) setPaymentOpen(true);
         return;
@@ -313,10 +331,15 @@ export function VneidSignerPanel({
           lookup.data.error === 'VNEID_CREDIT_ACCESS_DENIED' ||
           lookup.data.error === 'INVALID_CREDIT_ACCESS_TOKEN'
         ) {
-          await handleTokenDenied(targetCccd, lookup.data.error);
+          await handleTokenDenied(
+            targetCccd,
+            lookup.data.error,
+            !fromManualInput || token === cachedToken
+          );
           return;
         }
         if (lookup.data.error === 'VNEID_CREDIT_REQUIRED') {
+          setPickerOpen(false);
           setHasCredit(false);
           setAvailableCredits(null);
           setCheck({ kind: 'noCredit' });
@@ -336,17 +359,19 @@ export function VneidSignerPanel({
       const result = lookup.data.certLookup;
       if (!result || !result.certificates.some((cert) => cert.selectable)) {
         // 5 minutes from the first lookup of this CCCD; a recheck keeps it.
+        setPickerOpen(false);
         const prev = noCertSinceRef.current;
         const since = noCertWindowStart(prev?.cccd === targetCccd ? prev.at : null, lookedUpAt);
         noCertSinceRef.current = { cccd: targetCccd, at: since };
         return setCheck({ kind: 'noCert', recheckAt: since + NO_CERT_RECHECK_MS });
       }
       noCertSinceRef.current = null;
-      setCheck({ kind: 'ready', lookup: result });
+      setCheck({ kind: 'ready', lookup: result, recheckAt: lookedUpAt + NO_CERT_RECHECK_MS });
       if (openNext) setPickerOpen(true);
     } catch (err) {
       console.warn('[vneid] check failed', err);
       if (cccdRef.current === targetCccd) {
+        setPickerOpen(false);
         setCheck({ kind: 'error', messageKey: 'vneid.errors.generic' });
       }
     }
@@ -600,6 +625,22 @@ export function VneidSignerPanel({
             <Icon icon="lucide:circle-check" className="h-4 w-4 shrink-0" />
             {t('vneid.result.certCount', { count: certCount })}
           </p>
+          <div className="mt-2 border-t border-emerald-200 pt-2">
+            <button
+              type="button"
+              onClick={() => void runCheck(false, undefined, true)}
+              disabled={readyWaiting || checking || refreshingCerts || submitting}
+              className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-white px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Icon
+                icon="lucide:refresh-cw"
+                className={`h-3.5 w-3.5 ${refreshingCerts ? 'animate-spin' : ''}`}
+              />
+              {readyWaiting
+                ? t('vneid.picker.refreshIn', { time: formatCountdown(readyRemaining) })
+                : t('vneid.picker.refresh')}
+            </button>
+          </div>
         </div>
       )}
 
@@ -663,6 +704,9 @@ export function VneidSignerPanel({
         <VneidCertificatePicker
           certificates={ready.lookup.certificates}
           submitting={submitting}
+          recheckAt={ready.recheckAt}
+          rechecking={refreshingCerts || checking}
+          onRecheck={() => void runCheck(true, undefined, true)}
           onSubmit={(cert) => void handlePick(cert)}
           onClose={() => setPickerOpen(false)}
         />

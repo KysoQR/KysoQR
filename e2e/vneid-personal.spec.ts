@@ -390,6 +390,32 @@ test('a request already sent to VNeID offers no "cancel request" button', async 
   expect(cas.calls.actions).toEqual([]);
 });
 
+test('when certificates already exist, "Cập nhật danh sách" counts down 5 minutes then refreshes', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await startVneid(page);
+  await checkCccd(page, CCCD_WITH_CERT, cas.tokenOf(CCCD_WITH_CERT));
+  const dialog = picker(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Cập nhật danh sách \([45]:\d\d\)/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Cập nhật danh sách \([45]:\d\d\)/ })).toHaveCount(2);
+
+  cas.certs.set(CCCD_WITH_CERT, [
+    ...cas.certs.get(CCCD_WITH_CERT)!,
+    certificate({ credentialId: 'cred-new', issuer: 'VNPT SmartCA', serialNumber: '5409****9999' }),
+  ]);
+  await page.clock.fastForward('05:01');
+  const refreshInPicker = dialog.getByRole('button', { name: 'Cập nhật danh sách', exact: true });
+  await expect(refreshInPicker).toBeEnabled();
+  await refreshInPicker.click();
+
+  await expect(dialog.getByRole('radio')).toHaveCount(4);
+  await expect(dialog.getByText('5409****9999')).toBeVisible();
+  await expect(page.getByText('Có 3 chứng thư số trên VNeID').first()).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Cập nhật danh sách \([45]:\d\d\)/ })).toBeDisabled();
+});
+
 test('wrong credit token: shows error under token input, lets user re-enter the right one', async ({
   page,
 }) => {
@@ -422,7 +448,7 @@ test('saved token is reused across reload and can be overridden with "Nhập mã
   await page.getByTestId('toolbar-add-field').click();
   await page.locator('#vneid-cccd').fill(CCCD_WITH_CERT);
   await expect(page.getByTestId('vneid-saved-token')).toContainText(
-    'Đang dùng mã lượt ký đã lưu trên trình duyệt này'
+    'Đang dùng mã lượt ký đã lưu'
   );
   await expect(page.getByTestId('vneid-saved-token')).toContainText('tok-0790••••');
   await signButton(page).click();
@@ -431,6 +457,15 @@ test('saved token is reused across reload and can be overridden with "Nhập mã
 
   await page.getByRole('button', { name: 'Nhập mã khác' }).click();
   await expect(page.locator('#vneid-credit-token')).toBeVisible();
+  // Typing a wrong manual token shows the error while keeping "Dùng mã đã lưu" available.
+  await page.locator('#vneid-credit-token').fill('wrong-override');
+  await signButton(page).click();
+  await expect(page.locator('#vneid-token-error')).toContainText('Mã lượt ký không đúng');
+  await expect(page.getByRole('button', { name: 'Dùng mã đã lưu' })).toBeVisible();
+  await page.getByRole('button', { name: 'Dùng mã đã lưu' }).click();
+  await expect(page.getByTestId('vneid-saved-token')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Nhập mã khác' }).click();
   // Leaving the overridden token box empty opens the payment dialog.
   await signButton(page).click();
   await expect(paymentDialog(page)).toBeVisible();

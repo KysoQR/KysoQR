@@ -570,7 +570,9 @@
       "unavailable": "Not usable",
       "cancel": "Cancel",
       "send": "Send signing request",
-      "validity": "Validity"
+      "validity": "Validity",
+      "refresh": "Refresh certificate list",
+      "refreshIn": "Refresh list ({{time}})"
     },
     "waiting": {
       "title": "Waiting for confirmation on VNeID",
@@ -729,7 +731,7 @@
       "show": "Show credit token",
       "hide": "Hide credit token",
       "savedLabel": "Saved credit token",
-      "usingSaved": "Using the credit token saved in this browser",
+      "usingSaved": "Using the saved credit token",
       "useDifferent": "Enter another token",
       "useSaved": "Use saved token"
     }

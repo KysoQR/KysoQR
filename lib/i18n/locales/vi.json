@@ -568,7 +568,9 @@
       "unavailable": "Không dùng được",
       "cancel": "Huỷ",
       "send": "Gửi yêu cầu ký",
-      "validity": "Thời hạn"
+      "validity": "Thời hạn",
+      "refresh": "Cập nhật danh sách",
+      "refreshIn": "Cập nhật danh sách ({{time}})"
     },
     "waiting": {
       "title": "Chờ xác nhận trên VNeID",
@@ -727,7 +729,7 @@
       "show": "Hiện mã lượt ký",
       "hide": "Ẩn mã lượt ký",
       "savedLabel": "Mã lượt ký đã lưu",
-      "usingSaved": "Đang dùng mã lượt ký đã lưu trên trình duyệt này",
+      "usingSaved": "Đang dùng mã lượt ký đã lưu",
       "useDifferent": "Nhập mã khác",
       "useSaved": "Dùng mã đã lưu"
     }
