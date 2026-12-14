@@ -9,10 +9,11 @@ import { defaultCertificate, formatCertDate, type VneidCertificate } from '@/lib
 import { providerLogo } from '@/lib/vneid/providerLogo';
 
 /**
- * 1.2b "Chọn chứng thư số để ký": the certificates CAS found on VNeID for
- * the CCCD. The first usable one is preselected; revoked/expired ones
- * (`selectable: false`) are dimmed and can't be picked. "Huỷ" just closes
- * (nothing was spent); "Gửi yêu cầu ký" submits with the chosen one.
+ * "Choose a certificate to sign with": the certificates CAS found on VNeID
+ * for the CCCD (citizen ID). The first usable one is preselected;
+ * revoked/expired ones (`selectable: false`) are dimmed and can't be picked.
+ * "Cancel" just closes (nothing was spent); "Send signing request" submits
+ * with the chosen one.
  */
 export function VneidCertificatePicker({
   certificates,

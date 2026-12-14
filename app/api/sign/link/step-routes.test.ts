@@ -147,10 +147,10 @@ describe('POST /api/sign/link/reject', () => {
   it('rejects the step found from the link, with the trimmed reason', async () => {
     fake.rejectStep = vi.fn(async () => {});
     const res = await read(
-      await post(reject.POST, { linkToken: TOKEN, identificationNumber: CCCD, reason: '  Sai thông tin  ', signRequestId: 'x-1' })
+      await post(reject.POST, { linkToken: TOKEN, identificationNumber: CCCD, reason: '  Wrong details  ', signRequestId: 'x-1' })
     );
     expect(res).toEqual({ status: 200, body: { rejected: true } });
-    expect(cas.rejectStep).toHaveBeenCalledWith(STEP_ID, CCCD, 'Sai thông tin');
+    expect(cas.rejectStep).toHaveBeenCalledWith(STEP_ID, CCCD, 'Wrong details');
   });
 
   it('no reason → null', async () => {

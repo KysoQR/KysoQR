@@ -109,7 +109,7 @@ describe('POST /api/vneid/credits/check', () => {
 
 describe('GET /api/vneid/credits/pricing', () => {
   it('returns the pricing with a short shared cache', async () => {
-    const value = { pricingId: 'p', name: 'Lượt ký VNeID', unitPrice: 10000, currency: 'VND', minQuantity: 1, maxQuantity: 100 };
+    const value = { pricingId: 'p', name: 'VNeID signing credit', unitPrice: 10000, currency: 'VND', minQuantity: 1, maxQuantity: 100 };
     fake.getCreditPricing = vi.fn(async () => value);
     const response = await pricing.GET(get('/api/vneid/credits/pricing'));
     expect(response.headers.get('cache-control')).toBe('public, max-age=60');

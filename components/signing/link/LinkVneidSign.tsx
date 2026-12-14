@@ -57,8 +57,8 @@ type Busy = 'lookup' | 'send' | null;
  * Signing a business workflow's VNeID step from the emailed link
  * (`/s/{linkToken}/`, `mode = SIGN`):
  *
- * 1. "Ký qua VNeID" → POST /api/sign/link/certs (the server finds the step
- *    from linkToken + CCCD) → pick a certificate;
+ * 1. "Sign with VNeID" → POST /api/sign/link/certs (the server finds the step
+ *    from linkToken + CCCD, the citizen ID number) → pick a certificate;
  * 2. POST /api/sign/link/send → CAS pushes the request to the VNeID app;
  * 3. poll GET /api/sign/status?signRequestId=<step id> while VNeID's answer
  *    is pending. EXPIRED/FAILED/REJECTED with `canSend` → send again (at
@@ -84,7 +84,7 @@ export function LinkVneidSign({
   onLinkDead: (error: string) => void;
   /** The step is signed and CAS issued the signed copy's key: the page shows that copy. */
   onSigned: (identityKey: string) => void;
-  /** Inside the sign link page's "Thông tin ký" pane: a soft box instead of
+  /** Inside the sign link page's "Signing details" pane: a soft box instead of
    * a card of its own (no card in a card), full-width button. */
   embedded?: boolean;
   /** Where to draw the agree box + buttons (under the PDF); null = in place. */
@@ -100,7 +100,7 @@ export function LinkVneidSign({
   const rejectLock = useInFlight();
   const [error, setError] = useState<string | null>(null);
   const [noCert, setNoCert] = useState(false);
-  /** Start of the 5-minute no-certificate window (NO_CERT_RECHECK_MS): "Kiểm tra lại" waits for its end. */
+  /** Start of the 5-minute no-certificate window (NO_CERT_RECHECK_MS): "Check again" waits for its end. */
   const [noCertSince, setNoCertSince] = useState<number | null>(null);
   const recheckLeft = useCountdown(noCert && noCertSince !== null ? noCertSince + NO_CERT_RECHECK_MS : null);
   const recheckWaiting = recheckLeft !== null && recheckLeft > 0;
@@ -108,7 +108,7 @@ export function LinkVneidSign({
   /** Bumped to poll right away (countdown over, ACTION_NOT_ALLOWED). */
   const [pollNonce, setPollNonce] = useState(0);
 
-  /** "Tôi đã đọc… và đồng ý ký": required before "Ký qua VNeID" (kept for a resend). */
+  /** The "I have read … and agree to sign" checkbox: required before "Sign with VNeID" (kept for a resend). */
   const [agreed, setAgreed] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejecting, setRejecting] = useState(false);
@@ -129,7 +129,7 @@ export function LinkVneidSign({
   // After COMPLETED, keep reading a few times until the signed file's key shows up.
   const awaitingKey = phase === 'signed' && !hasKey && keyPolls < MAX_KEY_POLLS;
   const polling = !rejected && (POLLING_PHASES.has(phase) || awaitingKey);
-  // ~5 minutes of polling per send; then "Cập nhật trạng thái" reads once per click.
+  // ~5 minutes of polling per send; then "Refresh status" reads once per click.
   const pollKey = `${stepId}:${remote?.sendCount ?? 0}`;
   const pollBudget = usePollBudget(pollKey, POLL_MS);
   const takePoll = pollBudget.take;
@@ -488,7 +488,7 @@ export function LinkVneidSign({
               : t('vneid.noCert.recheck')
             : t('vneid.submit');
 
-  /** "Tôi đã đọc…" + "Từ chối ký" · "Ký qua VNeID": drawn under the PDF
+  /** The agree checkbox + "Decline to sign" · "Sign with VNeID": drawn under the PDF
    * (the page's `actionsSlot`) when given one, else right here. */
   const actionBar =
     canStart || canReject ? (

@@ -8,7 +8,7 @@ import type { RemoteSignState, VneidCertificate } from '../cas/CasProvider';
 
 export type { RemoteSignState, VneidCertificate };
 
-/** The digits of what was typed, at most 12 (VNeID only takes a 12-digit CCCD). */
+/** The digits of what was typed, at most 12 (VNeID only takes a 12-digit CCCD, i.e. citizen ID). */
 export function cccdDigits(input: string): string {
   return input.replace(/\D/g, '').slice(0, 12);
 }
@@ -128,7 +128,7 @@ const ENDED_REMOTE_STATUSES = new Set(['REJECTED', 'FAILED', 'CANCELLED']);
 /**
  * What a polled `remoteSign` means for the wizard:
  * - `waiting`: sent, the person has not answered yet (or CAS is finishing);
- * - `expired`: the 5-minute window passed but it can be sent again (1.10);
+ * - `expired`: the 5-minute window passed but it can be sent again;
  * - `failed`: over without a signature -- REJECTED / EXPIRED / FAILED, the
  *   same three end states the Cas ID flow has.
  * A COMPLETED round is reported by the overall `status` (SIGNED), not here.
@@ -172,9 +172,9 @@ export function remoteSignErrorKey(errorCode: string | null | undefined): string
 
 /** "mm:ss" for a countdown. */
 /**
- * No usable certificate (1.3a): CAS answers a certificate lookup from what it
+ * No usable certificate: CAS answers a certificate lookup from what it
  * read at the first one for about 5 minutes -- looking up again sooner
- * changes nothing. So "Kiểm tra lại" opens 5 minutes after that first
+ * changes nothing. So "Check again" opens 5 minutes after that first
  * lookup; the rechecks in between don't move it.
  */
 export const NO_CERT_RECHECK_MS = 5 * 60_000;
@@ -238,7 +238,7 @@ export interface LinkRemoteSign {
 
 /**
  * Where a business workflow's VNeID step stands for its signer (page `/s/{linkToken}/`):
- * - `idle`: never sent -- show "Ký qua VNeID";
+ * - `idle`: never sent -- show "Sign with VNeID";
  * - `sending` / `waiting` / `processing`: sent, keep polling;
  * - `signed`: done; `cancelled`: the business cancelled the workflow;
  * - `retry`: the last send ended (EXPIRED/FAILED/REJECTED) and can be sent again;

@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 
 /**
  * POST /api/sign/link -- the first call of the signing page `/s/{linkToken}/`
- * once the signer typed their CCCD. Proxies CAS `POST /esign/request-status`
+ * once the signer typed their CCCD (citizen ID). Proxies CAS `POST /esign/request-status`
  * with `{ linkToken, identificationNumber }`: checks the CCCD is this step's
  * signer (a wrong one counts toward CAS's 3-try lock) and says what the link
  * is for -- `mode` SIGN (their turn) or DOWNLOAD (workflow done).

@@ -41,7 +41,7 @@ export interface SubmitDocumentInput {
   provider?: SignProvider | null;
   lookupId?: string | null;
   credentialId?: string | null;
-  /** Business workflow ("trình ký doanh nghiệp"): 1..10 ordered steps, each
+  /** Business workflow: 1..10 ordered steps, each
    * carrying its own boxes -- top-level `signatureFields`/`taxCode`/
    * `signType`/`identificationNumber` are then ignored by CAS (and not sent).
    * Never combined with `provider`. */
@@ -54,7 +54,7 @@ export const WORKFLOW_STEP_METHODS = ['VNEID', 'CAS_ID', 'CASID_ORG'] as const;
 /** `VNEID`: a person signs with their VNeID certificate (link by email, or
  * in the Cas ID app when they have an account). `CAS_ID`: a person signs
  * only with a Cas ID certificate in the Cas ID app -- no signing page; the
- * CCCD must have a Cas ID account (else E_SIGN_PERSON_NOT_FOUND).
+ * CCCD (citizen ID) must have a Cas ID account (else E_SIGN_PERSON_NOT_FOUND).
  * `CASID_ORG`: the business signs with Cas ID. */
 export type WorkflowStepMethod = (typeof WORKFLOW_STEP_METHODS)[number];
 
@@ -116,7 +116,7 @@ export interface CreditCheck {
   availableCredits: number | null;
 }
 
-/** One "lượt ký" is spent per VNeID send; credits belong to a CCCD. */
+/** One signing credit is spent per VNeID send; credits belong to a CCCD. */
 export interface CreditPricing {
   pricingId: string;
   name: string;
@@ -254,7 +254,8 @@ export interface RemoteSignState {
 /** `flow = VNEID_STEP`: send a business-workflow step to the signer's
  * VNeID app. No file -- CAS signs the copy the step is waiting on. */
 export interface SubmitStepVneidInput {
-  /** The STEP's id (`{workflowUuid}-{n}`), never the parent's. */
+  /** The STEP's id (from the signing link's request-status; opaque, not
+   * derived from the parent's), never the parent's. */
   signRequestId: string;
   identificationNumber: string;
   lookupId: string;
@@ -268,7 +269,7 @@ export interface SubmitStepVneidResult {
 }
 
 // ---------------------------------------------------------------------------
-// Business workflow ("Doanh nghiệp · Trình ký qua VNeID")
+// Business workflow via VNeID
 // ---------------------------------------------------------------------------
 
 export const WORKFLOW_STATUSES = [
@@ -570,7 +571,7 @@ export interface CasProvider {
     reason: string | null
   ): Promise<void>;
 
-  // Business workflow review ("Yêu cầu đã trình ký").
+  // Business workflow review ("Submitted requests").
   startReview(): Promise<ReviewStart>;
   getReview(reviewToken: string, page?: number): Promise<ReviewList>;
 

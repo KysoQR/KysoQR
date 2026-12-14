@@ -16,8 +16,8 @@ import {
  * Right pane of the wizard during a business workflow: the file, where the
  * workflow stands (with the same timeline and actions as the popup), and
  * what can be done now -- reopen the QR / details popup while it runs;
- * "Trình ký lại từ đầu" (same file, same boxes and signers) or "Ký tài liệu
- * mới" once it ended without everyone signing (2.10).
+ * "Submit again from the start" (same file, same boxes and signers) or
+ * "Sign a new document" once it ended without everyone signing.
  */
 export function BusinessStatusPane({
   file,

@@ -10,7 +10,7 @@ import {
 } from '../cas/CasProvider';
 
 /**
- * The rules of a business workflow ("trình ký doanh nghiệp") `steps` list,
+ * The rules of a business workflow `steps` list,
  * as CAS documents them -- checked on the server before calling CAS (so a
  * bad list costs no CAS call) and reused by the compose UI for its inline
  * errors.

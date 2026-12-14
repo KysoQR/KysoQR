@@ -13,7 +13,7 @@ export const runtime = 'nodejs';
 
 /**
  * POST /api/sign/action -- act on a VNeID signing request or a business
- * workflow ("trình ký doanh nghiệp").
+ * workflow (where a business sends a document to several people to sign).
  * Proxies CAS `POST /esign/request-action`; asynchronous, the final state
  * comes from `GET /api/sign/status` (`remoteSign`).
  *
@@ -27,7 +27,7 @@ export const runtime = 'nodejs';
  * - REFRESH_QR (workflow, `canRefreshQr`): a new 3-minute confirm QR
  *   (`qrContent`, `qrExpiresAt`).
  * - UNLOCK_LINK (workflow, `canUnlockLink`): reopen the current VNEID
- *   step's link, locked after 3 wrong CCCD entries.
+ *   step's link, locked after 3 wrong CCCD (citizen ID) entries.
  * - NEW_LINK (workflow, `canNewLink`): email the current VNEID step a new link.
  */
 export async function POST(request: Request): Promise<Response> {

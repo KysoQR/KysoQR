@@ -48,15 +48,15 @@ type CheckState =
   | { kind: 'error'; messageKey: string; retryAt?: number };
 
 /**
- * Right-pane signer section for "Tự ký qua VNeID" (1.1 -> 1.2). Shown as soon
- * as a file is loaded; under the CCCD a "Thêm vị trí ký" button (the PDF pane
- * already counts the boxes); one button, "Ký qua VNeID", disabled until a box is placed and the CCCD (digits only, 4-4-4) has 12 digits.
+ * Right-pane signer section for "Sign yourself with VNeID". Shown as soon
+ * as a file is loaded; under the CCCD (citizen ID) an "Add signature position" button (the PDF pane
+ * already counts the boxes); one button, "Sign with VNeID", disabled until a box is placed and the CCCD (digits only, 4-4-4) has 12 digits.
  * Pressing it runs the credits check, then -- with a credit -- the
  * certificate lookup, and goes straight on:
  * - no credit: opens the payment dialog (paid -> check again -> picker);
  *   nothing stays in the pane -- pressing the button again reopens it;
- * - credit + usable certificate(s): opens the certificate picker (1.2b);
- * - credit, no certificate: 1.3a ("Kiểm tra lại" goes on the same way).
+ * - credit + usable certificate(s): opens the certificate picker;
+ * - credit, no certificate: the no-certificate guide ("Check again" goes on the same way).
  * A result is reused until the CCCD is edited.
  */
 export function VneidSignerPanel({
@@ -71,8 +71,8 @@ export function VneidSignerPanel({
   canSign: boolean;
   /** The PDF is ready for a new box (same as the toolbar button). */
   canAddField: boolean;
-  /** Same as the toolbar's "Thêm vị trí ký": drops a box on the visible page.
-   * Right under the CCCD so it isn't forgotten on the way to "Ký qua VNeID". */
+  /** Same as the toolbar's "Add signature position": drops a box on the visible page.
+   * Right under the CCCD so it isn't forgotten on the way to "Sign with VNeID". */
   onAddField: () => void;
   submitting: boolean;
   /** VNeID credit pricing; null while loading or not on sale. */
@@ -81,7 +81,7 @@ export function VneidSignerPanel({
 }) {
   const { t } = useTranslation();
   const [cccd, setCccd] = useState('');
-  /** One credits check + certificate lookup at a time (double clicks on "Ký qua VNeID"). */
+  /** One credits check + certificate lookup at a time (double clicks on "Sign with VNeID"). */
   const checkLock = useInFlight();
   /** Start of the 5-minute no-certificate window (see NO_CERT_RECHECK_MS), per CCCD. */
   const noCertSinceRef = useRef<{ cccd: string; at: number } | null>(null);
@@ -89,7 +89,7 @@ export function VneidSignerPanel({
   /** Result of the last credits check for this CCCD. null = not checked yet. */
   const [hasCredit, setHasCredit] = useState<boolean | null>(null);
   /** Credits usable right now, when CAS sent `availableCredits` -- else the
-   * panel falls back to "còn lượt ký" / "0 lượt". */
+   * panel falls back to "some left" / "0 credits". */
   const [availableCredits, setAvailableCredits] = useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -219,7 +219,7 @@ export function VneidSignerPanel({
     }
   };
 
-  /** "Ký qua VNeID": reuse a fresh result, else check first. */
+  /** "Sign with VNeID": reuse a fresh result, else check first. */
   const handleSignClick = () => {
     if (!canSign || submitting) return;
     if (check.kind === 'ready') return setPickerOpen(true);
@@ -249,7 +249,7 @@ export function VneidSignerPanel({
               setCccd(next);
               setHasCredit(null);
               setAvailableCredits(null);
-              // TC-CN-009: a different CCCD must be checked again.
+              // A different CCCD must be checked again.
               setCheck((current) =>
                 current.kind === 'error' && current.retryAt ? current : { kind: 'idle' }
               );

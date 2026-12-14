@@ -11,7 +11,7 @@ import {
 export const runtime = 'nodejs';
 
 /**
- * POST /api/vneid/certs/lookup -- the VNeID certificates of a CCCD. Proxies
+ * POST /api/vneid/certs/lookup -- the VNeID certificates of a CCCD (citizen ID). Proxies
  * CAS `POST /esign/certs/lookup` (provider VNEID). CAS requires at least 1
  * credit on the CCCD (else 402 VNEID_CREDIT_REQUIRED) and caps the whole
  * KysoQR client at 60 lookups/minute, so each IP gets only a few here.

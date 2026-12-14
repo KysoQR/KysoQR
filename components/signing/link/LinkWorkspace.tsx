@@ -59,9 +59,9 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The sign link page once the CCCD is accepted, laid out like the signing
- * wizard's workspace: "Lịch sử ký" (signatures already in the file) · the
- * PDF with its page/zoom toolbar · "Thông tin ký" (document, step, the
+ * The sign link page once the CCCD (citizen ID) is accepted, laid out like the signing
+ * wizard's workspace: "Signature history" (signatures already in the file) · the
+ * PDF with its page/zoom toolbar · "Signing details" (document, step, the
  * download, then the VNeID signing block). Each pane scrolls on its own at `lg`;
  * below that they stack (PDF first).
  */
@@ -97,7 +97,7 @@ export function LinkWorkspace({
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
 
-  // "Tra cứu phiên ký": the same lookup popup as the signing wizard, in place.
+  // "Look up the signing": the same lookup popup as the signing wizard, in place.
   const [roundPopup, setRoundPopup] = useState<
     | { kind: 'loading' }
     | { kind: 'error'; message: string }
@@ -250,8 +250,8 @@ export function LinkWorkspace({
                 {pageCount ? ` · ${t('upload.pageCount', { count: pageCount })}` : ''}
               </div>
             </div>
-            {/* Not signed yet: a small "Tải" here; once signed (or the final
-                copy) the big "Tải xuống" below is the main action. */}
+            {/* Not signed yet: a small "Download" link here; once signed (or the final
+                copy) the big "Download" button below is the main action. */}
             {fileState.kind === 'ready' && !done && !signed && (
               <a
                 href={fileState.url}

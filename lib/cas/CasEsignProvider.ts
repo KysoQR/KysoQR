@@ -674,7 +674,7 @@ export class CasEsignProvider implements CasProvider {
   }
 
   /** `download-file`: by `identityKey`, or by an emailed `linkToken` + the
-   * signer's CCCD. Same response either way (PDF, or a JSON error). */
+   * signer's CCCD (citizen ID). Same response either way (PDF, or a JSON error). */
   private async postForPdf(body: Record<string, string>): Promise<DownloadFileResult> {
     const path = '/esign/download-file';
     const response = await fetchWithTimeout(

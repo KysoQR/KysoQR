@@ -8,8 +8,8 @@ import { useCountdown } from './useCountdown';
 const STEPS = [1, 2, 3, 4, 5] as const;
 
 /**
- * 1.3a: the CCCD has a credit but no usable certificate on VNeID. How to get
- * one in the VNeID app, and "Kiểm tra lại" -- held back until 5 minutes after
+ * The CCCD (citizen ID) has a credit but no usable certificate on VNeID. How
+ * to get one in the VNeID app, and "Check again" -- held back until 5 minutes after
  * the first lookup (`recheckAt`, NO_CERT_RECHECK_MS): CAS answers the same
  * until then, so an earlier recheck would only spend its lookup quota.
  */
@@ -18,7 +18,7 @@ export function VneidNoCertificate({
   checking,
   onRecheck,
 }: {
-  /** epoch ms when "Kiểm tra lại" unlocks; null = now. */
+  /** epoch ms when "Check again" unlocks; null = now. */
   recheckAt: number | null;
   checking: boolean;
   onRecheck: () => void;

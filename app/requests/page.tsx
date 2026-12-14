@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** Mục 5: a business reviews the workflows it submitted (QR on Cas ID). */
+/** "Submitted requests": a business reviews the workflows it submitted (QR on Cas ID). */
 export default function BusinessRequests() {
   if (!VNEID_SIGNING_ENABLED) notFound();
   return <ReviewRequestsPage />;

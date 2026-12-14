@@ -92,7 +92,7 @@ type SignaturePlacementProps = {
    * `topInset` then applies. With a scroll root, the visible area and
    * page jumps are measured against that element instead. */
   scrollRoot?: HTMLElement | null;
-  /** Second line inside each box; defaults to "Người ký duyệt trên Cas ID". */
+  /** Second line inside each box; defaults to "Signer approves in Cas ID" (`sign.fieldSubLabel`). */
   fieldSubLabel?: string;
   /** Per-box color + label (business workflow: one color per signer). A box
    * it returns null for keeps the default look. */
@@ -102,7 +102,7 @@ type SignaturePlacementProps = {
 export type FieldAppearance = {
   /** Any CSS color, e.g. "#2563eb". */
   color: string;
-  /** Replaces "Chữ ký #N" -- shown as "{label} · #N". */
+  /** Replaces "Signature #N" -- shown as "{label} · #N". */
   label: string;
   /** Replaces `fieldSubLabel` for this box. */
   subLabel?: string;
@@ -424,7 +424,7 @@ function SignaturePlacementInner(
     return () => observer.disconnect();
   }, [pageCount, renderPage, scrollRoot]);
 
-  // Which page is "visible" (drives the page readout + the "Thêm vị trí ký"
+  // Which page is "visible" (drives the page readout + the "Add signature position"
   // target page). Measured against the REAL visible area -- below the sticky
   // header/toolbar, inside the window. It used to reuse the lazy-render
   // observer above, whose 800px rootMargin made every short (landscape) page

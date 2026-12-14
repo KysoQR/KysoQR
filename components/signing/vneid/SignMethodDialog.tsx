@@ -14,16 +14,17 @@ type Option = {
   logo: ReactNode;
   /** Accent for the logo tile, the audience chips and the hover ring. */
   accent: string;
-  /** Main fee line, e.g. "10.000đ/lượt ký" or "Miễn phí lượt ký". */
+  /** Main fee line, e.g. "10.000đ per VNeID signing" or a free-signing note. */
   fee: string;
 };
 
 /**
- * C2 "Bạn muốn ký tài liệu này thế nào?" -- shown once a PDF is loaded, and
- * again from "Đổi cách ký" in the signer pane. Two side-by-side cards
- * (stacked on small screens), each saying who it is for and what it costs:
- * - Tự ký qua VNeID: one person signs with their own VNeID certificate;
- * - Trình ký qua VNeID: employees sign on VNeID, the business on Cas ID;
+ * The "How do you want to sign this document?" popup -- shown once a PDF is
+ * loaded, and again from "Change signing method" in the signer pane. Two
+ * side-by-side cards (stacked on small screens), each saying who it is for
+ * and what it costs:
+ * - Sign yourself with VNeID: one person signs with their own VNeID certificate;
+ * - Send for signing via VNeID: employees sign on VNeID, the business on Cas ID;
  *   both prices are fixed copy (product decision), not read from CAS;
  * then a small link keeping today's Cas ID flow.
  * Closing it (X / Esc / backdrop) keeps the current method, Cas ID if none.

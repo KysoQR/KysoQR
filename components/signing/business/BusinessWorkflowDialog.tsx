@@ -21,12 +21,12 @@ import {
 /**
  * The popup over the (locked) workspace while a business workflow runs.
  * Closing it changes nothing -- the right pane keeps the status and
- * "Xem thông tin ký" / "Mở lại mã QR" reopen it.
+ * "View signing details" / "Show the QR code again" reopen it.
  *
- * - AWAITING_AUTH (2.3): the confirm QR for the business to scan with Cas
- *   ID, its 3-minute countdown, "Làm mới mã QR" once it ran out, the
+ * - AWAITING_AUTH: the confirm QR for the business to scan with Cas
+ *   ID, its 3-minute countdown, "Refresh QR code" once it ran out, the
  *   credits it will use and the "locked after confirming" warning.
- * - Afterwards (2.5–2.11): progress and the step timeline with its actions.
+ * - Afterwards: progress and the step timeline with its actions.
  */
 export function BusinessWorkflowDialog({
   workflow,
@@ -47,7 +47,7 @@ export function BusinessWorkflowDialog({
   workflow: WorkflowView | null;
   qrContent: string | null;
   qrExpiresAt: string | null;
-  /** "Lượt cần dùng" (VNeID signers). */
+  /** Credits needed (VNeID signers). */
   credits: number;
   colors: readonly (string | undefined)[];
   /** The composed steps, shown until CAS's own list arrives. */
@@ -56,10 +56,10 @@ export function BusinessWorkflowDialog({
   notice: string | null;
   error: string | null;
   onAction: (action: WorkflowAction) => void;
-  /** "Cập nhật trạng thái": read the latest status now. */
+  /** "Refresh status": read the latest status now. */
   onRefresh: () => void;
   refreshing: boolean;
-  /** The wizard stopped polling by itself (lib/polling.ts): show "Cập nhật trạng thái". */
+  /** The wizard stopped polling by itself (lib/polling.ts): show "Refresh status". */
   pollStopped: boolean;
   onClose: () => void;
 }) {

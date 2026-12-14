@@ -1,11 +1,11 @@
 /**
  * The VNeID credit order waiting for payment, so neither a reload (F5) nor
- * a second click on "Mua lượt ký" creates a duplicate order (TC-CN-022), and
+ * a second click on the Buy credits button creates a duplicate order, and
  * so the payOS return page -- opened in its own tab -- knows which order to
  * show.
  *
  * - `localStorage` (shared by tabs): `{ orderId, expiredAt }` only -- enough
- *   for the return page; no CCCD.
+ *   for the return page; no CCCD (citizen ID).
  * - `sessionStorage` (this tab): the CCCD it was bought for, to reuse the
  *   order only for that same CCCD. Gone when the tab closes.
  *

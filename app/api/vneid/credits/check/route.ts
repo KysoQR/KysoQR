@@ -11,7 +11,7 @@ import {
 export const runtime = 'nodejs';
 
 /**
- * POST /api/vneid/credits/check -- does this CCCD have at least 1 VNeID
+ * POST /api/vneid/credits/check -- does this CCCD (citizen ID) have at least 1 VNeID
  * signing credit left, and how many can it use right now? Proxies CAS
  * `POST /esign/credits/check` (`availableCredits` is left out when CAS
  * doesn't send it). The CCCD is forwarded, never stored or logged.

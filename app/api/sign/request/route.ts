@@ -61,7 +61,7 @@ function logCasSubmitError(error: unknown): void {
  * signType BUSINESS), no QR -- CAS pushes the request to the VNeID app and
  * holds 1 credit of that CCCD; progress is `remoteSign` in /api/sign/status.
  *
- * `steps` (JSON) starts a business workflow ("trình ký doanh nghiệp"): 1..10
+ * `steps` (JSON) starts a business workflow: 1..10
  * ordered steps, each `VNEID` (a person, CCCD + email, signs via the link
  * CAS emails), `CAS_ID` (a person, CCCD only, signs in the Cas ID app) or
  * `CASID_ORG` (the business, via Cas ID), each with its own

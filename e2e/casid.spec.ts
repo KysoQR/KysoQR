@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { FakeCas, methodDialog, placeSignatureBox, uploadSample } from './support/fakeCas';
 
-/** TC-CN-002: choosing Cas ID (or closing the choice) keeps today's QR flow untouched. */
+/** Choosing Cas ID (or closing the choice) keeps the existing QR flow untouched. */
 
 let cas: FakeCas;
 test.beforeEach(async ({ page }) => {
@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const how of ['link', 'close'] as const) {
-  test(`TC-CN-002 · Cas ID flow (${how === 'link' ? '"ký bằng Cas ID" link' : 'popup closed'})`, async ({ page }) => {
+  test(`Cas ID flow (${how === 'link' ? 'via the Cas ID link' : 'popup closed'})`, async ({ page }) => {
     await uploadSample(page);
     const dialog = methodDialog(page);
     await expect(dialog).toBeVisible({ timeout: 60_000 });

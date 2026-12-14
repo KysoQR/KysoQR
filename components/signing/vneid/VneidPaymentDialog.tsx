@@ -70,21 +70,21 @@ type State =
   | { kind: 'resuming' }
   | { kind: 'order'; order: CreditOrder };
 
-/** Packages offered above "Tự chọn". */
+/** Packages offered above "Custom". */
 const PRESET_QUANTITIES = [1, 5, 10] as const;
 
 /**
- * 1.4 "Mua lượt ký VNeID" (the CCCD has no credit; CAS needs one before the
- * certificate lookup):
+ * "Buy VNeID signing credits" (the CCCD, i.e. citizen ID, has no credit;
+ * CAS needs one before the certificate lookup):
  * 1. how many credits (1 by default) + an optional VAT invoice;
- * 2. "Tạo mã thanh toán" -> the VietQR code, a link to payOS's own page, and
+ * 2. "Create payment code" -> the VietQR code, a link to payOS's own page, and
  *    the 15-minute countdown to `expiredAt`; the order is polled every 4 s
  *    (CAS has no webhook) and re-polled at once when the payOS return page
  *    in another tab says so;
- * 3. PAID -> `onPaid` (the panel checks again); EXPIRED / CANCELLED -> "Tạo mã
- *    thanh toán mới"; UNDERPAID -> contact support with the order id.
+ * 3. PAID -> `onPaid` (the panel checks again); EXPIRED / CANCELLED -> "Create
+ *    a new payment code"; UNDERPAID -> contact support with the order id.
  * The order is remembered (lib/vneid/pendingOrder.ts), so closing this or
- * reloading and pressing "Mua lượt ký" again for the same CCCD reopens it
+ * reloading and pressing the Buy credits button again for the same CCCD reopens it
  * instead of creating a second one.
  */
 export function VneidPaymentDialog({
@@ -101,7 +101,7 @@ export function VneidPaymentDialog({
   const { t } = useTranslation();
   const minQuantity = Math.max(1, pricing?.minQuantity ?? 1);
   const maxQuantity = Math.max(minQuantity, Math.min(100, pricing?.maxQuantity ?? 100));
-  /** Preset packages (1 / 5 / 10 credits) or "Tự chọn". No discount: every
+  /** Preset packages (1 / 5 / 10 credits) or "Custom". No discount: every
    * package costs quantity × CAS unitPrice, which is what CAS charges. */
   const presets = PRESET_QUANTITIES.filter((q) => q >= minQuantity && q <= maxQuantity);
   const [plan, setPlan] = useState<number | 'custom'>(presets[0] ?? 'custom');
@@ -117,7 +117,7 @@ export function VneidPaymentDialog({
     getPendingOrderFor(cccd) ? { kind: 'resuming' } : { kind: 'form' }
   );
   const [error, setError] = useState<string | null>(null);
-  /** "Tôi đã thanh toán" clicked: a read is on its way (automatic polls are silent). */
+  /** "I have paid" clicked: a read is on its way (automatic polls are silent). */
   const [checking, setChecking] = useState(false);
   /** One order created at a time: a double click must not open two payOS orders. */
   const createLock = useInFlight();
@@ -205,7 +205,7 @@ export function VneidPaymentDialog({
     }
   }, [orderId, fetchOrder, showOrder]);
 
-  /** "Tôi đã thanh toán": one read, with the button showing it. */
+  /** "I have paid": one read, with the button showing it. */
   const checkNow = useCallback(async () => {
     if (!checkLock.start()) return;
     setChecking(true);
@@ -218,7 +218,7 @@ export function VneidPaymentDialog({
   }, [pollOnce, checkLock]);
 
   // Poll while the order is open (~5 minutes, lib/polling.ts; then the
-  // "Tôi đã thanh toán" button below, no "Cập nhật trạng thái"); re-poll when the payOS return page
+  // "I have paid" button below, no "Refresh status"); re-poll when the payOS return page
   // (other tab) says so -- that one is not counted.
   const takePoll = usePollBudget(orderId, POLL_MS).take;
   useEffect(() => {
@@ -411,7 +411,7 @@ export function VneidPaymentDialog({
                   );
                 })}
               </div>
-              {/* Always shown; only "Tuỳ chọn" can change it. */}
+              {/* Always shown; only "Custom" can change it. */}
               <div className="rounded-xl bg-gray-50 px-4 py-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="min-w-0">

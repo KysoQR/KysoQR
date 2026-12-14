@@ -92,7 +92,7 @@ describe('credits', () => {
         requestId: 'r',
         pricing: {
           pricingId: 'p',
-          name: 'Lượt ký VNeID',
+          name: 'VNeID signing credit',
           unitPrice: 10000,
           currency: 'VND',
           minQuantity: 1,
@@ -101,7 +101,7 @@ describe('credits', () => {
       });
     await expect(provider().getCreditPricing()).resolves.toEqual({
       pricingId: 'p',
-      name: 'Lượt ký VNeID',
+      name: 'VNeID signing credit',
       unitPrice: 10000,
       currency: 'VND',
       minQuantity: 1,
@@ -460,23 +460,23 @@ describe('business workflow', () => {
       steps: [
         {
           method: 'VNEID',
-          role: 'Người lao động',
+          role: 'Worker',
           identificationNumber: CCCD,
-          email: 'a@b.vn',
+          email: 'a@example.com',
           signatureFields: [field],
         },
         {
           method: 'CAS_ID',
-          role: 'Giám đốc',
+          role: 'Director',
           identificationNumber: '001099099999',
-          email: 'z@y.vn',
+          email: 'z@example.com',
           signatureFields: [field],
         },
         {
           method: 'CASID_ORG',
-          role: 'Công ty',
+          role: 'Company',
           identificationNumber: CCCD,
-          email: 'x@y.vn',
+          email: 'x@example.com',
           signatureFields: [field],
         },
       ],
@@ -486,19 +486,19 @@ describe('business workflow', () => {
     expect(JSON.parse(String(form.get('steps')))).toEqual([
       {
         method: 'VNEID',
-        role: 'Người lao động',
+        role: 'Worker',
         identificationNumber: CCCD,
-        email: 'a@b.vn',
+        email: 'a@example.com',
         signatureFields: [field],
       },
       // CAS_ID carries its CCCD but no email; CASID_ORG never carries either.
       {
         method: 'CAS_ID',
-        role: 'Giám đốc',
+        role: 'Director',
         identificationNumber: '001099099999',
         signatureFields: [field],
       },
-      { method: 'CASID_ORG', role: 'Công ty', signatureFields: [field] },
+      { method: 'CASID_ORG', role: 'Company', signatureFields: [field] },
     ]);
     expect(form.get('flow')).toBe('SUBMIT');
     expect(form.get('templateKey')).toBe('hdld');
@@ -533,11 +533,11 @@ describe('business workflow', () => {
               { order: 2, method: 'CASID_ORG', status: 'ACTIVE' },
               {
                 order: 1,
-                role: 'Bên B',
+                role: 'Party B',
                 method: 'VNEID',
                 status: 'LOCKED',
                 signer: '001******345',
-                email: 'a***@b.vn',
+                email: 'a***@example.com',
                 locked: true,
               },
             ],
@@ -554,7 +554,7 @@ describe('business workflow', () => {
     expect(workflow?.steps[0]).toMatchObject({
       status: 'LOCKED',
       locked: true,
-      email: 'a***@b.vn',
+      email: 'a***@example.com',
       remoteSign: null,
     });
   });
@@ -660,7 +660,7 @@ describe('business workflow', () => {
           items: [
             {
               signRequestId: 's1',
-              documentName: 'HĐLĐ',
+              documentName: 'Employment contract',
               status: 'RUNNING',
               currentStep: 1,
               totalSteps: 2,
@@ -751,7 +751,7 @@ describe('request-status by signing link', () => {
           step: {
             order: 2,
             totalSteps: 3,
-            role: 'Bên B',
+            role: 'Party B',
             signer: '001******345',
             status: 'ACTIVE',
             linkExpiresAt: '2026-12-17T03:00:00.000Z',
@@ -925,13 +925,13 @@ describe('request-action REJECT (VNeID step)', () => {
   it('rejectStep posts the step id, CCCD and reason', async () => {
     nextResponse = () =>
       json({ requestId: 'r', requestAction: { signRequestId: 'wf-uuid-2', action: 'REJECT' } });
-    await provider().rejectStep('wf-uuid-2', CCCD, 'Sai thông tin');
+    await provider().rejectStep('wf-uuid-2', CCCD, 'Wrong details');
     expect(lastCall().url).toBe(`${BASE}esign/request-action`);
     expect(lastCall().body).toEqual({
       signRequestId: 'wf-uuid-2',
       action: 'REJECT',
       identificationNumber: CCCD,
-      reason: 'Sai thông tin',
+      reason: 'Wrong details',
     });
   });
 

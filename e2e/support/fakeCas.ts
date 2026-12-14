@@ -31,7 +31,7 @@ export const certificate = (patch: Partial<VneidCertificate> = {}): VneidCertifi
   ...patch,
 });
 
-/** 3 certificates, 1 expired -- TC-CN-004's CCCD. */
+/** 3 certificates, 1 expired: those of CCCD_WITH_CERT. */
 export const THREE_CERTS: VneidCertificate[] = [
   certificate(),
   certificate({ credentialId: 'cred-viettel', issuer: 'Viettel MySign', serialNumber: '5402****1111' }),
@@ -65,10 +65,10 @@ type Reply = { status: number; json: unknown; headers?: Record<string, string> }
 const maskCccd = (cccd: string) => (cccd.length === 12 ? `${cccd.slice(0, 3)}******${cccd.slice(-3)}` : null);
 const maskEmail = (email: string) => (email.includes('@') ? `${email[0]}***@${email.split('@')[1]}` : null);
 
-/** A review-list row (Mục 5). */
+/** A row of the business's review list. */
 export const reviewItem = (patch: Partial<ReviewItem> = {}): ReviewItem => ({
   signRequestId: `WF-${Math.random().toString(36).slice(2, 8)}`,
-  documentName: 'Hợp đồng lao động.pdf',
+  documentName: 'Employment contract.pdf',
   templateKey: 'employee_director_company',
   status: 'RUNNING',
   currentStep: 1,
@@ -109,7 +109,7 @@ export class FakeCas {
   /** The business workflow (after a sign/request with `steps`). */
   workflow: WorkflowView | null = null;
   private qrSeq = 0;
-  /** Mục 5: the review session -- PENDING until `confirmReview()`. */
+  /** The review session: PENDING until `confirmReview()`. */
   review = {
     status: 'PENDING',
     items: [] as ReviewItem[],
@@ -444,7 +444,7 @@ export function methodDialog(page: Page) {
   return page.getByRole('dialog', { name: 'Bạn muốn ký tài liệu này thế nào?' });
 }
 
-/** Upload -> "Tự ký qua VNeID" -> (optionally) place one box. */
+/** Upload -> sign personally via VNeID -> (optionally) place one box. */
 export async function startVneid(page: Page, { placeBox = true } = {}) {
   await uploadSample(page);
   const dialog = methodDialog(page);
@@ -461,7 +461,7 @@ export async function placeSignatureBox(page: Page) {
   await expect(page.getByText('Chữ ký #1').first()).toBeVisible();
 }
 
-/** Type a CCCD and press "Ký qua VNeID": checks credits + certificates and
+/** Type a CCCD and press "Sign via VNeID": checks credits + certificates and
  * opens what comes next (certificate picker or payment dialog). */
 export async function checkCccd(page: Page, cccd: string) {
   await page.locator('#vneid-cccd').fill(cccd);
@@ -488,7 +488,7 @@ export async function sendToVneid(page: Page) {
   await expect(page.getByText('Chờ xác nhận trên VNeID')).toBeVisible();
 }
 
-/** Upload -> "Trình ký qua VNeID". */
+/** Upload -> start a business workflow via VNeID. */
 export async function startBusiness(page: Page) {
   await uploadSample(page);
   const dialog = methodDialog(page);
@@ -522,12 +522,12 @@ export function businessSubmit(page: Page) {
   return page.getByRole('button', { name: 'Trình ký ngay' });
 }
 
-/** Picks a workflow template in "Mẫu quy trình" (default: `employee`, 1 signer). */
+/** Picks a workflow template (default: `employee`, 1 signer). */
 export async function selectTemplate(page: Page, key: 'employee' | 'employee_company' | 'employee_director_company') {
   await page.getByLabel('Mẫu quy trình').selectOption(key);
 }
 
-/** "Nhân viên - Giám đốc - Công ty" fully composed: 2 VNeID signers + the company, one box each. */
+/** The employee - director - company template fully composed: 2 VNeID signers + the company, one box each. */
 export async function composeFullWorkflow(page: Page) {
   await selectTemplate(page, 'employee_director_company');
   await fillSigner(page, 'Nhân viên', '001099012345', 'nld@example.com');

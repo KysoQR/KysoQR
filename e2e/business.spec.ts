@@ -12,10 +12,10 @@ import {
 } from './support/fakeCas';
 
 /**
- * "Doanh nghiệp · Trình ký qua VNeID", business side (TC-DN-*, TC-RUN-*).
- * Per the API (not the mockup): each VNeID signer needs an email (CAS emails
- * the link), there is no per-step link to copy, and the business name is
- * only known once it confirmed on Cas ID.
+ * Business signing workflows via VNeID, from the business's side. Following
+ * CAS's API: each VNeID signer needs an email (CAS emails the link), there is
+ * no per-step link to copy, and the business name is only known once it has
+ * confirmed on Cas ID.
  */
 
 let cas: FakeCas;
@@ -29,8 +29,8 @@ const boxLabels = (page: import('@playwright/test').Page) =>
     .locator('[data-field-label]')
     .evaluateAll((els) => els.map((el) => el.getAttribute('data-field-label')));
 
-test.describe('compose (TC-DN)', () => {
-  test('TC-DN-001/002 · 3 templates; default "Nhân viên ký"; signers in order, credits = VNeID signers', async ({
+test.describe('compose', () => {
+  test('3 templates, employee only by default; signers in order, credits = VNeID signers', async ({
     page,
   }) => {
     await startBusiness(page);
@@ -56,7 +56,7 @@ test.describe('compose (TC-DN)', () => {
     await expect(rows).toHaveCount(2);
   });
 
-  test('TC-DN-003 · each signer places boxes in their own color and label', async ({ page }) => {
+  test('each signer places boxes in their own color and label', async ({ page }) => {
     await startBusiness(page);
     await selectTemplate(page, 'employee_company');
     await signerRow(page, 'Nhân viên')
@@ -83,7 +83,7 @@ test.describe('compose (TC-DN)', () => {
     await expect(signerRow(page, 'Nhân viên').locator('img[data-method="VNEID"]')).toBeVisible();
   });
 
-  test('TC-DN-004 · reorder by drag and drop; the order is what is sent', async ({ page }) => {
+  test('reorder by drag and drop; the order is what is sent', async ({ page }) => {
     await startBusiness(page);
     await composeFullWorkflow(page);
     const rows = page.getByTestId('business-compose').getByRole('listitem');
@@ -98,7 +98,7 @@ test.describe('compose (TC-DN)', () => {
     expect(steps.map((s) => s.role)).toEqual(['Nhân viên', 'Công ty', 'Giám đốc']);
   });
 
-  test('TC-DN-005..008 · 2.2a: missing CCCD/email, duplicate CCCD, no box block the submit', async ({
+  test('a missing citizen ID or email, a duplicate citizen ID or a missing box blocks the submit', async ({
     page,
   }) => {
     await startBusiness(page);
@@ -126,7 +126,7 @@ test.describe('compose (TC-DN)', () => {
     await expect(businessDialog(page)).toBeVisible();
   });
 
-  test('TC-DN-009 · boxes placed before choosing the business flow go to the first signer', async ({
+  test('boxes placed before choosing the business flow go to the first signer', async ({
     page,
   }) => {
     await startBusiness(page);
@@ -142,7 +142,7 @@ test.describe('compose (TC-DN)', () => {
     await expect(page.locator('[data-field-label="Nhân viên"]')).toHaveCount(1);
   });
 
-  test('TC-DN-010/011 · submit sends steps + templateKey; QR 2.3 with countdown and credits', async ({
+  test('submit sends steps + templateKey; the confirmation QR shows a countdown and the credits', async ({
     page,
   }) => {
     await startBusiness(page);
@@ -177,7 +177,7 @@ test.describe('compose (TC-DN)', () => {
     expect(stored).not.toContain('nld@example.com');
   });
 
-  test('TC-DN-012 · QR expired → "Làm mới mã QR" asks CAS for a new one', async ({ page }) => {
+  test('an expired QR can be refreshed, asking CAS for a new one', async ({ page }) => {
     await startBusiness(page);
     await composeFullWorkflow(page);
     // The confirm QR comes back already expired.
@@ -220,7 +220,7 @@ test.describe('compose (TC-DN)', () => {
   });
 });
 
-test.describe('running (TC-RUN)', () => {
+test.describe('running', () => {
   async function submitted(page: import('@playwright/test').Page) {
     await startBusiness(page);
     await composeFullWorkflow(page);
@@ -228,7 +228,7 @@ test.describe('running (TC-RUN)', () => {
     await expect(businessDialog(page, 'Xác thực doanh nghiệp để trình ký')).toBeVisible();
   }
 
-  test('TC-RUN-001/002 · confirmed → "Đang ký 1/3", the company name, email sent to the first signer', async ({
+  test('confirmed → signing 1/3, the company name, email sent to the first signer', async ({
     page,
   }) => {
     await submitted(page);
@@ -243,13 +243,13 @@ test.describe('running (TC-RUN)', () => {
     await expect(dialog.locator('[data-step="1"]')).toContainText('Đã gửi link, chờ ký');
     await expect(dialog).toContainText('CCCD 001******345');
     await dialog.getByRole('button', { name: 'Đóng' }).click();
-    // The right pane keeps the status; "Xem thông tin ký" reopens it.
+    // The right pane keeps the status; "view signing details" reopens it.
     await expect(page.getByTestId('business-status')).toContainText('Đang ký 1/3');
     await page.getByRole('button', { name: 'Xem thông tin ký' }).click();
     await expect(dialog).toBeVisible();
   });
 
-  test('TC-RUN-005 · link locked → "Mở khoá" / "Tạo link mới"', async ({ page }) => {
+  test('a locked link can be unlocked or replaced with a new one', async ({ page }) => {
     await submitted(page);
     cas.confirmWorkflow();
     cas.setStep(1, { status: 'LOCKED', locked: true });
@@ -268,7 +268,7 @@ test.describe('running (TC-RUN)', () => {
     expect(cas.calls.actions).toEqual(['UNLOCK_LINK', 'NEW_LINK']);
   });
 
-  test('TC-RUN-003 · a signer who has Cas ID is notified in the app: no email, no link actions', async ({
+  test('a signer who has Cas ID is notified in the app: no email, no link actions', async ({
     page,
   }) => {
     await submitted(page);
@@ -286,7 +286,7 @@ test.describe('running (TC-RUN)', () => {
     await expect(dialog.locator('[data-step="2"] [data-channel]')).toHaveCount(0);
   });
 
-  test('TC-RUN-008 · a signer refuses → stopped; "Trình ký lại từ đầu" keeps the file, boxes and signers', async ({
+  test('a signer refuses → stopped; starting over keeps the file, boxes and signers', async ({
     page,
   }) => {
     await submitted(page);
@@ -306,14 +306,14 @@ test.describe('running (TC-RUN)', () => {
     await expect.poll(() => boxLabels(page)).toEqual(['Nhân viên', 'Giám đốc', 'Công ty']);
   });
 
-  test('TC-RUN-009 · cancel (with confirmation) → cancelled', async ({ page }) => {
+  test('cancel (with confirmation) → cancelled', async ({ page }) => {
     await submitted(page);
     cas.confirmWorkflow();
     const dialog = businessDialog(page, 'Trạng thái trình ký');
     await expect(dialog).toContainText('Đang ký 1/3', { timeout: 15_000 });
     await dialog.getByRole('button', { name: 'Huỷ yêu cầu' }).click();
     await expect(dialog).toContainText('Người chưa ký sẽ không ký được nữa.');
-    // The confirmation's "Đóng" (the dialog header's X is labelled "Đóng" too).
+    // The confirmation's "Close" button (the dialog header's X is labelled "Close" too).
     await expect(dialog.getByRole('button').filter({ hasText: /^Đóng$/ })).toBeVisible();
     await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click();
     expect(cas.calls.actions).toEqual(['CANCEL']);
@@ -325,7 +325,7 @@ test.describe('running (TC-RUN)', () => {
     await expect(page.getByTestId('business-status')).not.toContainText('Chờ tới lượt');
   });
 
-  test('TC-RUN-010 · everyone signed → the signed file opens, listed as "Trình ký"', async ({
+  test('everyone signed → the signed file opens, listed as a business workflow', async ({
     page,
   }) => {
     await submitted(page);
@@ -338,7 +338,7 @@ test.describe('running (TC-RUN)', () => {
     expect(recent).toContain('"provider":"BUSINESS"');
   });
 
-  test('TC-RUN-011 · F5 while waiting comes back to the QR, nothing submitted twice', async ({
+  test('F5 while waiting comes back to the QR, nothing submitted twice', async ({
     page,
   }) => {
     await submitted(page);

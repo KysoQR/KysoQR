@@ -17,7 +17,7 @@ import { isTimeoutError } from '../fetchWithTimeout';
 
 export const NO_STORE = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 
-/** VNeID only accepts a 12-digit CCCD (no 9-digit CMND). */
+/** VNeID only accepts a 12-digit CCCD (citizen ID), not the old 9-digit CMND ID card. */
 export const CCCD_PATTERN = /^\d{12}$/;
 
 /** The CCCD with spaces stripped (the UI groups it 4-4-4), or null if it is

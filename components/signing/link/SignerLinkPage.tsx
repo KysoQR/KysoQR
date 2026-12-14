@@ -43,14 +43,14 @@ const postLink = (path: string, linkToken: string, identificationNumber: string)
     body: JSON.stringify({ linkToken, identificationNumber }),
   });
 
-/** "Hợp đồng 2" → "Hợp đồng 2.pdf"; no name → a generic one. */
+/** "Contract 2" → "Contract 2.pdf"; no name → a generic one. */
 function pdfFileName(documentName: string | null | undefined): string {
   const name = (documentName ?? '').trim();
   if (!name) return 'tai-lieu.pdf';
   return /\.pdf$/i.test(name) ? name : `${name}.pdf`;
 }
 
-/** A 200 PDF response → the ready file state (with an object URL for "Tải về"). */
+/** A 200 PDF response → the ready file state (with an object URL for "Download"). */
 async function readyFile(res: Response, name: string): Promise<LinkFileState> {
   const blob = new Blob([await res.arrayBuffer()], { type: 'application/pdf' });
   return { kind: 'ready', file: new File([blob], name, { type: 'application/pdf' }), url: URL.createObjectURL(blob) };
@@ -59,7 +59,7 @@ async function readyFile(res: Response, name: string): Promise<LinkFileState> {
 /**
  * `/s/{linkToken}/` -- the link CAS emails to a VNeID signer of a business
  * workflow (signers with no Cas ID account). Opening the page calls nothing
- * (mail scanners open links before people do). The signer types their CCCD:
+ * (mail scanners open links before people do). The signer types their CCCD (citizen ID):
  *
  * 1. POST /api/sign/link checks it is this step's signer and says what the
  *    link is for -- `SIGN` (their turn) or `DOWNLOAD` (workflow done);
@@ -124,7 +124,7 @@ export function SignerLinkPage({ linkToken }: { linkToken: string }) {
     }
   }, [cccd, fileName, linkToken, setFile, t, viewForError]);
 
-  /** "Xem tài liệu" (or Enter) pressed twice: open the link once. */
+  /** "View document" (or Enter) pressed twice: open the link once. */
   const submitLock = useInFlight();
 
   const submit = useCallback(async () => {
@@ -143,7 +143,7 @@ export function SignerLinkPage({ linkToken }: { linkToken: string }) {
         setView({ kind: 'form', error: t('signLink.error.network') });
         return;
       }
-      // The link is open: fetch its PDF (again on "Thử lại").
+      // The link is open: fetch its PDF (again on "Try again").
       await loadFile();
     } finally {
       submitLock.end();

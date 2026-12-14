@@ -204,7 +204,7 @@ paths:
                   description: |
                     Business workflow: JSON array of 1–10 steps in signing order (schema `WorkflowStepInput`). Box coordinates as in `signatureFields`.
                     With `steps`, `signatureFields` is not required. Not combined with `provider`.
-                  example: '[{"method":"VNEID","role":"Người lao động","identificationNumber":"001099012345","email":"a@example.com","signatureFields":[{"page":1,"xRatio":0.08,"yRatio":0.78,"widthRatio":0.34,"heightRatio":0.1}]},{"method":"CASID_ORG","role":"Công ty","signatureFields":[{"page":1,"xRatio":0.56,"yRatio":0.78,"widthRatio":0.34,"heightRatio":0.1}]}]'
+                  example: '[{"method":"VNEID","role":"Employee","identificationNumber":"001099012345","email":"a@example.com","signatureFields":[{"page":1,"xRatio":0.08,"yRatio":0.78,"widthRatio":0.34,"heightRatio":0.1}]},{"method":"CASID_ORG","role":"Company","signatureFields":[{"page":1,"xRatio":0.56,"yRatio":0.78,"widthRatio":0.34,"heightRatio":0.1}]}]'
                 templateKey:
                   type: string
                   maxLength: 64
@@ -268,6 +268,7 @@ paths:
                   value: { error: INVALID_LANGUAGE, message: 'language must be "vi" or "en"' }
                 workflow_signer_not_found:
                   summary: A CAS_ID step's citizen ID has no Cas ID account
+                  description: '`message` is in Vietnamese, as the API returns it; branch on `error`.'
                   value: { error: WORKFLOW_SIGNER_NOT_FOUND, message: 'Không tìm thấy CCCD này trên Cas ID.' }
                 no_file:
                   summary: Missing file
@@ -622,9 +623,9 @@ paths:
               example:
                 mode: SIGN
                 signRequestId: 0e7a5c2b-3f4d-4b8a-9c1e-2d3f4a5b6c7d-2
-                documentName: Hop dong lao dong 2026
-                business: { name: CONG TY DEMO, taxCode: '0312345678' }
-                step: { order: 2, totalSteps: 3, role: Nguoi lao dong, signer: '001******345', status: ACTIVE, linkExpiresAt: '2026-12-17T03:00:00.000Z', orgIdSigned: null, signatureFields: [{ page: 1, xRatio: 0.05, yRatio: 0.8, widthRatio: 0.4, heightRatio: 0.08, fieldType: SIGNATURE }] }
+                documentName: Employment contract 2026
+                business: { name: DEMO COMPANY LTD, taxCode: '0312345678' }
+                step: { order: 2, totalSteps: 3, role: Employee, signer: '001******345', status: ACTIVE, linkExpiresAt: '2026-12-17T03:00:00.000Z', orgIdSigned: null, signatureFields: [{ page: 1, xRatio: 0.05, yRatio: 0.8, widthRatio: 0.4, heightRatio: 0.08, fieldType: SIGNATURE }] }
                 workflowStatus: RUNNING
                 remoteSign: { status: NOT_SENT, sentAt: null, expiresAt: null, errorCode: null, sendCount: 0, maxSends: 5, canSend: true }
         '400':
@@ -636,6 +637,7 @@ paths:
               examples:
                 mismatch:
                   summary: SIGN_LINK_SIGNER_MISMATCH
+                  description: '`message` is CAS''s own Vietnamese text ("Wrong citizen ID. 2 tries left"); branch on `error`.'
                   value: { error: SIGN_LINK_SIGNER_MISMATCH, message: Số CCCD không đúng. Còn 2 lần thử }
           x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH]
         '404':
@@ -723,6 +725,7 @@ paths:
               examples:
                 mismatch:
                   summary: SIGN_LINK_SIGNER_MISMATCH
+                  description: '`message` is CAS''s own Vietnamese text ("Citizen ID does not match. 2 tries left."); branch on `error`.'
                   value: { error: SIGN_LINK_SIGNER_MISMATCH, message: CCCD không khớp. Còn 2 lần thử. }
           x-error-codes: [INVALID_JSON, INVALID_LINK_TOKEN, INVALID_IDENTIFICATION_NUMBER, SIGN_LINK_SIGNER_MISMATCH]
         '404':
@@ -771,7 +774,7 @@ paths:
       operationId: lookupSignLinkCertificates
       summary: Look up the step signer's VNeID certificates (sign link page)
       description: |
-        Step 1 of VNeID signing on the `/s/{linkToken}/` page when `mode = SIGN`. The server finds the step id from `linkToken` + CCCD
+        Step 1 of VNeID signing on the `/s/{linkToken}/` page when `mode = SIGN`. The server finds the step id from `linkToken` + CCCD (citizen ID)
         (`POST /esign/request-status`), then calls `POST /esign/certs/lookup` with `signRequestId` = step id. The browser never sends the
         step id; one sent in the body is ignored. No credit check (the business already paid). `lookupId` is valid for 15 minutes; only
         certificates with `selectable = true` can be chosen.
@@ -1854,6 +1857,7 @@ components:
           examples:
             credit_required:
               summary: No credit
+              description: '`message` is in Vietnamese, as the API returns it; branch on `error`.'
               value: { error: VNEID_CREDIT_REQUIRED, message: Số CCCD này chưa có lượt ký. Vui lòng mua lượt trước. }
       x-error-codes: [VNEID_CREDIT_REQUIRED]
     VneidLookupExpired:
@@ -1874,6 +1878,7 @@ components:
           examples:
             busy:
               summary: VNeID busy
+              description: '`message` is in Vietnamese, as the API returns it; branch on `error`.'
               value: { error: VNEID_PROVIDER_BUSY, message: Hệ thống VNeID đang bận. Vui lòng thử lại sau ít phút. }
       x-error-codes: [VNEID_PROVIDER_BUSY]
 
@@ -2277,7 +2282,7 @@ components:
           type: string
         name:
           type: string
-          example: Lượt ký VNeID
+          example: VNeID signing credit
         unitPrice:
           type: integer
           description: Price per credit (VND, 8% VAT included).
@@ -2375,7 +2380,7 @@ components:
         holderName:
           type: [string, 'null']
           description: Masked holder name.
-          example: NGUYỄN *** AN
+          example: NGUYEN *** AN
         issuer:
           type: [string, 'null']
           description: Issuer.

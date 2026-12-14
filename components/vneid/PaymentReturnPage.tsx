@@ -20,7 +20,7 @@ import {
   notifyOrderUpdated,
 } from '@/lib/vneid/pendingOrder';
 
-/** Polled for ~5 minutes (lib/polling.ts), then "Cập nhật trạng thái". */
+/** Polled for ~5 minutes (lib/polling.ts), then "Refresh status". */
 const POLL_MS = 3000;
 
 type View =
@@ -30,7 +30,7 @@ type View =
 
 /**
  * Where payOS sends the buyer back (`/vneid/payment-return/`, or
- * `/vneid/payment-return/cancelled/` after "Huỷ"). Usually a separate tab --
+ * `/vneid/payment-return/cancelled/` after "Cancel"). Usually a separate tab --
  * the payment link opens in one -- so the signing tab is still there with
  * the document: this page shows the order's result, tells that tab to
  * re-check at once (`storage` event). (No "close this tab": a browser
@@ -40,7 +40,7 @@ type View =
  * tabs), not from payOS's query string: payOS's ids are not CAS's orderId,
  * and nothing in the URL is trusted. Without a stored order (other browser,
  * storage cleared) it just explains that a paid credit is already on the
- * CCCD.
+ * CCCD (citizen ID).
  */
 export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }) {
   const { t } = useTranslation();
@@ -102,7 +102,7 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
     };
   }, [load, takePoll]);
 
-  /** "Cập nhật trạng thái": one read of the order. */
+  /** "Refresh status": one read of the order. */
   const refreshOnce = async () => {
     const pending = getPendingOrder();
     if (!pending || !refreshLock.start()) return;

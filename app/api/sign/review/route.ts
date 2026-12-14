@@ -4,7 +4,7 @@ import { NO_STORE, casProviderOrResponse, vneidCasErrorResponse } from '@/lib/vn
 export const runtime = 'nodejs';
 
 /**
- * POST /api/sign/review -- start "Yêu cầu đã trình ký": a QR (valid 3
+ * POST /api/sign/review -- start a "Submitted requests" review: a QR (valid 3
  * minutes, `qrExpiresAt`) a member of the business scans with Cas ID to
  * open the list of business workflows it has submitted through KysoQR.
  * Then poll `POST /api/sign/review/list` until it is CONFIRMED.

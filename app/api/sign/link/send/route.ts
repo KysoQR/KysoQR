@@ -55,7 +55,7 @@ export async function POST(request: Request): Promise<Response> {
       { headers: NO_STORE }
     );
   } catch (error) {
-    // CAS refused this send: keep its own code for tracing (never the CCCD).
+    // CAS refused this send: keep its own code for tracing (never the CCCD, i.e. the citizen ID).
     // Unhandled failures are logged by vneidCasErrorResponse.
     const refused = (): void => {
       if (error instanceof CasESignError) {

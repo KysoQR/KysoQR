@@ -32,11 +32,11 @@ function leftRatio(remaining: number | null): number {
 /**
  * Right pane while a VNeID round is out (replaces the Cas ID QR popup +
  * SigningStatusPane -- VNeID has no QR, the request is pushed to the app):
- * - 1.5: a compact countdown card in the pane; the full guide (ring, the 3
- *   steps in the VNeID app, "Đóng") is
+ * - waiting: a compact countdown card in the pane; the full guide (ring, the 3
+ *   steps in the VNeID app, "Close") is
  *   a popup that opens by itself on every send and can be reopened;
- * - 1.10 (`expired`): the window passed -- the popup closes and the pane
- *   offers "Gửi lại", labelled free or with its credit cost.
+ * - `expired`: the window passed -- the popup closes and the pane
+ *   offers "Send again", labelled free or with its credit cost.
  * When the countdown hits 0 the wizard re-polls; CAS decides what is next.
  */
 export function VneidWaitingPane({
@@ -57,7 +57,7 @@ export function VneidWaitingPane({
   /** The certificate chosen for this round; null after a reload from history. */
   certificate: VneidCertSummary | null;
   remoteSign: RemoteSignState | null;
-  /** 1.10: expired but resendable. */
+  /** The confirmation window expired but the request can be sent again. */
   expired: boolean;
   /** The action in flight, if any. */
   action: VneidAction | null;
@@ -81,7 +81,7 @@ export function VneidWaitingPane({
       ? t('vneid.waiting.sending')
       : t('signStatus.pending');
 
-  // Open on mount and again on each new send (resend after 1.10).
+  // Open on mount and again on each new send (a resend after it expired).
   const sendKey = remoteSign?.sendCount ?? 0;
   const [guideOpen, setGuideOpen] = useState(true);
   const [openedForSend, setOpenedForSend] = useState(sendKey);
@@ -201,7 +201,7 @@ export function VneidWaitingPane({
   );
 }
 
-/** Who is signing: the masked CCCD and the chosen certificate. */
+/** Who is signing: the masked CCCD (citizen ID) and the chosen certificate. */
 function SignerInfoCard({
   maskedCccd,
   certificate,

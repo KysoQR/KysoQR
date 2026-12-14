@@ -27,7 +27,7 @@ const STATUS: SignLinkStatus = {
   step: {
     order: 2,
     totalSteps: 3,
-    role: 'Người lao động',
+    role: 'Worker',
     signer: '001******345',
     status: 'ACTIVE',
     linkExpiresAt: '2026-12-17T03:00:00.000Z',
