@@ -147,6 +147,7 @@ Kiến trúc được thiết kế sẵn cho mô hình này: server hoàn toàn 
 | Lint       | `npm run lint`      |
 | Format     | `npm run format`    |
 | Type-check | `npm run typecheck` |
+| End-to-end | `npm run test:e2e` (Playwright; tự chạy `next dev` với CAS giả lập, hoặc đặt `E2E_BASE_URL` để chạy trên server khác) |
 
 ## Đóng góp / quy tắc làm việc
 
@@ -155,6 +156,8 @@ Quy tắc cố định khi đóng góp code (Definition of Done, khi nào bật 
 ## License
 
 Phát hành theo giấy phép **MIT** — xem [`LICENSE`](LICENSE).
+
+Logo của bên thứ ba (nhà cung cấp chứng thư số, VNeID, Cas ID) là nhãn hiệu của chủ sở hữu và **không** thuộc giấy phép MIT; xem [`public/brand/SOURCES.md`](public/brand/SOURCES.md).
 
 ## Trạng thái
 
@@ -170,3 +173,17 @@ CAS_ESIGN_API_KEY=a0e6d612-b34e-11f1-a10d-02cf4c5ff398
 ```
 
 Lưu ý: đây là các key **trial** dùng chung để bạn dùng thử ngay. Nếu muốn sử dụng để ký thật hằng ngày hoặc đóng gói thành sản phẩm production, cần truy cập trang https://cas.so/ để được cấp key riêng.
+
+### Biến tuỳ chọn
+
+| Biến | Khi nào cần đặt |
+| --- | --- |
+| `TRUSTED_IP_HEADER` | Chạy sau reverse proxy (VPS): header mà proxy **ghi đè** bằng IP client, ví dụ `x-real-ip` (xem `deploy/nginx.conf.example`). Rate limit chỉ đọc IP client từ header này. Không đặt và không chạy trên Cloudflare thì dùng phần tử cuối của `X-Forwarded-For` và ghi cảnh báo vào log. |
+| `PUBLIC_BASE_URL` | Origin công khai của site (ví dụ `https://kysoqr.com`), dùng để tạo URL quay về của payOS khi mua lượt ký VNeID. Không đặt thì dùng origin của chính request. |
+| `NEXT_PUBLIC_VNEID_ENABLED` | `1` để bật ký VNeID, trình ký doanh nghiệp và trang `/requests/`. Đọc lúc build: đổi giá trị thì build lại. |
+
+### Bật ký VNeID
+
+1. Đề nghị CAS cấp scope `esign:vneid` cho client của bạn (scope `esign` chỉ đủ cho ký qua Cas ID).
+2. Đăng ký `{PUBLIC_BASE_URL}/vneid/payment-return/` làm redirect URI của client với CAS: payOS đưa người mua lượt ký VNeID quay về địa chỉ này.
+3. Đặt `NEXT_PUBLIC_VNEID_ENABLED=1` rồi build lại.

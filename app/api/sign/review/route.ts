@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
  * POST /api/sign/review -- start "Yêu cầu đã trình ký": a QR (valid 3
  * minutes, `qrExpiresAt`) a member of the business scans with Cas ID to
  * open the list of business workflows it has submitted through KysoQR.
- * Then poll `GET /api/sign/review/{reviewToken}` until it is CONFIRMED.
+ * Then poll `POST /api/sign/review/list` until it is CONFIRMED.
  * Proxies CAS `POST /esign/request-status` with `review = true`.
  */
 export async function POST(request: Request): Promise<Response> {

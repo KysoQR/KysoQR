@@ -31,7 +31,7 @@ const lookup = await import('./certs/lookup/route');
 const lookupById = await import('./certs/lookup/[lookupId]/route');
 const action = await import('../sign/action/route');
 const review = await import('../sign/review/route');
-const reviewList = await import('../sign/review/[reviewToken]/route');
+const reviewList = await import('../sign/review/list/route');
 
 const CCCD = '001099012345';
 let ip = 0;
@@ -322,32 +322,39 @@ describe('POST /api/sign/review', () => {
   });
 });
 
-describe('GET /api/sign/review/{reviewToken}', () => {
+describe('POST /api/sign/review/list', () => {
   const TOKEN = 'tok-1234567890abcdef';
 
   it('forwards the token and page', async () => {
     const list = { reviewToken: TOKEN, status: 'CONFIRMED', total: 0, page: 2, items: [] };
     fake.getReview = vi.fn(async () => list);
-    const res = await read(await reviewList.GET(get(`/api/sign/review/${TOKEN}?page=2`), params({ reviewToken: TOKEN })));
+    const res = await read(await reviewList.POST(postJson('/api/sign/review/list', { reviewToken: TOKEN, page: 2 })));
     expect(res).toEqual({ status: 200, body: { review: list } });
     expect(cas.getReview).toHaveBeenCalledWith(TOKEN, 2);
   });
 
   it.each([
-    ['short', '1', 'INVALID_REVIEW_TOKEN'],
-    [TOKEN, '0', 'INVALID_PAGE'],
+    ['short', 1, 'INVALID_REVIEW_TOKEN'],
+    [TOKEN, 0, 'INVALID_PAGE'],
     [TOKEN, 'abc', 'INVALID_PAGE'],
   ])('%s page=%s → 400 %s', async (token, page, code) => {
     fake.getReview = vi.fn();
-    const res = await read(await reviewList.GET(get(`/api/sign/review/${token}?page=${page}`), params({ reviewToken: token })));
+    const res = await read(await reviewList.POST(postJson('/api/sign/review/list', { reviewToken: token, page })));
     expect(res).toMatchObject({ status: 400, body: { error: code } });
     expect(cas.getReview).not.toHaveBeenCalled();
   });
 
   it('expired token → 404 REVIEW_TOKEN_INVALID', async () => {
     fake.getReview = vi.fn(async () => Promise.reject(casError(400, 'E_SIGN_REVIEW_TOKEN_INVALID')));
-    const res = await read(await reviewList.GET(get(`/api/sign/review/${TOKEN}`), params({ reviewToken: TOKEN })));
+    const res = await read(await reviewList.POST(postJson('/api/sign/review/list', { reviewToken: TOKEN })));
     expect(res).toMatchObject({ status: 404, body: { error: 'REVIEW_TOKEN_INVALID' } });
+  });
+
+  it('takes the token only from the body, never the URL', async () => {
+    fake.getReview = vi.fn();
+    const res = await read(await reviewList.POST(postJson(`/api/sign/review/list?reviewToken=${TOKEN}`, {})));
+    expect(res).toMatchObject({ status: 400, body: { error: 'INVALID_REVIEW_TOKEN' } });
+    expect(cas.getReview).not.toHaveBeenCalled();
   });
 });
 

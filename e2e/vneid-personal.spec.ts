@@ -237,7 +237,7 @@ test('waiting screen: countdown, VNeID steps, no QR; F5 keeps it without a new r
   // Sending opens the guide popup: intro, the VNeID steps and the countdown.
   const guide = page.getByRole('dialog', { name: 'Chờ xác nhận trên VNeID' });
   await expect(
-    guide.getByText('Yêu cầu ký đã được gửi tới ứng dụng VNeID của CCCD 0790 **** 0678.')
+    guide.getByText('Yêu cầu ký đã được gửi tới ứng dụng VNeID của CCCD 079******678.')
   ).toBeVisible();
   await expect(guide.getByText('Mở thông báo yêu cầu ký số.')).toBeVisible();
   await expect(guide.getByText(/^[45]:\d\d$/)).toBeVisible();
@@ -248,7 +248,7 @@ test('waiting screen: countdown, VNeID steps, no QR; F5 keeps it without a new r
   await expect(page.getByText('Xác nhận trên VNeID để ký').first()).toBeVisible();
   // Nothing more than the masked CCCD is kept in the tab.
   expect(await page.evaluate(() => sessionStorage.getItem('kysoqr.vneidCccd'))).toBe(
-    '0790 **** 0678'
+    '079******678'
   );
 
   await page.reload();

@@ -34,7 +34,7 @@ async function openPayment(page: Page) {
 
 test('order form: quantity, total, optional VAT invoice checked before sending', async ({ page }) => {
   const dialog = await openPayment(page);
-  await expect(dialog.getByText('Cho CCCD 0790 **** 0678')).toBeVisible();
+  await expect(dialog.getByText('Cho CCCD 079******678')).toBeVisible();
   // Packages: 1 / 5 / 10 credits at the CAS unit price (no discount), or custom.
   const packages = dialog.getByRole('radio');
   await expect(packages).toHaveText([

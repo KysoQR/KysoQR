@@ -23,7 +23,7 @@ Quy tắc **cố định** — bắt buộc tuân thủ mỗi khi hiện thực 
 2. `npm test` pass toàn bộ — không skip/xoá test để né lỗi.
 3. `npm run lint` và `npm run typecheck` sạch — không lỗi, không warning mới phát sinh.
 4. Đã tự tay chạy `npm run dev` và thử thật luồng UI ↔ API liên quan (không chỉ dựa vào unit test) — vì đây là 1 app gộp cả FE/BE, unit test không thay thế được việc bấm thử trên trình duyệt.
-5. Không hardcode secret/API key, không đặt default value cho endpoint/key nội bộ nào trong source (CAS credential, v.v. — bắt buộc qua env, thiếu thì fail rõ ràng). Ngoại lệ có chủ đích: Root CA certificate trong `lib/trustStore/roots/` — đây là dữ liệu công khai (không phải secret), cố ý bundle trong repo thay vì qua env (xem README ở đó), không tính là vi phạm quy tắc này.
+5. Không hardcode secret/API key, không đặt default value cho endpoint/key nội bộ nào trong source (CAS credential, v.v. — bắt buộc qua env, thiếu thì fail rõ ràng). Ngoại lệ có chủ đích: Root CA certificate trong `lib/trustStore/roots/` và intermediate CA trong `lib/trustStore/intermediates/` — đây là dữ liệu công khai (không phải secret), cố ý bundle trong repo thay vì qua env (xem README ở đó), không tính là vi phạm quy tắc này.
 
 ## Quy tắc chia nhỏ việc & Plan Mode
 

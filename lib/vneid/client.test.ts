@@ -8,6 +8,7 @@ import {
   NO_CERT_RECHECK_MS,
   noCertWindowStart,
   formatVnd,
+  httpsUrlOrNull,
   isCompleteCccd,
   linkStepEndedKey,
   linkStepError,
@@ -142,9 +143,19 @@ describe('certificate summary', () => {
   });
 });
 
+describe('httpsUrlOrNull', () => {
+  it('keeps absolute https URLs only', () => {
+    expect(httpsUrlOrNull('https://pay.payos.vn/web/abc')).toBe('https://pay.payos.vn/web/abc');
+    expect(httpsUrlOrNull('http://pay.payos.vn/web/abc')).toBeNull();
+    expect(httpsUrlOrNull('javascript:alert(1)')).toBeNull();
+    expect(httpsUrlOrNull('/relative')).toBeNull();
+    expect(httpsUrlOrNull(null)).toBeNull();
+  });
+});
+
 describe('maskCccd', () => {
   it('hides the middle 4 digits', () => {
-    expect(maskCccd('001234567890')).toBe('0012 **** 7890');
+    expect(maskCccd('001234567890')).toBe('001******890');
     expect(maskCccd('123')).toBe('');
   });
 });

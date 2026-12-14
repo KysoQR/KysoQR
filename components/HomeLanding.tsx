@@ -457,7 +457,7 @@ export function HomeLanding({
             {VNEID_SIGNING_ENABLED && (
               <p className="mt-3 text-center text-sm">
                 <Link
-                  href="/yeu-cau/"
+                  href="/requests/"
                   className="inline-flex items-center gap-1.5 font-semibold text-primary-strong hover:underline"
                 >
                   <Icon icon="lucide:building-2" className="h-4 w-4" />

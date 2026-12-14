@@ -47,7 +47,7 @@ const ms = (iso: string | null | undefined): number | null => {
 };
 
 /**
- * Mục 5 · "Yêu cầu đã trình ký" (`/yeu-cau/`): a business reviews the
+ * Mục 5 · "Yêu cầu đã trình ký" (`/requests/`): a business reviews the
  * workflows it submitted. Someone authorized scans a QR with Cas ID
  * (3 minutes), then the list opens for a limited session ("Phiên còn
  * mm:ss"); when that ends the page asks to scan again. The review token
@@ -94,9 +94,10 @@ export function ReviewRequestsPage() {
   /** One page of the list; `null` on an expired session (view switches). */
   const fetchPage = useCallback(
     async (reviewToken: string, page: number): Promise<ReviewList | null> => {
-      const res = await vneidFetch<{ review?: ReviewList }>(
-        `/api/sign/review/${encodeURIComponent(reviewToken)}?page=${page}`
-      );
+      const res = await postJson<{ review?: ReviewList }>('/api/sign/review/list', {
+        reviewToken,
+        page,
+      });
       if (res.status === 404 || res.data.error === 'REVIEW_TOKEN_INVALID') {
         setView({ kind: 'expired' });
         return null;

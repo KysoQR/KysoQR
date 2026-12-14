@@ -1122,7 +1122,7 @@ paths:
       summary: Create a QR to review submitted workflows
       description: |
         Calls CAS `POST /esign/request-status` with `review = true`. Returns a `reviewToken` and a QR (valid 3 minutes) for a member of the business
-        to scan with the Cas ID app; then poll `GET /api/sign/review/{reviewToken}` until `status = CONFIRMED`.
+        to scan with the Cas ID app; then poll `POST /api/sign/review/list` until `status = CONFIRMED`.
 
         Rate limit: 10 requests / 60 seconds per IP.
 
@@ -1152,8 +1152,8 @@ paths:
         '503':
           $ref: '#/components/responses/VneidProviderBusy'
 
-  /api/sign/review/{reviewToken}:
-    get:
+  /api/sign/review/list:
+    post:
       tags: [Business workflow]
       operationId: getBusinessReview
       summary: List submitted workflows
@@ -1161,24 +1161,27 @@ paths:
         Calls CAS `POST /esign/request-status` with `reviewToken` (+ `page`). Not yet confirmed on Cas ID → only `reviewToken`, `status = PENDING`.
         Confirmed → `status = CONFIRMED`, `sessionExpiresAt` (the review session), `business`, `total`, `page`, `items` (newest first, 50 per page).
 
+        The token goes in the JSON body, never in the URL: it opens the business's whole list, so it must not end up in access logs or caches.
+
         Rate limit: 60 requests / 60 seconds per IP.
 
-        Source: `app/api/sign/review/[reviewToken]/route.ts`.
-      parameters:
-        - name: reviewToken
-          in: path
-          required: true
-          description: '`reviewToken` from `POST /api/sign/review` (16–64 characters).'
-          schema:
-            type: string
-        - name: page
-          in: query
-          required: false
-          description: Page, starting at 1.
-          schema:
-            type: integer
-            minimum: 1
-            default: 1
+        Source: `app/api/sign/review/list/route.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reviewToken]
+              properties:
+                reviewToken:
+                  type: string
+                  description: '`reviewToken` from `POST /api/sign/review` (16–64 characters).'
+                page:
+                  type: integer
+                  minimum: 1
+                  default: 1
+                  description: Page, starting at 1.
       responses:
         '200':
           description: The review session state and, once confirmed, the list.
@@ -1191,12 +1194,12 @@ paths:
                   review:
                     $ref: '#/components/schemas/ReviewList'
         '400':
-          description: Malformed `reviewToken` or `page`.
+          description: Not a JSON object body, or a malformed `reviewToken` or `page`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
-          x-error-codes: [INVALID_REVIEW_TOKEN, INVALID_PAGE]
+          x-error-codes: [INVALID_JSON, INVALID_REVIEW_TOKEN, INVALID_PAGE]
         '404':
           description: The review session does not exist or has expired — create a new QR.
           content:

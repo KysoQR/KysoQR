@@ -6,6 +6,7 @@ import {
 } from './recentSignatures';
 import { clearAllStoredPdfs, pruneSignedPdfs } from './signedPdfStore';
 import { clearSigningSession, migrateLegacyLocalStorage } from './signingSessionStorage';
+import { forgetVneidOrder } from './vneid/pendingOrder';
 
 /**
  * Housekeeping for everything the app keeps in this browser: the recent
@@ -36,6 +37,7 @@ export async function cleanupBrowserStorage(): Promise<void> {
 export async function clearBrowserHistory(): Promise<void> {
   clearRecentSignatures();
   clearSigningSession();
+  forgetVneidOrder();
   migrateLegacyLocalStorage();
   await clearAllStoredPdfs();
 }

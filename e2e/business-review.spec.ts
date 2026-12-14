@@ -26,9 +26,9 @@ const ITEMS = [
   }),
 ];
 
-/** Opens /yeu-cau/, waits for the QR, then confirms on "Cas ID". */
+/** Opens /requests/, waits for the QR, then confirms on "Cas ID". */
 async function openConfirmed(page: Page, total?: number) {
-  await page.goto('/yeu-cau/');
+  await page.goto('/requests/');
   await expect(page.getByRole('heading', { name: 'Quét mã bằng Cas ID để xem lại' })).toBeVisible({
     timeout: 60_000,
   });
@@ -40,7 +40,7 @@ test('TC-XL-001 · entry points: header item and the home page link', async ({ p
   await page.goto('/');
   await expect(
     page.getByRole('link', { name: 'Doanh nghiệp đã trình ký? Xem lại yêu cầu đã trình' })
-  ).toHaveAttribute('href', '/yeu-cau/');
+  ).toHaveAttribute('href', '/requests/');
   await expect(
     page
       .getByRole('navigation', { name: 'Primary' })
@@ -51,7 +51,7 @@ test('TC-XL-001 · entry points: header item and the home page link', async ({ p
 test('TC-XL-002/003 · QR → confirmed on Cas ID → list with business, session timer and tabs', async ({
   page,
 }) => {
-  await page.goto('/yeu-cau/');
+  await page.goto('/requests/');
   await expect(page.getByRole('heading', { name: 'Quét mã bằng Cas ID để xem lại' })).toBeVisible({
     timeout: 60_000,
   });

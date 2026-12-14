@@ -1,7 +1,7 @@
 'use client';
 
 import '@/lib/i18n/init';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
@@ -49,6 +49,8 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
   const takePoll = pollBudget.take;
   const [refreshing, setRefreshing] = useState(false);
   const refreshLock = useInFlight();
+  /** Set by a 429: how long the next automatic poll waits instead of POLL_MS. */
+  const backoffMsRef = useRef(0);
 
   const load = useCallback(async (orderId: string): Promise<CreditOrder | null> => {
     try {
@@ -57,6 +59,7 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
       );
       if (res.ok && res.data.order) return res.data.order;
       if (res.status === 404) clearPendingOrder();
+      if (res.status === 429) backoffMsRef.current = (res.retryAfterSeconds ?? 10) * 1000;
       return null;
     } catch {
       return null;
@@ -72,6 +75,7 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
     }
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastStatus: string | null = null;
     const tick = async () => {
       const order = await load(pending.orderId);
       if (stopped) return;
@@ -79,10 +83,17 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
         setView((current) => (current.kind === 'order' ? current : { kind: 'unknown' }));
       } else {
         setView({ kind: 'order', order });
-        notifyOrderUpdated();
+        // Only a change is news for the signing tab: notifying on every
+        // tick made it poll again each time, on top of its own loop.
+        if (order.status !== lastStatus) {
+          lastStatus = order.status;
+          notifyOrderUpdated();
+        }
         if (SETTLED_ORDER_STATUSES.has(order.status)) return;
       }
-      if (takePoll()) timer = setTimeout(() => void tick(), POLL_MS);
+      const delay = Math.max(POLL_MS, backoffMsRef.current);
+      backoffMsRef.current = 0;
+      if (takePoll()) timer = setTimeout(() => void tick(), delay);
     };
     void tick();
     return () => {

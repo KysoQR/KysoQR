@@ -90,6 +90,17 @@ export function clearPendingOrder(): void {
   }
 }
 
+/** "Clear history": drop every VNeID order key this app keeps in the browser,
+ * including the cross-tab event marker. */
+export function forgetVneidOrder(): void {
+  clearPendingOrder();
+  try {
+    local()?.removeItem(ORDER_EVENT_KEY);
+  } catch {
+    // non-critical
+  }
+}
+
 /** Tell the other tabs (the signing tab) to re-check the order now. */
 export function notifyOrderUpdated(): void {
   try {

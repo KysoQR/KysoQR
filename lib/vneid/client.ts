@@ -110,6 +110,18 @@ export function postJson<T = Record<string, unknown>>(url: string, body: unknown
   });
 }
 
+/** `url` if it is an absolute https URL, else null. The payOS checkout link
+ * comes from the backend and becomes a clickable link: anything that is not
+ * https (`javascript:`, `data:`, plain http) is never rendered. */
+export function httpsUrlOrNull(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).protocol === 'https:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The `remoteSign` statuses after which nothing more will happen on VNeID's side. */
 const ENDED_REMOTE_STATUSES = new Set(['REJECTED', 'FAILED', 'CANCELLED']);
 
@@ -181,11 +193,12 @@ export function formatCountdown(totalSeconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** "001234567890" -> "0012 **** 7890": what the waiting screen shows (and
- * what is kept in sessionStorage) -- enough to recognise, not the full CCCD. */
+/** "001234567890" -> "001******890": what the waiting screen shows (and
+ * what is kept in sessionStorage) -- enough to recognise, not the full CCCD.
+ * Same shape and the same 6 hidden digits as the masks CAS returns. */
 export function maskCccd(digits: string): string {
   const value = cccdDigits(digits);
-  return value.length === 12 ? `${value.slice(0, 4)} **** ${value.slice(8)}` : '';
+  return value.length === 12 ? `${value.slice(0, 3)}******${value.slice(9)}` : '';
 }
 
 /** The i18n key for a failed /api/vneid/* or /api/sign/request call. */

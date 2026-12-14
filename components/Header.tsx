@@ -57,8 +57,8 @@ const NAV_ITEMS: {
   // Mục 5: a business reviews the workflows it submitted (VNeID flag only).
   {
     key: 'requests',
-    href: '/yeu-cau/',
-    matchPath: '/yeu-cau',
+    href: '/requests/',
+    matchPath: '/requests',
     kickerKey: 'nav.requestsKicker',
     labelKey: 'nav.requestsLabel',
   },

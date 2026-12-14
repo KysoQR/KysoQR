@@ -12,6 +12,7 @@ import type { CreditOrder, CreditOrderInvoice, CreditPricing } from '@/lib/cas/C
 import {
   formatCountdown,
   formatVnd,
+  httpsUrlOrNull,
   maskCccd,
   postJson,
   vneidErrorKey,
@@ -130,6 +131,7 @@ export function VneidPaymentDialog({
   const orderId = order?.orderId ?? null;
   const settled = order ? SETTLED_ORDER_STATUSES.has(order.status) : false;
   const transferNote = useMemo(() => vietQrNote(order?.qrCode), [order?.qrCode]);
+  const checkoutHref = httpsUrlOrNull(order?.checkoutUrl);
 
   const showOrder = useCallback((next: CreditOrder) => {
     if (SETTLED_ORDER_STATUSES.has(next.status)) clearPendingOrder();
@@ -141,12 +143,19 @@ export function VneidPaymentDialog({
     );
   }, []);
 
+  /** Polls never overlap, and a 429 pauses them for its Retry-After. */
+  const pollInFlightRef = useRef(false);
+  const pollPausedUntilRef = useRef(0);
+
   const fetchOrder = useCallback(
     async (id: string): Promise<CreditOrder | null> => {
       const res = await vneidFetch<{ order?: CreditOrder }>(
         `/api/vneid/credits/orders/${encodeURIComponent(id)}`
       );
       if (res.ok && res.data.order) return res.data.order;
+      if (res.status === 429) {
+        pollPausedUntilRef.current = Date.now() + (res.retryAfterSeconds ?? 10) * 1000;
+      }
       if (res.status === 404) {
         clearPendingOrder();
         setState({ kind: 'form' });
@@ -184,12 +193,15 @@ export function VneidPaymentDialog({
   }, [state.kind, cccd, fetchOrder, showOrder]);
 
   const pollOnce = useCallback(async () => {
-    if (!orderId) return;
+    if (!orderId || pollInFlightRef.current || Date.now() < pollPausedUntilRef.current) return;
+    pollInFlightRef.current = true;
     try {
       const found = await fetchOrder(orderId);
       if (found) showOrder(found);
     } catch (err) {
       console.warn('[vneid:order] poll request failed', err);
+    } finally {
+      pollInFlightRef.current = false;
     }
   }, [orderId, fetchOrder, showOrder]);
 
@@ -587,9 +599,9 @@ export function VneidPaymentDialog({
                   : t('vneid.payment.waiting')}
               </p>
               <div className="mt-3 flex w-full flex-col gap-2">
-                {order.checkoutUrl && (
+                {checkoutHref && (
                   <a
-                    href={order.checkoutUrl}
+                    href={checkoutHref}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90"

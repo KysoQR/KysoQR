@@ -395,14 +395,14 @@ export class FakeCas {
       });
     });
 
-    await page.route('**/api/sign/review/*', (route) => {
-      const url = new URL(route.request().url());
-      const pageNo = Number(url.searchParams.get('page') ?? '1');
+    await page.route('**/api/sign/review/list', (route) => {
+      const body = (route.request().postDataJSON() ?? {}) as { reviewToken?: string; page?: number };
+      const pageNo = body.page ?? 1;
       this.calls.reviewPages.push(pageNo);
       const once = this.nextReviewReply;
       this.nextReviewReply = null;
       if (once) return json(route, once);
-      const token = decodeURIComponent(url.pathname.split('/').pop() ?? '');
+      const token = body.reviewToken ?? '';
       if (this.review.status !== 'CONFIRMED') {
         return route.fulfill({
           json: { review: { reviewToken: token, status: 'PENDING', sessionExpiresAt: null, business: null, total: 0, page: pageNo, items: [] } },
