@@ -1,7 +1,7 @@
 /**
  * Bounds what `/api/verify/upload` can cost the server, per process:
  * at most `maxConcurrent` verifications run at once (each holds a PDF of up
- * to 20MB plus its parsing and certificate downloads) and each answer comes
+ * to 10MB plus its parsing and certificate downloads) and each answer comes
  * within `deadlineMs`. A slot is given back only when the work itself ends,
  * even after its caller got the timeout answer -- so a burst of slow files
  * can never stack up more work than `maxConcurrent`.

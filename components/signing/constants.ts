@@ -2,7 +2,7 @@ import { CAS_MAX_FILE_BYTES } from '@/lib/documentName';
 
 /** Ported verbatim from x-sign-web/src/components/signing/constants.ts.
  * Upload cap for *verifying* a PDF (`/api/verify/upload`). */
-export const MAX_UPLOAD_SIZE_MB = 20;
+export const MAX_UPLOAD_SIZE_MB = 10;
 
 /** Upload cap for *signing*: CAS rejects anything larger, so the signing UI
  * uses this instead of `MAX_UPLOAD_SIZE_MB` -- derived from the same constant

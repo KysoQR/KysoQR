@@ -1661,7 +1661,7 @@ paths:
               examples:
                 too_large:
                   summary: File over 20 MiB (checked before INVALID_PDF)
-                  value: { error: FILE_TOO_LARGE, message: File exceeds the 20MB limit }
+                  value: { error: FILE_TOO_LARGE, message: File exceeds the 10MB limit }
                 invalid_pdf:
                   summary: Not a PDF
                   value: { error: INVALID_PDF, message: Uploaded file is not a valid PDF }

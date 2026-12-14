@@ -1661,7 +1661,7 @@ paths:
               examples:
                 too_large:
                   summary: File lớn hơn 20 MiB (kiểm tra trước INVALID_PDF)
-                  value: { error: FILE_TOO_LARGE, message: File exceeds the 20MB limit }
+                  value: { error: FILE_TOO_LARGE, message: File exceeds the 10MB limit }
                 invalid_pdf:
                   summary: File không phải PDF
                   value: { error: INVALID_PDF, message: Uploaded file is not a valid PDF }
