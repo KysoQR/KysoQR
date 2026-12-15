@@ -206,6 +206,168 @@
     "helperScan": "Người ký quét mã QR bằng ứng dụng Cas ID và chấp thuận quyền ký.",
     "helperDone": "Mở hoặc tải về PDF đã ký để lưu trữ và chia sẻ."
   },
+  "guides": {
+    "common": {
+      "open": "Xem hướng dẫn từng bước",
+      "showApp": "Xem hướng dẫn trên app",
+      "hideApp": "Ẩn hướng dẫn",
+      "next": "Tiếp",
+      "back": "Quay lại",
+      "done": "Xong",
+      "restart": "Xem lại từ đầu",
+      "stepOf": "Bước {{n}}/{{total}}",
+      "goToStep": "Đến bước {{n}}",
+      "swipeHint": "Vuốt hoặc dùng phím ← → để chuyển bước"
+    },
+    "vneidRegister": {
+      "title": "Đăng ký chứng thư số trên VNeID",
+      "phases": {
+        "login": "Đăng nhập VNeID và chọn Dịch vụ khác",
+        "register": "Chọn Chứng thư chữ ký số và Đăng ký mới",
+        "provider": "Chọn nhà phát hành chứng thư chữ ký số",
+        "create": "Xác nhận thông tin và tạo chứng thư số",
+        "activate": "Kích hoạt chứng thư số",
+        "check": "Kiểm tra chứng thư số và quay lại KySoQR.com"
+      },
+      "steps": {
+        "s1": {
+          "title": "Mở Dịch vụ khác",
+          "body": "Mở app VNeID, tại màn hình chính bấm “Dịch vụ khác”."
+        },
+        "s2": {
+          "title": "Chọn Chứng thư chữ ký số",
+          "body": "Trong danh sách dịch vụ, chọn “Chứng thư chữ ký số”."
+        },
+        "s3": {
+          "title": "Vào mục đăng ký",
+          "body": "Chọn “Đăng ký chứng thư chữ ký số”."
+        },
+        "s4": {
+          "title": "Bắt đầu đăng ký",
+          "body": "Bấm nút “Đăng ký chứng thư chữ ký số”."
+        },
+        "s5": {
+          "title": "Chọn nhà phát hành",
+          "body": "Chọn một nhà phát hành chứng thư số, ví dụ Viettel MySign."
+        },
+        "s6": {
+          "title": "Đồng ý điều khoản",
+          "body": "Xem gói cước miễn phí 12 tháng, rồi tích ô đồng ý điều khoản sử dụng."
+        },
+        "s7": {
+          "title": "Tiếp tục",
+          "body": "Bấm “Tiếp tục” để sang bước chia sẻ thông tin."
+        },
+        "s8": {
+          "title": "Kiểm tra thông tin chia sẻ",
+          "body": "VNeID liệt kê các thông tin sẽ chia sẻ cho nhà phát hành. Kéo xuống để xem hết."
+        },
+        "s9": {
+          "title": "Xác nhận chia sẻ",
+          "body": "Tích ô “Tôi đã đọc và hiểu rõ…”, rồi bấm “Xác nhận”."
+        },
+        "s10": {
+          "title": "Nhập passcode",
+          "body": "Nhập passcode VNeID của bạn để xác thực."
+        },
+        "s11": {
+          "title": "Tạo yêu cầu thành công",
+          "body": "Bấm “Điều hướng ngay” để chuyển sang Cổng ký số tập trung."
+        },
+        "s12": {
+          "title": "Chờ tạo chứng thư số",
+          "body": "Hệ thống đang tạo chứng thư số, thường chỉ mất vài giây."
+        },
+        "s13": {
+          "title": "Kích hoạt chứng thư số",
+          "body": "Kiểm tra thông tin chứng thư số, rồi bấm “Xác nhận kích hoạt ngay”."
+        },
+        "s14": {
+          "title": "Kích hoạt thành công",
+          "body": "Chứng thư số đã được kích hoạt."
+        },
+        "s15": {
+          "title": "Xem chứng thư đã đăng ký",
+          "body": "Vào “Chứng thư chữ ký số” → “Chứng thư chữ ký số đã đăng ký”."
+        },
+        "s16": {
+          "title": "Chứng thư đang hoạt động",
+          "body": "Trạng thái “Hoạt động” là dùng được để ký. Quay lại KySoQR và bấm “Kiểm tra lại”."
+        }
+      }
+    },
+    "vneidSign": {
+      "title": "Xác nhận ký trên app VNeID",
+      "steps": {
+        "s1": {
+          "title": "Mở Thông báo",
+          "body": "Mở app VNeID và vào tab “Thông báo”."
+        },
+        "s2": {
+          "title": "Chọn yêu cầu ký số",
+          "body": "Bấm vào thông báo “Xác nhận yêu cầu ký số” mới nhất."
+        },
+        "s3": {
+          "title": "Đồng ý chia sẻ",
+          "body": "Kiểm tra thông tin, tích ô “Tôi đã đọc và hiểu rõ…”."
+        },
+        "s4": {
+          "title": "Xác nhận chia sẻ",
+          "body": "Bấm “Xác nhận chia sẻ” để ký tài liệu."
+        },
+        "s5": {
+          "title": "Ký thành công",
+          "body": "Quay lại KySoQR, tài liệu đã ký sẽ hiện ra trong giây lát."
+        }
+      }
+    },
+    "casidBusiness": {
+      "title": "Xác thực trình ký trên Cas ID",
+      "phases": {
+        "scan": "Quét mã QR",
+        "confirm": "Chọn doanh nghiệp và xác nhận",
+        "track": "Theo dõi trình tự ký"
+      },
+      "steps": {
+        "s1": {
+          "title": "Mở máy quét",
+          "body": "Mở app Cas ID bằng tài khoản doanh nghiệp, bấm tab “Cấp quyền”."
+        },
+        "s2": {
+          "title": "Quét mã QR",
+          "body": "Đưa mã QR trình ký đang hiện trên KySoQR vào giữa khung quét."
+        },
+        "s3": {
+          "title": "Chọn doanh nghiệp",
+          "body": "Chọn doanh nghiệp trình ký. Nếu hết lượt, bấm “Mua thêm lượt”."
+        },
+        "s4": {
+          "title": "Xác nhận trình ký",
+          "body": "Chọn doanh nghiệp còn lượt trình ký, rồi bấm “Xác nhận”."
+        },
+        "s5": {
+          "title": "Nhập mã PIN",
+          "body": "Nhập mã PIN đăng nhập Cas ID và bấm “Xác nhận”."
+        },
+        "s6": {
+          "title": "Đã gửi cho người ký",
+          "body": "Tài liệu bắt đầu được gửi cho người ký. Mỗi người ký qua VNeID dùng 1 lượt trình ký."
+        },
+        "s7": {
+          "title": "Theo dõi yêu cầu",
+          "body": "Trong danh sách yêu cầu trình ký, chọn một yêu cầu để xem chi tiết."
+        },
+        "s8": {
+          "title": "Xem trạng thái",
+          "body": "Xem bước hiện tại và người đang được chờ ký."
+        },
+        "s9": {
+          "title": "Theo dõi trình tự ký",
+          "body": "Bước đã ký có dấu tích xanh, bước tiếp theo hiện “đang chờ ký”."
+        }
+      }
+    }
+  },
   "common": {
     "upload": "Tải lên",
     "uploading": "Đang tải…",
@@ -553,6 +715,7 @@
     },
     "noCert": {
       "title": "Bạn chưa có chứng thư số trên VNeID.",
+      "hint": "Làm theo hướng dẫn trên ứng dụng VNeID để đăng ký chứng thư số, sau đó bấm Kiểm tra lại.",
       "body": "Hướng dẫn đăng ký chứng thư số trên VNeID:",
       "stepLabel": "B{{n}}:",
       "step1": "Mở ứng dụng VNeID",
@@ -587,8 +750,7 @@
       "step3": "Xác nhận và nhập mã PIN chữ ký số.",
       "sending": "Đang gửi tới VNeID…",
       "processing": "Đã xác nhận, đang hoàn tất ký…",
-      "remaining": "còn lại",
-      "sendCount": "Lần gửi {{count}}/{{max}}"
+      "remaining": "còn lại"
     },
     "expired": {
       "title": "Hết thời gian chờ xác nhận",
@@ -796,7 +958,7 @@
       "expiresIn": "Mã hết hạn sau {{time}}",
       "expired": "Mã QR đã hết hạn.",
       "refresh": "Làm mới mã QR",
-      "credits": "Lượt cần dùng: {{count}} lượt · trừ trên Cas ID của doanh nghiệp",
+      "credits": "Lượt cần dùng: {{count}} lượt",
       "waiting": "Đang chờ doanh nghiệp xác nhận…"
     },
     "workflowStatus": {

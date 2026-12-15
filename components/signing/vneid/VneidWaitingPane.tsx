@@ -14,6 +14,7 @@ import {
 } from '@/lib/vneid/client';
 import { providerLogo } from '@/lib/vneid/providerLogo';
 import { useCountdown } from './useCountdown';
+import { GuideStepperInline } from '../GuideStepper';
 
 /** CAS gives the person 5 minutes per send; used to size the ring / bar. */
 const WINDOW_SECONDS = 5 * 60;
@@ -119,44 +120,11 @@ export function VneidWaitingPane({
           <p className="mt-1.5 text-text-secondary">{t('vneid.expired.body')}</p>
         </div>
       ) : (
-        <div className="rounded-xl border border-gray-200 bg-white px-3.5 py-3">
-          <div className="flex items-center justify-between gap-3">
-            <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-text-main">
-              {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-              <img src="/brand/vneid.svg" alt="" className="h-4 w-4 shrink-0" />
-              <span className="truncate">{t('vneid.waiting.compactTitle')}</span>
-            </span>
-            {remaining === null ? (
-              <ButtonSpinner />
-            ) : (
-              <span className="font-mono text-xl font-semibold tabular-nums text-text-main">
-                {formatCountdown(remaining)}
-              </span>
-            )}
-          </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-            <div
-              className="h-full rounded-full bg-primary transition-[width] duration-1000 ease-linear"
-              style={{ width: `${leftRatio(remaining) * 100}%` }}
-            />
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-            <span className="flex min-w-0 items-center gap-1.5 text-text-secondary">
-              <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-500" />
-              <span className="truncate">{statusText}</span>
-            </span>
-            {!showGuide && (
-              <button
-                type="button"
-                onClick={() => setGuideOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary-strong hover:underline"
-              >
-                <Icon icon="lucide:book-open" className="h-3.5 w-3.5" />
-                {t('vneid.waiting.showGuide')}
-              </button>
-            )}
-          </div>
-        </div>
+        <VneidWaitingCard
+          remaining={remaining}
+          statusText={statusText}
+          onShowGuide={showGuide ? null : () => setGuideOpen(true)}
+        />
       )}
 
       {(maskedCccd || certificate) && (
@@ -190,7 +158,6 @@ export function VneidWaitingPane({
       {showGuide && (
         <WaitingGuideDialog
           maskedCccd={maskedCccd}
-          remoteSign={remoteSign}
           remaining={remaining}
           statusText={statusText}
           actionError={actionError}
@@ -198,6 +165,63 @@ export function VneidWaitingPane({
         />
       )}
     </>
+  );
+}
+
+/** The compact "waiting for VNeID" card in the right pane: countdown, its
+ * bar, the status and "Show guide" (reopens the popup). Also the sign link
+ * page's. */
+export function VneidWaitingCard({
+  remaining,
+  statusText,
+  onShowGuide,
+}: {
+  /** Seconds left; null = not known yet (a spinner). */
+  remaining: number | null;
+  statusText: string;
+  /** null hides "Show guide" (the popup is open). */
+  onShowGuide: (() => void) | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div data-testid="vneid-waiting-card" className="rounded-xl border border-gray-200 bg-white px-3.5 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-text-main">
+          {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+          <img src="/brand/vneid.svg" alt="" className="h-4 w-4 shrink-0" />
+          <span className="truncate">{t('vneid.waiting.compactTitle')}</span>
+        </span>
+        {remaining === null ? (
+          <ButtonSpinner />
+        ) : (
+          <span className="font-mono text-xl font-semibold tabular-nums text-text-main">
+            {formatCountdown(remaining)}
+          </span>
+        )}
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
+        <div
+          className="h-full rounded-full bg-primary transition-[width] duration-1000 ease-linear"
+          style={{ width: `${leftRatio(remaining) * 100}%` }}
+        />
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+        <span className="flex min-w-0 items-center gap-1.5 text-text-secondary">
+          <span className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-500" />
+          <span className="truncate">{statusText}</span>
+        </span>
+        {onShowGuide && (
+          <button
+            type="button"
+            onClick={onShowGuide}
+            className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary-strong hover:underline"
+          >
+            <Icon icon="lucide:book-open" className="h-3.5 w-3.5" />
+            {t('vneid.waiting.showGuide')}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -259,15 +283,12 @@ export function SignerInfoCard({
 /** The centered countdown + 3-step guide popup; also used by the sign link page. */
 export function WaitingGuideDialog({
   maskedCccd,
-  remoteSign,
   remaining,
   statusText,
   actionError,
   onClose,
 }: {
   maskedCccd: string | null;
-  /** Only what the popup reads. */
-  remoteSign: Pick<Partial<RemoteSignState>, 'sendCount' | 'maxSends'> | null;
   remaining: number | null;
   statusText: string;
   actionError: string | null;
@@ -278,6 +299,9 @@ export function WaitingGuideDialog({
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
+  /** The in-app screenshots guide: folded away until asked for, then it
+   * opens on the right (below on phones). */
+  const [appGuideOpen, setAppGuideOpen] = useState(false);
 
   return createPortal(
     <div
@@ -294,7 +318,11 @@ export function WaitingGuideDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[92vh] w-full max-w-sm flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+      <div
+        className={`flex max-h-[92vh] w-full max-w-sm flex-col overflow-hidden rounded-2xl bg-white shadow-xl ${
+          appGuideOpen ? 'sm:w-auto sm:max-w-[min(92vw,64rem)]' : ''
+        }`}
+      >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-5 py-3">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50">
@@ -321,91 +349,111 @@ export function WaitingGuideDialog({
           </button>
         </div>
 
-        <div role="status" className="overflow-y-auto overscroll-contain px-5 py-4 text-sm">
-          <div className="flex flex-col items-center">
-            {remaining === null ? (
-              // Not sent yet (or CAS hasn't given the deadline): a loading ring,
-              // the countdown appears once the send went through.
-              <div className="relative h-32 w-32" data-testid="vneid-waiting-loading">
-                <svg viewBox="0 0 120 120" className="h-32 w-32 animate-spin" aria-hidden="true">
-                  <circle cx="60" cy="60" r={RING_RADIUS} fill="none" strokeWidth="7" className="stroke-gray-100" />
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r={RING_RADIUS}
-                    fill="none"
-                    strokeWidth="7"
-                    strokeLinecap="round"
-                    className="stroke-primary"
-                    strokeDasharray={`${RING_LENGTH * 0.25} ${RING_LENGTH}`}
-                  />
-                </svg>
-                <div className="absolute inset-0 flex items-center justify-center">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-                  <img src="/brand/vneid.svg" alt="" className="h-10 w-10 opacity-80" />
+        {/* The waiting side (countdown, steps, its buttons); once opened, the
+            in-app guide goes right of it (below it on phones). */}
+        <div
+          className={`flex flex-col overflow-y-auto overscroll-contain px-5 py-4 text-sm ${
+            appGuideOpen ? 'sm:grid sm:grid-cols-[300px_auto] sm:items-start sm:gap-6' : ''
+          }`}
+        >
+          {appGuideOpen && (
+            <GuideStepperInline
+              guide="vneidSign"
+              phoneClassName="w-[clamp(180px,calc((92vh-300px)*0.45),300px)]"
+              className="order-last mt-4 sm:mt-0"
+            />
+          )}
+          <div role="status" className="min-w-0">
+            <div className="flex flex-col items-center">
+              {remaining === null ? (
+                // Not sent yet (or CAS hasn't given the deadline): a loading ring,
+                // the countdown appears once the send went through.
+                <div className="relative h-32 w-32" data-testid="vneid-waiting-loading">
+                  <svg viewBox="0 0 120 120" className="h-32 w-32 animate-spin" aria-hidden="true">
+                    <circle cx="60" cy="60" r={RING_RADIUS} fill="none" strokeWidth="7" className="stroke-gray-100" />
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r={RING_RADIUS}
+                      fill="none"
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      className="stroke-primary"
+                      strokeDasharray={`${RING_LENGTH * 0.25} ${RING_LENGTH}`}
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+                    <img src="/brand/vneid.svg" alt="" className="h-10 w-10 opacity-80" />
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <div className="relative h-32 w-32">
-                <svg viewBox="0 0 120 120" className="h-32 w-32 -rotate-90" aria-hidden="true">
-                  <circle cx="60" cy="60" r={RING_RADIUS} fill="none" strokeWidth="7" className="stroke-gray-100" />
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r={RING_RADIUS}
-                    fill="none"
-                    strokeWidth="7"
-                    strokeLinecap="round"
-                    className="stroke-primary transition-[stroke-dashoffset] duration-1000 ease-linear"
-                    strokeDasharray={RING_LENGTH}
-                    strokeDashoffset={RING_LENGTH * (1 - leftRatio(remaining))}
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="font-mono text-2xl font-semibold tabular-nums text-text-main">
-                    {formatCountdown(remaining)}
+              ) : (
+                <div className="relative h-32 w-32">
+                  <svg viewBox="0 0 120 120" className="h-32 w-32 -rotate-90" aria-hidden="true">
+                    <circle cx="60" cy="60" r={RING_RADIUS} fill="none" strokeWidth="7" className="stroke-gray-100" />
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r={RING_RADIUS}
+                      fill="none"
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      className="stroke-primary transition-[stroke-dashoffset] duration-1000 ease-linear"
+                      strokeDasharray={RING_LENGTH}
+                      strokeDashoffset={RING_LENGTH * (1 - leftRatio(remaining))}
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="font-mono text-2xl font-semibold tabular-nums text-text-main">
+                      {formatCountdown(remaining)}
+                    </span>
+                    <span className="text-[11px] text-text-muted">{t('vneid.waiting.remaining')}</span>
+                  </div>
+                </div>
+              )}
+              <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-amber-700">
+                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-amber-500" />
+                {statusText}
+              </p>
+            </div>
+
+            <ol className="mt-4 space-y-2.5 rounded-xl bg-gray-50 px-4 py-3">
+              {STEPS.map((n) => (
+                <li key={n} className="flex items-start gap-2.5 text-sm text-text-main">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[11px] font-semibold text-text-secondary ring-1 ring-gray-200">
+                    {n}
                   </span>
-                  <span className="text-[11px] text-text-muted">{t('vneid.waiting.remaining')}</span>
-                </div>
+                  <span>{t(`vneid.waiting.step${n}`)}</span>
+                </li>
+              ))}
+            </ol>
+
+            {actionError && (
+              <div role="alert" className="mt-3 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text">
+                {t(actionError)}
               </div>
             )}
-            <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-amber-700">
-              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-amber-500" />
-              {statusText}
-              {remoteSign?.sendCount && remoteSign.maxSends ? (
-                <span className="font-normal text-text-muted">
-                  · {t('vneid.waiting.sendCount', { count: remoteSign.sendCount, max: remoteSign.maxSends })}
-                </span>
-              ) : null}
-            </p>
-          </div>
 
-          <ol className="mt-4 space-y-2.5 rounded-xl bg-gray-50 px-4 py-3">
-            {STEPS.map((n) => (
-              <li key={n} className="flex items-start gap-2.5 text-sm text-text-main">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[11px] font-semibold text-text-secondary ring-1 ring-gray-200">
-                  {n}
-                </span>
-                <span>{t(`vneid.waiting.step${n}`)}</span>
-              </li>
-            ))}
-          </ol>
-
-          {actionError && (
-            <div role="alert" className="mt-3 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-text">
-              {t(actionError)}
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => setAppGuideOpen((open) => !open)}
+                aria-expanded={appGuideOpen}
+                data-testid="vneid-app-guide-toggle"
+                className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-primary bg-white px-4 text-sm font-semibold text-primary-strong transition hover:bg-primary/5"
+              >
+                <Icon icon={appGuideOpen ? 'lucide:panel-right-close' : 'lucide:smartphone'} className="h-4 w-4" />
+                {appGuideOpen ? t('guides.common.hideApp') : t('guides.common.showApp')}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-primary/90"
+              >
+                {t('common.close')}
+              </button>
             </div>
-          )}
-        </div>
-
-        <div className="grid shrink-0 grid-cols-1 gap-2 border-t border-gray-100 px-5 py-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-primary/90"
-          >
-            {t('common.close')}
-          </button>
+          </div>
         </div>
       </div>
     </div>,
