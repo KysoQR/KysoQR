@@ -18,6 +18,11 @@ const ORDER_CCCD_KEY = 'kysoqr.vneidOrderCccd';
 /** Written (a timestamp) by the return page: other tabs re-poll on its `storage` event. */
 export const ORDER_EVENT_KEY = 'kysoqr.vneidOrderEvent';
 
+/** Kept this long past its payment deadline: a transfer made just before it
+ * can be confirmed after it, and a paid order must not be forgotten before
+ * someone (dialog, return page, home page) has read its final status. */
+export const PENDING_ORDER_GRACE_MS = 30 * 60 * 1000;
+
 export interface PendingOrder {
   orderId: string;
   /** Payment deadline (ISO); null = unknown. */
@@ -49,7 +54,8 @@ export function savePendingOrder(order: PendingOrder, cccd: string): void {
   }
 }
 
-/** The stored order, or null (none, malformed, or past its deadline -- then it is cleared). */
+/** The stored order, or null (none, malformed, or past its deadline plus
+ * PENDING_ORDER_GRACE_MS -- then it is cleared). */
 export function getPendingOrder(now = Date.now()): PendingOrder | null {
   try {
     const raw = local()?.getItem(PENDING_ORDER_KEY);
@@ -60,7 +66,7 @@ export function getPendingOrder(now = Date.now()): PendingOrder | null {
     if (typeof v.orderId !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(v.orderId)) return null;
     const expiredAt = typeof v.expiredAt === 'string' ? v.expiredAt : null;
     const deadline = expiredAt ? new Date(expiredAt).getTime() : NaN;
-    if (Number.isFinite(deadline) && now > deadline) {
+    if (Number.isFinite(deadline) && now > deadline + PENDING_ORDER_GRACE_MS) {
       clearPendingOrder();
       return null;
     }

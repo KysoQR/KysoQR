@@ -27,6 +27,8 @@ import { getSignedPdf, saveSignedPdf } from '@/lib/signedPdfStore';
 import { cleanupBrowserStorage, clearBrowserHistory } from '@/lib/browserHistory';
 import { SESSION_KEYS, removeSessionItem, setSessionItem } from '@/lib/signingSessionStorage';
 import { useInFlight } from '@/lib/useInFlight';
+import { getPaymentDraft } from '@/lib/signingDraft';
+import { checkDraftOrder } from '@/lib/vneid/draftOrderStatus';
 
 const SUPPORTED_FILE_FORMATS = ['PDF'];
 const HOME_STEP_KEYS = ['upload', 'place', 'sign', 'download'] as const;
@@ -80,9 +82,21 @@ export function HomeLanding({
         : t(`home.steps.${key}.title`),
   }));
   const [recentSignatures, setRecentSignatures] = useState<RecentSignature[]>([]);
+  /** This tab's VNeID round left while buying credits (lib/signingDraft.ts):
+   * shown first -- "Awaiting payment", or "Paid · continue signing" once its
+   * order is paid (the payment is then kept, see checkDraftOrder); a click
+   * goes back to it. */
+  const [paymentDraft, setPaymentDraft] = useState<{ name: string; paid: boolean } | null>(null);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRecentSignatures(getRecentSignatures());
+    const draft = getPaymentDraft();
+    if (draft) {
+      setPaymentDraft({ name: draft.name, paid: false });
+      void checkDraftOrder(draft.cccd).then((status) =>
+        setPaymentDraft((current) => (current ? { ...current, paid: status === 'paid' } : current))
+      );
+    }
     // Housekeeping on every visit: drop entries past the 30-minute TTL, pending
     // rounds whose QR expired, expired download keys, and PDFs nothing
     // refers to any more (lib/browserHistory.ts).
@@ -95,6 +109,7 @@ export function HomeLanding({
     setConfirmingClear(false);
     setRecentDownloadError(null);
     setRecentSignatures([]);
+    setPaymentDraft(null);
   };
   const [recentDownloadError, setRecentDownloadError] = useState<string | null>(null);
   const [downloadingCode, setDownloadingCode] = useState<string | null>(null);
@@ -235,7 +250,7 @@ export function HomeLanding({
               <HeaderSteps steps={homeSteps} currentStepIndex={0} allLabelsFrom="md" />
             </div>
 
-            {recentSignatures.length > 0 && (
+            {(recentSignatures.length > 0 || paymentDraft !== null) && (
               <div className="mt-7">
                 {/* Label, then (same row, wrapping below it on phones) where
                     these are kept and the way to clear them. */}
@@ -285,6 +300,46 @@ export function HomeLanding({
                 {/* Phones: one swipeable row instead of 5 stacked chips
                     pushing the upload card down; wraps centred from sm up. */}
                 <div className="-mx-4 mt-2.5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 sm:pb-0">
+                  {paymentDraft !== null && (
+                    <div
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-white py-1.5 pl-3.5 pr-3.5 text-xs font-medium text-text-secondary shadow-sm ${
+                        paymentDraft.paid ? 'border-emerald-200' : 'border-amber-200'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        data-testid="home-payment-draft"
+                        onClick={onResumePending}
+                        disabled={openingCode !== null}
+                        title={`${paymentDraft.name} · ${t(
+                          paymentDraft.paid
+                            ? 'home.recentSignatures.paidContinue'
+                            : 'home.recentSignatures.awaitingPayment'
+                        )}`}
+                        className="inline-flex items-center gap-1.5 text-primary-strong hover:underline disabled:cursor-wait"
+                      >
+                        <Icon
+                          icon={paymentDraft.paid ? 'lucide:circle-check' : 'lucide:hourglass'}
+                          className={`h-3.5 w-3.5 shrink-0 ${paymentDraft.paid ? 'text-emerald-600' : 'text-amber-600'}`}
+                        />
+                        <span className="max-w-[130px] truncate">{paymentDraft.name}</span>
+                        <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-px text-[10px] font-semibold text-red-600">
+                          {t('vneid.recentBadge')}
+                        </span>
+                        <span
+                          className={`shrink-0 whitespace-nowrap text-[11px] font-semibold ${
+                            paymentDraft.paid ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {t(
+                            paymentDraft.paid
+                              ? 'home.recentSignatures.paidContinue'
+                              : 'home.recentSignatures.awaitingPayment'
+                          )}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                   {recentSignatures.map((entry) => {
                     // A round still waiting for the signer: clock + "Đang chờ
                     // ký", no download (nothing signed yet). Click resumes it.

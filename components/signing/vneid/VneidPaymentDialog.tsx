@@ -20,6 +20,7 @@ import {
 } from '@/lib/vneid/client';
 import {
   clearPaidOrder,
+  savePaidOrder,
   saveCreditToken,
 } from '@/lib/vneid/creditToken';
 import {
@@ -158,6 +159,10 @@ export function VneidPaymentDialog({
   const checkoutHref = httpsUrlOrNull(order?.checkoutUrl);
 
   const showOrder = useCallback((next: CreditOrder) => {
+    // PAID: remembered (3 days) before the pending order is dropped, so
+    // leaving before the token is fetched below still lets the signing
+    // panel fetch it later (lib/vneid/creditToken.ts).
+    if (next.status === 'PAID') savePaidOrder(next.orderId);
     if (SETTLED_ORDER_STATUSES.has(next.status)) clearPendingOrder();
     // Same order as on screen (most polls): keep the state, no re-render.
     setState((prev) =>
@@ -260,6 +265,21 @@ export function VneidPaymentDialog({
       window.removeEventListener('storage', onStorage);
     };
   }, [orderId, settled, pollOnce, takePoll]);
+
+  // Waiting for the payment, or paid but its token not saved yet: the
+  // browser asks before the tab is closed or left. A reload comes back here
+  // anyway (lib/signingDraft.ts), but a closed tab loses this tab's draft
+  // and the CCCD the order was made for.
+  const paidTokenPending = order?.status === 'PAID' && tokenState.kind !== 'ready';
+  useEffect(() => {
+    if (!orderId || (settled && !paidTokenPending)) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [orderId, settled, paidTokenPending]);
 
   // Paid: fetch the creditAccessToken for this CCCD and cache it for 3 days.
   const paidOrderId = order?.status === 'PAID' ? order.orderId : null;

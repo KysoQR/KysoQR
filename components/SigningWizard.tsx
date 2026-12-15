@@ -86,7 +86,14 @@ import {
   signedFileName,
   triggerBlobDownload,
 } from '@/lib/downloadSignedPdf';
-import { getSignedPdf, saveSignedPdf } from '@/lib/signedPdfStore';
+import { deleteSignedPdf, getSignedPdf, saveSignedPdf } from '@/lib/signedPdfStore';
+import {
+  clearPaymentDraft,
+  getPaymentDraft,
+  newDraftPdfCode,
+  savePaymentDraft,
+  updatePaymentDraft,
+} from '@/lib/signingDraft';
 import { pruneStoredPdfs } from '@/lib/browserHistory';
 import {
   SESSION_KEYS,
@@ -177,6 +184,13 @@ function logSignatureProblems(signatures: VerificationResult[]) {
 
 function clearPersistedSession() {
   for (const key of Object.values(LS_KEYS)) removeSessionItem(key);
+}
+
+/** Forgets this tab's VNeID payment draft (lib/signingDraft.ts) and its PDF. */
+function discardPaymentDraft() {
+  const draft = getPaymentDraft();
+  clearPaymentDraft();
+  if (draft) void deleteSignedPdf(draft.pdfCode);
 }
 
 /** Boxes read back from browser storage: anything malformed is dropped
@@ -416,6 +430,16 @@ export function SigningWizard({
   const [methodDialogOpen, setMethodDialogOpen] = useState(false);
   /** VND per VNeID credit (from /api/vneid/credits/pricing). */
   const [vneidPricing, setVneidPricing] = useState<CreditPricing | null>(null);
+  /** A VNeID round restored from its payment draft (reload while buying
+   * credits): the CCCD to fill in again, and whether to reopen the dialog. */
+  const [vneidRestore, setVneidRestore] = useState<{ cccd: string; paymentOpen: boolean } | null>(
+    null
+  );
+  /** The file the stored payment draft was saved for (a new file drops it). */
+  const draftFileRef = useRef<File | null>(null);
+  /** True until the mount effect has decided whether to restore a draft:
+   * the sync effect below must not drop it before the PDF is read back. */
+  const draftRestoringRef = useRef(true);
   /** The round on screen was sent to VNeID (no QR: VneidWaitingPane), or
    * is a business workflow (BusinessStatusPane + its popup). */
   const [roundProvider, setRoundProvider] = useState<'VNEID' | 'BUSINESS' | null>(null);
@@ -573,8 +597,32 @@ export function SigningWizard({
       void getSignedPdf(pendingCode(savedId)).then((blob) => {
         if (blob) setFile(new File([blob], savedName, { type: 'application/pdf' }));
       });
+      // A payment draft (if any) is kept: still resumable from the home page.
+      draftRestoringRef.current = false;
       return;
     }
+
+    // Reload while buying VNeID credits (no signing request yet): the
+    // document, its boxes and the CCCD come back, and the payment dialog
+    // reopens on the order still waiting (lib/signingDraft.ts).
+    const draft = initialFile || initialReview ? null : getPaymentDraft();
+    if (draft) {
+      void getSignedPdf(draft.pdfCode).then((blob) => {
+        draftRestoringRef.current = false;
+        if (!blob) {
+          clearPaymentDraft();
+          return;
+        }
+        const restored = new File([blob], draft.name, { type: 'application/pdf' });
+        draftFileRef.current = restored;
+        setFile(restored);
+        setSignatureFields(validStoredFields(draft.signatureFields));
+        setSignMethod('VNEID');
+        setVneidRestore({ cccd: draft.cccd, paymentOpen: draft.paymentOpen });
+      });
+      return;
+    }
+    draftRestoringRef.current = false;
 
     // A recent round opened from the home page is now the session on
     // screen (F5 reopens it). A plain file from the home page starts fresh.
@@ -617,6 +665,49 @@ export function SigningWizard({
       setStep('done');
     }
   }, [initialFile, initialReview]);
+
+  // While its own file is on screen for VNeID the payment draft follows the
+  // boxes. That round sent, its file removed or switched to another method:
+  // the draft is done. Another file / round on screen (or back to home) just
+  // leaves it -- it stays resumable from the home page until its TTL.
+  useEffect(() => {
+    if (draftRestoringRef.current) return;
+    const draftFile = draftFileRef.current;
+    if (!draftFile) return;
+    const stillPreparing =
+      file === draftFile &&
+      signMethod === 'VNEID' &&
+      step === 'upload' &&
+      !review &&
+      !signRequestId;
+    if (stillPreparing) {
+      updatePaymentDraft({ signatureFields });
+      return;
+    }
+    draftFileRef.current = null;
+    if (file === draftFile || file === null) discardPaymentDraft();
+  }, [file, signMethod, step, review, signRequestId, signatureFields]);
+
+  /** The VNeID panel's payment dialog opened / closed, or its CCCD changed:
+   * opening it saves the draft (the PDF once per file), so a reload while
+   * waiting for the payment comes back here. */
+  const handleVneidDraftChange = useCallback(
+    ({ cccd, paymentOpen }: { cccd: string; paymentOpen: boolean }) => {
+      const completeCccd = /^\d{12}$/.test(cccd) ? cccd : null;
+      const existing = getPaymentDraft();
+      if (existing && file && draftFileRef.current === file) {
+        updatePaymentDraft({ paymentOpen, signatureFields, ...(completeCccd ? { cccd: completeCccd } : {}) });
+        return;
+      }
+      if (!paymentOpen || !file || !completeCccd) return;
+      discardPaymentDraft();
+      const pdfCode = newDraftPdfCode();
+      draftFileRef.current = file;
+      void saveSignedPdf(pdfCode, file);
+      savePaymentDraft({ pdfCode, name: file.name, signatureFields, cccd: completeCccd, paymentOpen });
+    },
+    [file, signatureFields]
+  );
 
   // Revoke the blob URL when it changes or the component unmounts.
   useEffect(() => {
@@ -1532,6 +1623,8 @@ export function SigningWizard({
   const resetFlow = () => {
     // A waiting round stays on the home page's recent list (resumable from
     // there); only the on-screen session is forgotten.
+    // A VNeID payment draft (lib/signingDraft.ts) is kept: the home page
+    // offers it back ("Awaiting payment").
     clearPersistedSession();
     clearActiveSession();
     setFailedNoticeOpen(false);
@@ -2183,6 +2276,8 @@ export function SigningWizard({
                             submitting={submitting}
                             pricing={vneidPricing}
                             onSubmit={handleVneidSubmit}
+                            restore={vneidRestore}
+                            onDraftChange={handleVneidDraftChange}
                           />
                         ) : (
                           <SignerConfigPanel value={signerConfig} onChange={setSignerConfig} />

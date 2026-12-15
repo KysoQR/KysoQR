@@ -42,8 +42,10 @@ describe('pending VNeID order', () => {
     expect(localStore.store.get(PENDING_ORDER_KEY)).not.toContain('001234567890');
   });
 
-  it('drops an order past its deadline', () => {
+  it('keeps an order a while past its deadline (a late payment), then drops it', () => {
     savePendingOrder({ orderId: 'ord-1', expiredAt: inMin(-1) }, '001234567890');
+    expect(getPendingOrder()?.orderId).toBe('ord-1');
+    savePendingOrder({ orderId: 'ord-1', expiredAt: inMin(-31) }, '001234567890');
     expect(getPendingOrder()).toBeNull();
     expect(localStore.store.has(PENDING_ORDER_KEY)).toBe(false);
   });
