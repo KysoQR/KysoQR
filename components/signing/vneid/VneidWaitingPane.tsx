@@ -353,7 +353,7 @@ export function WaitingGuideDialog({
             in-app guide goes right of it (below it on phones). */}
         <div
           className={`flex flex-col overflow-y-auto overscroll-contain px-5 py-4 text-sm ${
-            appGuideOpen ? 'sm:grid sm:grid-cols-[300px_auto] sm:items-start sm:gap-6' : ''
+            appGuideOpen ? 'sm:grid sm:grid-cols-[300px_auto] sm:items-center sm:gap-6' : ''
           }`}
         >
           {appGuideOpen && (
