@@ -28,7 +28,7 @@
     "asn1js": "^3.0.10",
     "i18next": "26.4.2",
     "next": "16.4.6",
-    "node-forge": "1.4.0",
+    "node-forge": "1.4.5",
     "pdfjs-dist": "6.3.289",
     "pkijs": "^3.4.0",
     "qrcode-generator": "2.0.4",
