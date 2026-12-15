@@ -688,6 +688,9 @@
       "currentCasId": "Ký bằng Cas ID",
       "dialogSubtitle": "Chọn một cách phù hợp, bạn vẫn đổi được trước khi ký.",
       "feeLabel": "Phí",
+      "providersVneid": "Chứng thư số trên VNeID",
+      "providersEmployee": "Chứng thư số trên VNeID",
+      "providersBusiness": "Chứng thư số trên Cas ID",
       "choose": "Chọn cách này",
       "options": {
         "vneid": {

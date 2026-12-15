@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
+import { SIGNING_METHODS, type SigningMethodKey } from '@/lib/branding/signingMethods';
 
 export type SignMethod = 'CASID' | 'VNEID' | 'BUSINESS';
 
@@ -16,7 +17,13 @@ type Option = {
   accent: string;
   /** Main fee line, e.g. "10.000đ per VNeID signing" or a free-signing note. */
   fee: string;
+  /** Certificate providers usable this way, one row per app (same list as
+   * the landing page, lib/branding/signingMethods.ts). */
+  providerGroups: { label: string; method: SigningMethodKey }[];
 };
+
+const providersOf = (key: SigningMethodKey) =>
+  SIGNING_METHODS.find((method) => method.key === key)?.providers ?? [];
 
 /**
  * The "How do you want to sign this document?" popup -- shown once a PDF is
@@ -50,6 +57,7 @@ export function SignMethodDialog({
       logo: <img src="/brand/vneid.svg" alt="" className="h-8 w-8" />,
       accent: '#dc2626',
       fee: t('vneid.method.options.vneid.fee'),
+      providerGroups: [{ label: t('vneid.method.providersVneid'), method: 'vneid' }],
     },
     {
       method: 'BUSINESS',
@@ -64,6 +72,10 @@ export function SignMethodDialog({
       ),
       accent: '#00a85e',
       fee: t('vneid.method.options.business.fee'),
+      providerGroups: [
+        { label: t('vneid.method.providersEmployee'), method: 'vneid' },
+        { label: t('vneid.method.providersBusiness'), method: 'casid' },
+      ],
     },
   ];
 
@@ -180,6 +192,33 @@ function MethodCard({
       <span id={`${id}-desc`} className="mt-1.5 block text-sm text-text-secondary">
         {t(`${base}.desc`)}
       </span>
+
+      {option.providerGroups.map((group) => (
+        <span key={group.label} className="mt-3 block">
+          <span className="block text-[11px] font-semibold text-text-muted">{group.label}</span>
+          <span className="mt-1.5 grid grid-cols-4 gap-1.5">
+            {providersOf(group.method).map((provider) => (
+              <span
+                key={provider.name}
+                title={provider.name}
+                className="flex h-9 flex-col items-center justify-center gap-px rounded-lg border border-gray-200 bg-white px-1.5"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+                <img
+                  src={provider.logo}
+                  alt={provider.name}
+                  className={`max-w-full object-contain ${provider.caption ? 'max-h-3.5' : 'max-h-5'}`}
+                />
+                {provider.caption && (
+                  <span className="text-[8px] font-semibold leading-none text-text-muted">
+                    {provider.caption}
+                  </span>
+                )}
+              </span>
+            ))}
+          </span>
+        </span>
+      ))}
 
       <span className="mt-auto block pt-4">
         <span id={`${id}-fee`} className="block rounded-xl bg-surface-soft px-3 py-2.5">

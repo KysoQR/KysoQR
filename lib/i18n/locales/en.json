@@ -690,6 +690,9 @@
       "currentCasId": "Signing with Cas ID",
       "dialogSubtitle": "Pick what fits; you can still change it before signing.",
       "feeLabel": "Fee",
+      "providersVneid": "Certificates on VNeID",
+      "providersEmployee": "Certificates on VNeID",
+      "providersBusiness": "Certificates on Cas ID",
       "choose": "Choose this",
       "options": {
         "vneid": {
