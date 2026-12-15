@@ -1,6 +1,8 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatVnd, vneidFetch } from '@/lib/vneid/client';
 import { Reveal } from '../Reveal';
 import {
   CAS_ID_REGISTER_URL,
@@ -11,7 +13,7 @@ import {
 /**
  * Landing-page section listing the signing methods in the Casso ecosystem
  * and, under each, the signature providers (CAs) behind it. Data lives in
- * lib/branding/signingMethods.ts; only CAS ID is usable on KysoQR today.
+ * lib/branding/signingMethods.ts (VNeID is usable where NEXT_PUBLIC_VNEID_ENABLED=1).
  */
 /** Anchor id, used by the landing page's ScrollCue. */
 export const SIGNING_METHODS_SECTION_ID = 'signing-methods';
@@ -56,6 +58,7 @@ export function SigningMethodsSection() {
 function MethodCard({ method }: { method: SigningMethod }) {
   const { t } = useTranslation();
   const base = `home.branding.methods.${method.key}`;
+  const vneidPrice = useVneidUnitPrice(method.key === 'vneid' && method.available);
 
   return (
     <article
@@ -122,7 +125,13 @@ function MethodCard({ method }: { method: SigningMethod }) {
         </ul>
       </div>
 
-      {method.available && (
+      {method.available && method.key === 'vneid' && vneidPrice !== null && (
+        <p className="mt-auto inline-flex items-center self-start rounded-full bg-surface-soft px-4 py-2 text-sm font-semibold text-primary-strong">
+          {t(`${base}.price`, { price: formatVnd(vneidPrice) })}
+        </p>
+      )}
+
+      {method.available && method.key === 'casid' && (
         <a
           href={CAS_ID_REGISTER_URL}
           target="_blank"
@@ -134,4 +143,26 @@ function MethodCard({ method }: { method: SigningMethod }) {
       )}
     </article>
   );
+}
+
+/** VND per VNeID credit from /api/vneid/credits/pricing (CAS sets the price;
+ * nothing is shown until it loads, or if it is not on sale). */
+function useVneidUnitPrice(enabled: boolean): number | null {
+  const [price, setPrice] = useState<number | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    vneidFetch<{ pricing?: { unitPrice?: number } }>('/api/vneid/credits/pricing')
+      .then((res) => {
+        const unitPrice = res.data.pricing?.unitPrice;
+        if (!cancelled && res.ok && typeof unitPrice === 'number') setPrice(unitPrice);
+      })
+      .catch(() => {
+        // no price shown -- the card still says VNeID is available
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return price;
 }

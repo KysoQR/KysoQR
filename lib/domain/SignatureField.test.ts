@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_SIGNATURE_FIELDS,
   SignatureField,
   SignatureFieldValidationError,
+  fromCasConvention,
   makeAvailableField,
   type SignatureFieldProps,
 } from './SignatureField';
@@ -67,6 +69,15 @@ describe('SignatureField.createMany', () => {
     expect(() => SignatureField.createMany([])).toThrow(/at least 1 signatureField/);
   });
 
+  it(`accepts ${MAX_SIGNATURE_FIELDS} fields, rejects one more`, () => {
+    expect(SignatureField.createMany(Array(MAX_SIGNATURE_FIELDS).fill(valid))).toHaveLength(
+      MAX_SIGNATURE_FIELDS
+    );
+    expect(() => SignatureField.createMany(Array(MAX_SIGNATURE_FIELDS + 1).fill(valid))).toThrow(
+      SignatureFieldValidationError
+    );
+  });
+
   it.each([
     ['null item', null, /must be an object/],
     ['string item', 'abc', /must be an object/],
@@ -92,5 +103,25 @@ describe('SignatureField.toCasConvention', () => {
     const cas = field!.toCasConvention();
     expect(cas.yRatio).toBeCloseTo(1 - 0.7 - 0.1);
     expect(cas).toMatchObject({ page: 1, xRatio: 0.5, widthRatio: 0.3, heightRatio: 0.1, fieldType: 'SIGNATURE' });
+  });
+});
+
+describe('fromCasConvention', () => {
+  it('is the inverse of toCasConvention', () => {
+    const props = { page: 2, xRatio: 0.3, yRatio: 0.7, widthRatio: 0.4, heightRatio: 0.08 };
+    const back = fromCasConvention(SignatureField.create(props).toCasConvention());
+    expect(back).toMatchObject({ page: 2, xRatio: 0.3, widthRatio: 0.4, heightRatio: 0.08 });
+    expect(back!.yRatio).toBeCloseTo(0.7);
+  });
+
+  it('drops malformed items and keeps boxes on the page', () => {
+    expect(fromCasConvention(null)).toBeNull();
+    expect(fromCasConvention({ page: 1.5, xRatio: 0, yRatio: 0, widthRatio: 0.2, heightRatio: 0.1 })).toBeNull();
+    expect(fromCasConvention({ page: 1, xRatio: 0, yRatio: 0, widthRatio: 0, heightRatio: 0.1 })).toBeNull();
+    expect(fromCasConvention({ page: 1, yRatio: 0, widthRatio: 0.2, heightRatio: 0.1 })).toBeNull();
+    // Overhanging the top-right corner: pulled back inside.
+    const field = fromCasConvention({ page: 1, xRatio: 0.9, yRatio: 0.95, widthRatio: 0.2, heightRatio: 0.1 });
+    expect(field).toMatchObject({ page: 1, yRatio: 0, widthRatio: 0.2, heightRatio: 0.1 });
+    expect(field!.xRatio).toBeCloseTo(0.8);
   });
 });

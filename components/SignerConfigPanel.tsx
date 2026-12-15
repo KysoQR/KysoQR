@@ -120,7 +120,7 @@ export function SignerConfigPanel({
           label={t('signerConfig.cccdLabel')}
           value={value.identificationNumber}
           onChange={(next) => set('identificationNumber', next)}
-          placeholder="123456789012"
+          placeholder="001234567890"
           inputMode="numeric"
           disabled={disabled}
           error={cccdError}

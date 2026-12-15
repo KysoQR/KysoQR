@@ -113,37 +113,48 @@ function RevocationLine({
   const { t } = useTranslation();
 
   if (!result || (result.status === 'unavailable' && !result.url)) {
-    return (
-      <div>
-        <span className="text-text-muted">{label}: </span>
-        {t('signatureHistory.chain.revocationUnsupported')}
-      </div>
-    );
+    return <DetailRow label={label}>{t('signatureHistory.chain.revocationUnsupported')}</DetailRow>;
   }
+
+  const url = (
+    <span className="mt-0.5 block break-all text-[11px] text-text-muted">{result.url}</span>
+  );
 
   if (result.status === 'unavailable') {
     return (
-      <div>
-        <span className="text-text-muted">{label}: </span>
-        {t('signatureHistory.chain.revocation.unavailableWithUrl')} [{result.url}]
-      </div>
+      <DetailRow label={label}>
+        {t('signatureHistory.chain.revocation.unavailableWithUrl')}
+        {url}
+      </DetailRow>
     );
   }
 
   return (
-    <div>
-      <span className="text-text-muted">{label}: </span>
+    <DetailRow label={label}>
       <span className={result.status === 'revoked' ? 'font-medium text-red-600' : undefined}>
         {t(
           result.status === 'revoked'
             ? 'signatureHistory.chain.revocation.revoked'
             : 'signatureHistory.chain.revocation.notRevoked'
         )}
-      </span>{' '}
-      [{result.url}]
-    </div>
+      </span>
+      {url}
+    </DetailRow>
   );
 }
+
+/** One label/value row of a certificate's detail list: fixed-width label
+ * column so values line up instead of wrapping under their labels. */
+function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-text-muted">{label}</dt>
+      <dd className="min-w-0 break-words text-text-main">{children}</dd>
+    </>
+  );
+}
+
+const DETAIL_LIST_CLASS = 'grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 leading-snug';
 
 /**
  * One block per certificate in the chain -- but only the leaf (signer) and
@@ -157,50 +168,89 @@ function RevocationLine({
  * convention. Explicit product decision: trim the display to leaf + direct
  * issuer, drop the rest silently.
  */
-function CertificateChainDetail({ chain }: { chain: ChainCertInfo[] }) {
+/**
+ * Per-certificate chip. The verifier only reports one verdict for the whole
+ * chain, so: a revoked cert (OCSP or CRL) is flagged on its own; a chain
+ * failure (untrusted root / broken path) marks every displayed cert invalid;
+ * otherwise -- including content/signature failures, which aren't about the
+ * certificate -- each cert reads as valid.
+ */
+const VALID_CHIP = { chip: 'bg-green-100 text-green-600', icon: 'lucide:check-circle-2' };
+const INVALID_CHIP = { chip: 'bg-red-100 text-red-600', icon: 'lucide:x-circle' };
+const CHAIN_FAILURE_STATUSES = new Set(['ROOT_NOT_TRUSTED', 'CHAIN_VALIDATION_FAILED']);
+
+function CertStatusChip({
+  cert,
+  signatureStatus,
+}: {
+  cert: ChainCertInfo;
+  signatureStatus: VerificationResult['status'];
+}) {
+  const { t } = useTranslation();
+  const revoked = cert.ocsp?.status === 'revoked' || cert.crl?.status === 'revoked';
+  const invalid = revoked || CHAIN_FAILURE_STATUSES.has(signatureStatus);
+  const style = invalid ? INVALID_CHIP : VALID_CHIP;
+  const label = revoked
+    ? t('signatureHistory.chain.revokedChip')
+    : invalid
+      ? t('signatureHistory.invalid')
+      : t('verify.shortLabels.SIGNED_VALID');
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${style.chip}`}
+    >
+      <Icon icon={style.icon} className="h-3 w-3" />
+      {label}
+    </span>
+  );
+}
+
+function CertificateChainDetail({
+  chain,
+  signatureStatus,
+}: {
+  chain: ChainCertInfo[];
+  signatureStatus: VerificationResult['status'];
+}) {
   const { t } = useTranslation();
   if (chain.length === 0) return null;
   const displayedChain = chain.slice(0, 2);
 
   return (
-    <div className="mt-2.5 space-y-2.5">
-      {displayedChain.map((cert) => (
-        <div
-          key={cert.index}
-          className="rounded-lg border border-border-subtle bg-white p-2.5 text-xs"
-        >
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="font-semibold text-text-main">
-              {cert.isCa ? t('signatureHistory.chain.ca') : t('signatureHistory.chain.leaf')}
-            </span>
-            <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[10px] font-medium text-text-secondary">
-              #{cert.index}
-            </span>
-          </div>
-          <div className="space-y-1 text-text-secondary">
-            <div>
-              <span className="text-text-muted">{t('verify.subject')}: </span>
-              <span className="break-all">{cert.subject}</span>
-            </div>
-            <div>
-              <span className="text-text-muted">{t('verify.issuer')}: </span>
-              <span className="break-all">{cert.issuer}</span>
-            </div>
-            <div>
-              <span className="text-text-muted">{t('signatureHistory.chain.serial')}: </span>
-              <span className="break-all">{cert.serialNumber}</span>
-            </div>
-            {formatValidity(cert.validFrom, cert.validTo) && (
-              <div>
-                <span className="text-text-muted">{t('signatureHistory.chain.validity')}: </span>
-                {formatValidity(cert.validFrom, cert.validTo)}
+    <div className="space-y-2">
+      {displayedChain.map((cert) => {
+        const validity = formatValidity(cert.validFrom, cert.validTo);
+        return (
+          <section
+            key={cert.index}
+            className="rounded-xl border border-border-subtle bg-white text-xs"
+          >
+            <header className="flex items-center justify-between gap-2 border-b border-border-subtle px-3.5 py-2">
+              <h3 className="text-[13px] font-semibold text-text-main">
+                {cert.isCa ? t('signatureHistory.chain.ca') : t('signatureHistory.chain.leaf')}
+              </h3>
+              <div className="flex items-center gap-1.5">
+                <CertStatusChip cert={cert} signatureStatus={signatureStatus} />
+                <span className="rounded-full bg-surface-soft px-2 py-0.5 text-[10px] font-medium text-text-secondary">
+                  #{cert.index}
+                </span>
               </div>
-            )}
-            <RevocationLine label="OCSP" result={cert.ocsp} />
-            <RevocationLine label="CRL" result={cert.crl} />
-          </div>
-        </div>
-      ))}
+            </header>
+            <dl className={`${DETAIL_LIST_CLASS} px-3.5 py-2.5`}>
+              <DetailRow label={t('verify.subject')}>{cert.subject}</DetailRow>
+              <DetailRow label={t('verify.issuer')}>{cert.issuer}</DetailRow>
+              <DetailRow label={t('signatureHistory.chain.serial')}>
+                <span className="break-all font-mono text-[11px]">{cert.serialNumber}</span>
+              </DetailRow>
+              {validity && (
+                <DetailRow label={t('signatureHistory.chain.validity')}>{validity}</DetailRow>
+              )}
+              <RevocationLine label="OCSP" result={cert.ocsp} />
+              <RevocationLine label="CRL" result={cert.crl} />
+            </dl>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -210,9 +260,6 @@ function CertificateChainDetail({ chain }: { chain: ChainCertInfo[] }) {
  * lệ" (red) -- per explicit request; the specific reason (e.g. "Root CA
  * chưa được tin cậy") moved into the certificate popup.
  */
-const VALID_CHIP = { chip: 'bg-green-100 text-green-600', icon: 'lucide:check-circle-2' };
-const INVALID_CHIP = { chip: 'bg-red-100 text-red-600', icon: 'lucide:x-circle' };
-
 export function VerificationResultCard({
   result,
   index,
@@ -302,23 +349,22 @@ export function VerificationResultCard({
             </div>
           )}
           {hasChain ? (
-            <CertificateChainDetail chain={result.certificateChain!} />
+            <CertificateChainDetail
+              chain={result.certificateChain!}
+              signatureStatus={result.status}
+            />
           ) : (
             hasPlainCertificate && (
-              <div className="space-y-1">
+              <dl
+                className={`${DETAIL_LIST_CLASS} rounded-xl border border-border-subtle px-3.5 py-2.5`}
+              >
                 {result.certificate?.subject && (
-                  <div>
-                    <span className="text-text-muted">{t('verify.subject')}: </span>
-                    <span className="break-all">{result.certificate.subject}</span>
-                  </div>
+                  <DetailRow label={t('verify.subject')}>{result.certificate.subject}</DetailRow>
                 )}
                 {result.certificate?.issuer && (
-                  <div>
-                    <span className="text-text-muted">{t('verify.issuer')}: </span>
-                    <span className="break-all">{result.certificate.issuer}</span>
-                  </div>
+                  <DetailRow label={t('verify.issuer')}>{result.certificate.issuer}</DetailRow>
                 )}
-              </div>
+              </dl>
             )
           )}
         </CertificateDialog>

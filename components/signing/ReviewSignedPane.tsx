@@ -3,9 +3,13 @@
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { InlineSpinner } from '@/components/signing/Spinners';
+import { SignedStepsCard } from '@/components/signing/SignedStepsCard';
 import { formatFileSize } from '@/components/signing/constants';
-import type { SigningRoundDetail } from '@/lib/cas/CasProvider';
-import type { RecentSignature } from '@/lib/recentSignatures';
+import { type SigningRoundDetail } from '@/lib/cas/CasProvider';
+import {
+  hasVerificationCode,
+  type RecentSignature,
+} from '@/lib/recentSignatures';
 
 /**
  * Right pane of the signing wizard in review mode -- a "phiên ký gần nhất"
@@ -35,6 +39,7 @@ export function ReviewSignedPane({
   codeCopied,
   onCopyCode,
   onViewDetails,
+  onViewStepDetails,
   onDownload,
   onContinueSigning,
   onRemoveFile,
@@ -48,6 +53,8 @@ export function ReviewSignedPane({
   codeCopied: boolean;
   onCopyCode: () => void;
   onViewDetails: (data: SigningRoundDetail) => void;
+  /** Business workflow: look up one step's signing round by its orgIdSigned. */
+  onViewStepDetails: (orgIdSigned: string) => void;
   onDownload: () => void;
   onContinueSigning: () => void;
   /** X on the file row: leave review mode, back to an empty upload area. */
@@ -57,6 +64,7 @@ export function ReviewSignedPane({
 }) {
   const { t } = useTranslation();
   const roundData = round && round !== 'error' ? round : null;
+  const steps = review.steps ?? [];
 
   return (
     <>
@@ -93,8 +101,22 @@ export function ReviewSignedPane({
           </span>
         </div>
         <div className="divide-y divide-border-subtle">
+          {review.business?.name && (
+            <InfoRow label={t('review.business')}>
+              {review.business.name}
+              {review.business.taxCode
+                ? ` · ${t('signLink.info.taxCode')} ${review.business.taxCode}`
+                : ''}
+            </InfoRow>
+          )}
           {roundData?.signer.displayName && (
             <InfoRow label={t('review.signer')}>{roundData.signer.displayName}</InfoRow>
+          )}
+          {review.provider === 'VNEID' && (
+            <InfoRow label={t('vneid.methodLabel')}>
+              {t('vneid.methodValue')}
+              {review.issuer ? ` · ${review.issuer}` : ''}
+            </InfoRow>
           )}
           {roundData?.authMethod && (
             <InfoRow label={t('review.authMethod')}>{roundData.authMethod}</InfoRow>
@@ -102,20 +124,25 @@ export function ReviewSignedPane({
           <InfoRow label={t('review.signedAt')}>
             {roundData?.signedAt || formatLocal(review.signedAt)}
           </InfoRow>
-          <InfoRow label={t('done.verificationCodeLabel')}>
-            <span className="inline-flex items-center gap-1">
-              <code className="break-all font-mono">{review.code}</code>
-              <button
-                type="button"
-                onClick={onCopyCode}
-                title={t('done.copyCodeTitle')}
-                aria-label={t('done.copyCodeTitle')}
-                className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-primary-strong hover:bg-white"
-              >
-                <Icon icon={codeCopied ? 'lucide:check' : 'lucide:copy'} className="h-3.5 w-3.5" />
-              </button>
-            </span>
-          </InfoRow>
+          {hasVerificationCode(review.code) && (
+            <InfoRow label={t('done.verificationCodeLabel')}>
+              <span className="inline-flex items-center gap-1">
+                <code className="break-all font-mono">{review.code}</code>
+                <button
+                  type="button"
+                  onClick={onCopyCode}
+                  title={t('done.copyCodeTitle')}
+                  aria-label={t('done.copyCodeTitle')}
+                  className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-primary-strong hover:bg-white"
+                >
+                  <Icon
+                    icon={codeCopied ? 'lucide:check' : 'lucide:copy'}
+                    className="h-3.5 w-3.5"
+                  />
+                </button>
+              </span>
+            </InfoRow>
+          )}
         </div>
         {round === null && (
           <p role="status" className="mt-1.5 flex items-center gap-2 text-text-muted">
@@ -135,6 +162,10 @@ export function ReviewSignedPane({
           </button>
         )}
       </div>
+
+      {steps.length > 0 && (
+        <SignedStepsCard steps={steps} onViewDetails={onViewStepDetails} />
+      )}
 
       <div className="flex flex-col gap-2">
         <button

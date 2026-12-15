@@ -8,6 +8,9 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
  * addition — the old app only bounded height on both ends, not width. */
 export const MIN_WIDTH_RATIO = 0.16;
 export const MAX_WIDTH_RATIO = 0.6;
+/** Most boxes in one request (or one workflow step): far above any real
+ * document, low enough that a request can't forward tens of thousands to CAS. */
+export const MAX_SIGNATURE_FIELDS = 50;
 export const MIN_HEIGHT_RATIO = 0.055;
 export const MAX_HEIGHT_RATIO = 0.22;
 
@@ -87,6 +90,11 @@ export class SignatureField {
     if (items.length === 0) {
       throw new SignatureFieldValidationError('at least 1 signatureField is required');
     }
+    if (items.length > MAX_SIGNATURE_FIELDS) {
+      throw new SignatureFieldValidationError(
+        `at most ${MAX_SIGNATURE_FIELDS} signatureFields are allowed, got ${items.length}`
+      );
+    }
     return items.map((item) => SignatureField.create(item as SignatureFieldProps));
   }
 
@@ -108,6 +116,33 @@ export class SignatureField {
       fieldType: 'SIGNATURE',
     };
   }
+}
+
+/**
+ * The reverse of `toCasConvention`, for boxes CAS sends back (a signing-link
+ * step's `signatureFields`): yRatio = bottom edge from the page bottom → top
+ * edge from the page top. Lenient on purpose -- these come from CAS, not a
+ * client, so a malformed item is dropped (null) rather than thrown on, and
+ * sizes are only clamped to the page, not held to our placement limits.
+ */
+export function fromCasConvention(raw: unknown): SignatureFieldProps | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const page = r.page;
+  if (typeof page !== 'number' || !Number.isInteger(page) || page < 1) return null;
+  const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+  const { xRatio: x, yRatio: y, widthRatio: w, heightRatio: h } = r;
+  if (!finite(x) || !finite(y) || !finite(w) || !finite(h)) return null;
+  const widthRatio = clamp01(w);
+  const heightRatio = clamp01(h);
+  if (widthRatio === 0 || heightRatio === 0) return null;
+  return {
+    page,
+    xRatio: clamp(x, 0, 1 - widthRatio),
+    yRatio: clamp(1 - y - heightRatio, 0, 1 - heightRatio),
+    widthRatio,
+    heightRatio,
+  };
 }
 
 // ---------------------------------------------------------------------------

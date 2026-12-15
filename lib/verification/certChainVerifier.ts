@@ -1,4 +1,5 @@
 import forge from 'node-forge';
+import { getBundledIntermediateCerts } from '../trustStore/bundledIntermediates';
 import { derBytes } from '../trustStore/certBundleLoader';
 import type { TrustStore } from '../trustStore/TrustStore';
 import { type AiaInFlight, fetchCaIssuerCertificates } from './aiaCertFetcher';
@@ -211,12 +212,17 @@ function buildExtendedChain(
  * whose subject matches the topmost cert's issuer, try to bridge the gap
  * one hop at a time -- exactly as if the CMS itself had embedded the missing
  * certificate (the same shape Viettel-CA's self-embedded intermediate
- * already takes today). Two candidate sources, tried in order, per hop:
+ * already takes today). Three candidate sources, tried in order, per hop:
  *
  *   B. A bundled trusted root whose subject matches directly (no network
  *      call needed -- this only ever matters when the missing issuer IS a
  *      root, i.e. a 1-tier hierarchy).
- *   C. The missing issuer's certificate, fetched live via the *current*
+ *   C. A bundled intermediate (`lib/trustStore/intermediates/`) that
+ *      actually signed the current cert -- for CAs whose leaf certs carry no
+ *      `caIssuers` URL at all (CMC-CA RS: AIA has only OCSP). Picked only if
+ *      its signature over the current cert verifies, so a re-keyed CA with
+ *      the same name falls through to D instead of being shadowed.
+ *   D. The missing issuer's certificate, fetched live via the *current*
  *      cert's own `authorityInfoAccess` `id-ad-caIssuers` URL
  *      (`aiaCertFetcher.ts` -- SSRF-guarded, timeout-guarded, size-guarded).
  *
@@ -262,6 +268,15 @@ async function spliceDiscoveredIssuers(
       continue;
     }
 
+    const bundledMatch = findBundledIntermediateIssuer(last, issuerKey);
+    if (bundledMatch) {
+      const fp = derBytes(bundledMatch);
+      if (visited.has(fp)) break;
+      visited.add(fp);
+      extended.push(bundledMatch);
+      continue;
+    }
+
     const outcome = await fetchCaIssuerCertificates(last, undefined, aiaInFlight);
     if (outcome.error) {
       // Server log only -- the reason a chain stops at the leaf is otherwise
@@ -291,6 +306,23 @@ async function spliceDiscoveredIssuers(
   }
 
   return extended;
+}
+
+/** A bundled intermediate named as `child`'s issuer whose signature over
+ * `child` really verifies (source C of `spliceDiscoveredIssuers`). Only a
+ * candidate: `verifyCertificateChain` still checks it up to a trusted root. */
+function findBundledIntermediateIssuer(
+  child: forge.pki.Certificate,
+  issuerKey: string
+): forge.pki.Certificate | undefined {
+  return getBundledIntermediateCerts().find((candidate) => {
+    if (normalizeDn(candidate.subject.attributes) !== issuerKey) return false;
+    try {
+      return candidate.verify(child);
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
@@ -444,8 +476,14 @@ export async function verifyCertificateChainFromCmsBuffer(
     // up in the chain); all checks for all certs run together in one
     // `Promise.all` so the total added latency for this signature is bounded
     // by roughly one network timeout, not N x timeout.
+    //
+    // Only for a chain that already reached a trusted root: an untrusted one
+    // is not valid whatever its revocation status, and its OCSP/CRL URLs come
+    // from certificates anyone can mint -- checking them would let an upload
+    // make this server download up to CRL_MAX_RESPONSE_BYTES from any URL, per
+    // certificate, per signature. Its `ocsp` / `crl` stay null (not checked).
     const revocationChecks = await Promise.all(
-      displayCerts.slice(0, -1).map(async (cert, index) => {
+      (valid ? displayCerts.slice(0, -1) : []).map(async (cert, index) => {
         const issuer = displayCerts[index + 1]!;
         const [ocsp, crl] = await Promise.all([checkOcsp(cert, issuer), checkCrl(cert, issuer)]);
         return { index, ocsp, crl };

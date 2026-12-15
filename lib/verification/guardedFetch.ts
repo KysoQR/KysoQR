@@ -8,6 +8,7 @@ import {
   type LookupAddress,
 } from 'node:dns';
 import { BlockList, isIPv4, isIPv6 } from 'node:net';
+import { isCloudflareWorkers } from '@/lib/runtime';
 
 /**
  * SSRF-safe fetch core, shared by any caller that must fetch a URL taken from
@@ -46,11 +47,6 @@ import { BlockList, isIPv4, isIPv6 } from 'node:net';
  * tradeoff.
  */
 
-/** Standard, documented Cloudflare Workers feature-detection idiom: Workers
- * sets `navigator.userAgent` to exactly this string. No new dependency. */
-function isCloudflareWorkers(): boolean {
-  return typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers';
-}
 
 // --- SSRF guard --------------------------------------------------------
 
@@ -62,9 +58,25 @@ blockedV4.addSubnet('172.16.0.0', 12, 'ipv4'); // RFC1918
 blockedV4.addSubnet('192.168.0.0', 16, 'ipv4'); // RFC1918
 blockedV4.addSubnet('169.254.0.0', 16, 'ipv4'); // link-local, incl. 169.254.169.254 cloud metadata
 blockedV4.addSubnet('100.64.0.0', 10, 'ipv4'); // CGNAT
+blockedV4.addSubnet('192.0.0.0', 24, 'ipv4'); // IETF protocol assignments
+blockedV4.addSubnet('192.0.2.0', 24, 'ipv4'); // documentation (TEST-NET-1)
+blockedV4.addSubnet('198.18.0.0', 15, 'ipv4'); // benchmarking
+blockedV4.addSubnet('198.51.100.0', 24, 'ipv4'); // documentation (TEST-NET-2)
+blockedV4.addSubnet('203.0.113.0', 24, 'ipv4'); // documentation (TEST-NET-3)
+blockedV4.addSubnet('224.0.0.0', 4, 'ipv4'); // multicast
+blockedV4.addSubnet('240.0.0.0', 4, 'ipv4'); // reserved, incl. 255.255.255.255 broadcast
 
 const blockedV6 = new BlockList();
 blockedV6.addAddress('::1', 'ipv6'); // loopback
+// "::" (unspecified): connecting to it reaches the local host on Linux/macOS --
+// an AAAA record of "::" would otherwise walk straight past the loopback rule.
+// The /96 also covers the deprecated IPv4-compatible form ::a.b.c.d.
+blockedV6.addSubnet('::', 96, 'ipv6');
+blockedV6.addSubnet('64:ff9b::', 96, 'ipv6'); // NAT64: embeds any IPv4, private ones included
+blockedV6.addSubnet('100::', 64, 'ipv6'); // discard-only
+blockedV6.addSubnet('2001::', 32, 'ipv6'); // Teredo: embeds an IPv4
+blockedV6.addSubnet('2001:db8::', 32, 'ipv6'); // documentation
+blockedV6.addSubnet('2002::', 16, 'ipv6'); // 6to4: embeds an IPv4
 blockedV6.addSubnet('fc00::', 7, 'ipv6'); // unique local
 blockedV6.addSubnet('fe80::', 10, 'ipv6'); // link-local
 blockedV6.addSubnet('ff00::', 8, 'ipv6'); // multicast

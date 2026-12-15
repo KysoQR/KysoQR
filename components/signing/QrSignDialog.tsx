@@ -25,6 +25,7 @@ export function QrSignDialog({
   status,
   statusError,
   onSyncStatus,
+  syncing = false,
   onCopyLink,
   linkCopied,
   onClose,
@@ -35,6 +36,8 @@ export function QrSignDialog({
   status: string | null;
   statusError: string | null;
   onSyncStatus: () => void;
+  /** A "Refresh status" read is on its way. */
+  syncing?: boolean;
   onCopyLink: () => void;
   linkCopied: boolean;
   onClose: () => void;
@@ -86,7 +89,7 @@ export function QrSignDialog({
                   </div>
                 }
               >
-                <QR value={qrContent} size={220} level="H" logoSrc="/cas-id-logo.webp" />
+                <QR value={qrContent} size={220} level="H" logoSrc="/cas-id-app-icon.svg" />
               </QRErrorBoundary>
             ) : (
               <div className="flex h-[220px] w-[220px] items-center justify-center text-xs text-text-muted">
@@ -133,9 +136,10 @@ export function QrSignDialog({
           <button
             type="button"
             onClick={onSyncStatus}
-            className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-primary bg-white px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-surface-soft"
+            disabled={syncing}
+            className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-primary bg-white px-3.5 py-1.5 text-xs font-semibold text-primary transition hover:bg-surface-soft disabled:opacity-60"
           >
-            <Icon icon="lucide:refresh-cw" className="h-3.5 w-3.5" />
+            <Icon icon="lucide:refresh-cw" className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
             {t('scan.syncStatus')}
           </button>
 

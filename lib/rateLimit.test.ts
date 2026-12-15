@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   checkRateLimit,
   clientIpFromRequest,
@@ -122,13 +122,15 @@ describe('clientIpFromRequest', () => {
   const request = (headers: Record<string, string>) =>
     new Request('http://localhost/api/x', { headers });
 
-  describe('without TRUSTED_IP_HEADER (Cloudflare Worker / older setups)', () => {
-    it('trusts CF-Connecting-IP first, then the last X-Forwarded-For entry', () => {
+  describe('without TRUSTED_IP_HEADER, off Cloudflare (VPS)', () => {
+    it('ignores a CF-Connecting-IP the client can forge; uses the last X-Forwarded-For entry', () => {
       expect(
         clientIpFromRequest(
           request({ 'cf-connecting-ip': '198.51.100.9', 'x-forwarded-for': '1.1.1.1, 2.2.2.2' })
         )
-      ).toBe('198.51.100.9');
+      ).toBe('2.2.2.2');
+      // A forged CF-Connecting-IP per request does not buy a fresh bucket.
+      expect(clientIpFromRequest(request({ 'cf-connecting-ip': '1.2.3.4' }))).toBe('unknown');
       expect(clientIpFromRequest(request({ 'x-forwarded-for': '6.6.6.6, 203.0.113.7' }))).toBe(
         '203.0.113.7'
       );
@@ -136,10 +138,27 @@ describe('clientIpFromRequest', () => {
     });
 
     it('turns a malformed value into the shared "unknown" bucket', () => {
-      expect(clientIpFromRequest(request({ 'cf-connecting-ip': 'not an ip' }))).toBe('unknown');
       expect(clientIpFromRequest(request({ 'x-forwarded-for': '203.0.113.7, <script>' }))).toBe(
         'unknown'
       );
+    });
+  });
+
+  describe('without TRUSTED_IP_HEADER, on a Cloudflare Worker', () => {
+    beforeEach(() => {
+      vi.stubGlobal('navigator', { userAgent: 'Cloudflare-Workers' });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('trusts CF-Connecting-IP (Cloudflare overwrites it at the edge)', () => {
+      expect(
+        clientIpFromRequest(
+          request({ 'cf-connecting-ip': '198.51.100.9', 'x-forwarded-for': '1.1.1.1, 2.2.2.2' })
+        )
+      ).toBe('198.51.100.9');
+      expect(clientIpFromRequest(request({ 'cf-connecting-ip': 'not an ip' }))).toBe('unknown');
     });
   });
 

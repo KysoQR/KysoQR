@@ -15,13 +15,22 @@ vi.mock('./certBundleLoader', async (importOriginal) => {
 });
 
 const { BundledRootStore, resetBundledRootStoreCacheForTests } = await import('./BundledRootStore');
+const { getBundledIntermediateCerts, resetBundledIntermediatesCacheForTests } = await import(
+  './bundledIntermediates'
+);
 
 afterEach(() => {
   resetBundledRootStoreCacheForTests();
+  resetBundledIntermediatesCacheForTests();
 });
 
 describe('generated manifest fallback (simulated Cloudflare Workers: no real fs)', () => {
   it('BundledRootStore is still configured from the generated manifest alone', () => {
     expect(new BundledRootStore().isConfigured()).toBe(true);
+  });
+
+  it('bundled intermediates (CMC-CA RS) still load from the generated manifest alone', () => {
+    const cns = getBundledIntermediateCerts().map((c) => c.subject.getField('CN')?.value);
+    expect(cns).toContain('CMC-CA RS');
   });
 });
