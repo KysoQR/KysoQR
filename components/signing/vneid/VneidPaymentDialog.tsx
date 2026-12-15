@@ -755,6 +755,8 @@ function SettledOrder({
 }) {
   const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState(false);
+  /** "I have saved my token" ticked: only then "Continue signing". */
+  const [tokenSavedConfirmed, setTokenSavedConfirmed] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   useEffect(() => {
     return () => {
@@ -890,6 +892,16 @@ function SettledOrder({
                 />
                 <p>{t('vneid.payment.tokenWarning')}</p>
               </div>
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border-subtle bg-white px-3 py-2.5 text-xs font-medium text-text-main">
+                <input
+                  type="checkbox"
+                  data-testid="vneid-token-saved-confirm"
+                  checked={tokenSavedConfirmed}
+                  onChange={(e) => setTokenSavedConfirmed(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-primary"
+                />
+                <span>{t('vneid.payment.tokenSavedConfirm')}</span>
+              </label>
             </div>
           ) : tokenState.kind === 'error' ? (
             <div className="space-y-2 rounded-lg border border-warning-border bg-warning-bg p-3 text-center text-xs text-warning-text">
@@ -916,9 +928,9 @@ function SettledOrder({
         {order.status === 'PAID' ? (
           <button
             type="button"
-            disabled={!readyToken}
+            disabled={!readyToken || !tokenSavedConfirmed}
             onClick={() => {
-              if (readyToken) onContinue(readyToken);
+              if (readyToken && tokenSavedConfirmed) onContinue(readyToken);
             }}
             className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >

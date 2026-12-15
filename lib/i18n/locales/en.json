@@ -848,6 +848,7 @@
       "copiedToken": "Copied",
       "downloadToken": "Download .txt",
       "tokenWarning": "Save this token in a safe place and do not share it. This browser only remembers it for 3 days. You will need it to use remaining credits or credits held after a failed signing attempt.",
+      "tokenSavedConfirm": "Confirm that you have saved your signing credit token",
       "fetchingToken": "Fetching your credit token…",
       "retryToken": "Try again",
       "tokenFetchError": "Could not fetch the credit token. Please try again.",

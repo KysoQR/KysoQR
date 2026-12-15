@@ -846,6 +846,7 @@
       "copiedToken": "Đã sao chép",
       "downloadToken": "Tải file .txt",
       "tokenWarning": "Lưu mã này ở nơi an toàn, không chia sẻ. Trình duyệt chỉ nhớ 3 ngày. Bạn cần mã để dùng lượt còn lại hoặc lượt bị giữ khi ký lỗi.",
+      "tokenSavedConfirm": "Bạn cần xác nhận đã lưu lại thông tin token lượt ký của mình",
       "fetchingToken": "Đang lấy mã lượt ký…",
       "retryToken": "Thử lại",
       "tokenFetchError": "Không lấy được mã lượt ký. Vui lòng bấm Thử lại.",
