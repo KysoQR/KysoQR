@@ -712,6 +712,7 @@
     "cccdLabel": "CCCD người ký",
     "cccdPlaceholder": "Nhập CCCD 12 số",
     "cccdIncomplete": "CCCD phải đủ 12 số.",
+    "noField": "Chưa có vị trí ký",
     "result": {
       "certCount_one": "Có {{count}} chứng thư số trên VNeID",
       "certCount_other": "Có {{count}} chứng thư số trên VNeID"

@@ -735,6 +735,18 @@ export function VneidSignerPanel({
         </div>
       )}
 
+      {/* From the start, not only after a failed press: the box is easy to miss. */}
+      {!canSign && (
+        <p
+          role="alert"
+          data-testid="vneid-no-field"
+          className="flex items-start gap-1.5 rounded-md border border-error-border bg-error-bg px-3 py-2 text-xs text-error-text"
+        >
+          <Icon icon="lucide:circle-alert" className="mt-px h-3.5 w-3.5 shrink-0" />
+          <span>{t('vneid.noField')}</span>
+        </p>
+      )}
+
       <button
         type="button"
         onClick={handleSignClick}

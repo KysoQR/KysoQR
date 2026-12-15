@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import QR from '@/components/QR';
-import TextField from '@/components/TextField';
 import { QRErrorBoundary } from '@/components/signing/QRErrorBoundary';
 import { ButtonSpinner, InlineSpinner } from '@/components/signing/Spinners';
 import type { CreditOrder, CreditOrderInvoice, CreditPricing } from '@/lib/cas/CasProvider';
@@ -49,6 +48,15 @@ const INVOICE_FIELDS = [
   'buyerPhone',
 ] as const satisfies readonly (keyof CreditOrderInvoice)[];
 type InvoiceForm = Record<(typeof INVOICE_FIELDS)[number], string>;
+/** Display order and width of the invoice fields (2 columns from sm). */
+const INVOICE_LAYOUT: { key: keyof InvoiceForm; wide?: boolean }[] = [
+  { key: 'buyerCompanyName', wide: true },
+  { key: 'buyerTaxCode' },
+  { key: 'buyerName' },
+  { key: 'buyerAddress', wide: true },
+  { key: 'buyerEmail' },
+  { key: 'buyerPhone' },
+];
 const EMPTY_INVOICE: InvoiceForm = {
   buyerName: '',
   buyerCompanyName: '',
@@ -575,32 +583,47 @@ export function VneidPaymentDialog({
                 {t('vneid.payment.invoiceToggle')}
               </label>
               {invoiceOpen && (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {INVOICE_FIELDS.map((key) => (
-                    <div
-                      key={key}
-                      className={
-                        key === 'buyerAddress' || key === 'buyerCompanyName' ? 'sm:col-span-2' : ''
-                      }
-                    >
-                      <TextField
-                        id={`vneid-invoice-${key}`}
-                        label={t(`vneid.payment.invoice.${key}`)}
-                        placeholder={t(`vneid.payment.invoice.placeholders.${key}`)}
-                        value={invoice[key]}
-                        onChange={(next) => setInvoice((current) => ({ ...current, [key]: next }))}
-                        inputMode={
-                          key === 'buyerTaxCode' || key === 'buyerPhone'
-                            ? 'numeric'
-                            : key === 'buyerEmail'
-                              ? 'email'
-                              : undefined
-                        }
-                        disabled={state.kind === 'creating'}
-                        error={errors[key] ? t(errors[key]) : null}
-                      />
-                    </div>
-                  ))}
+                <div className="grid grid-cols-1 gap-x-2 gap-y-2 rounded-xl border border-border-subtle bg-gray-50 p-3 sm:grid-cols-2">
+                  {INVOICE_LAYOUT.map(({ key, wide }) => {
+                    const id = `vneid-invoice-${key}`;
+                    const error = errors[key] ? t(errors[key]) : null;
+                    return (
+                      <div key={key} className={wide ? 'sm:col-span-2' : ''}>
+                        <label htmlFor={id} className="mb-0.5 block text-[11px] font-medium text-text-secondary">
+                          {t(`vneid.payment.invoice.${key}`)}
+                        </label>
+                        <input
+                          id={id}
+                          value={invoice[key]}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            setInvoice((current) => ({ ...current, [key]: next }));
+                          }}
+                          placeholder={t(`vneid.payment.invoice.placeholders.${key}`)}
+                          inputMode={
+                            key === 'buyerTaxCode' || key === 'buyerPhone'
+                              ? 'numeric'
+                              : key === 'buyerEmail'
+                                ? 'email'
+                                : undefined
+                          }
+                          disabled={state.kind === 'creating'}
+                          aria-invalid={error ? true : undefined}
+                          aria-describedby={error ? `${id}-error` : undefined}
+                          className={`h-8 w-full rounded-md border bg-white px-2.5 text-xs text-text-main outline-none focus:ring-2 disabled:bg-gray-50 ${
+                            error
+                              ? 'border-error-border focus:border-error-text focus:ring-error-text/30'
+                              : 'border-border-subtle focus:border-primary focus:ring-primary/30'
+                          }`}
+                        />
+                        {error && (
+                          <p id={`${id}-error`} className="mt-0.5 text-[11px] text-error-text">
+                            {error}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 

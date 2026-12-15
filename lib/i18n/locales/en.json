@@ -714,6 +714,7 @@
     "cccdLabel": "Signer's citizen ID (CCCD)",
     "cccdPlaceholder": "Enter 12-digit CCCD",
     "cccdIncomplete": "The citizen ID must have 12 digits.",
+    "noField": "No signature position yet",
     "result": {
       "certCount_one": "{{count}} certificate on VNeID",
       "certCount_other": "{{count}} certificates on VNeID"
