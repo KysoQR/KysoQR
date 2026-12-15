@@ -14,7 +14,9 @@ const ORDER_ID = /^[A-Za-z0-9-]{1,64}$/;
 /**
  * GET /api/vneid/credits/orders/{orderId} -- the payment status of an order
  * created by `POST /api/vneid/credits/orders`. Poll every 3-5 seconds while
- * `PENDING`/`PROCESSING`; `PAID` means the credits are on the CCCD.
+ * `PENDING`/`PROCESSING`; `PAID` means the credits are on the CCCD (citizen ID).
+ * Never carries `creditAccessToken`: anyone holding the orderId could read
+ * it here. The token comes from `POST .../{orderId}/token`, which checks the CCCD.
  */
 export async function GET(
   request: Request,
@@ -34,7 +36,8 @@ export async function GET(
   const { provider, response } = casProviderOrResponse('vneid:orders:get');
   if (response) return response;
   try {
-    const order = await provider.getCreditOrder(orderId);
+    // `undefined` is left out of the JSON: the token never reaches the browser here.
+    const order = { ...(await provider.getCreditOrder(orderId)), creditAccessToken: undefined };
     return Response.json({ order }, { headers: NO_STORE });
   } catch (error) {
     if (casErrorCode(error) === 'E_SIGN_CREDIT_ORDER_NOT_FOUND') {

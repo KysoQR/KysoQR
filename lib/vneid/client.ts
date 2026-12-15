@@ -8,7 +8,7 @@ import type { RemoteSignState, VneidCertificate } from '../cas/CasProvider';
 
 export type { RemoteSignState, VneidCertificate };
 
-/** The digits of what was typed, at most 12 (VNeID only takes a 12-digit CCCD). */
+/** The digits of what was typed, at most 12 (VNeID only takes a 12-digit CCCD, i.e. citizen ID). */
 export function cccdDigits(input: string): string {
   return input.replace(/\D/g, '').slice(0, 12);
 }
@@ -110,13 +110,25 @@ export function postJson<T = Record<string, unknown>>(url: string, body: unknown
   });
 }
 
+/** `url` if it is an absolute https URL, else null. The payOS checkout link
+ * comes from the backend and becomes a clickable link: anything that is not
+ * https (`javascript:`, `data:`, plain http) is never rendered. */
+export function httpsUrlOrNull(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).protocol === 'https:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The `remoteSign` statuses after which nothing more will happen on VNeID's side. */
 const ENDED_REMOTE_STATUSES = new Set(['REJECTED', 'FAILED', 'CANCELLED']);
 
 /**
  * What a polled `remoteSign` means for the wizard:
  * - `waiting`: sent, the person has not answered yet (or CAS is finishing);
- * - `expired`: the 5-minute window passed but it can be sent again (1.10);
+ * - `expired`: the 5-minute window passed but it can be sent again;
  * - `failed`: over without a signature -- REJECTED / EXPIRED / FAILED, the
  *   same three end states the Cas ID flow has.
  * A COMPLETED round is reported by the overall `status` (SIGNED), not here.
@@ -160,9 +172,9 @@ export function remoteSignErrorKey(errorCode: string | null | undefined): string
 
 /** "mm:ss" for a countdown. */
 /**
- * No usable certificate (1.3a): CAS answers a certificate lookup from what it
+ * No usable certificate: CAS answers a certificate lookup from what it
  * read at the first one for about 5 minutes -- looking up again sooner
- * changes nothing. So "Kiểm tra lại" opens 5 minutes after that first
+ * changes nothing. So "Check again" opens 5 minutes after that first
  * lookup; the rechecks in between don't move it.
  */
 export const NO_CERT_RECHECK_MS = 5 * 60_000;
@@ -181,11 +193,22 @@ export function formatCountdown(totalSeconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** "001234567890" -> "0012 **** 7890": what the waiting screen shows (and
- * what is kept in sessionStorage) -- enough to recognise, not the full CCCD. */
+/** "001234567890" -> "001******890": what the waiting screen shows (and
+ * what is kept in sessionStorage) -- enough to recognise, not the full CCCD.
+ * Same shape and the same 6 hidden digits as the masks CAS returns. */
 export function maskCccd(digits: string): string {
   const value = cccdDigits(digits);
-  return value.length === 12 ? `${value.slice(0, 4)} **** ${value.slice(8)}` : '';
+  return value.length === 12 ? `${value.slice(0, 3)}******${value.slice(9)}` : '';
+}
+
+/** Show only the beginning of a saved credit token so the user can recognize
+ * which token is cached without exposing the full secret. */
+export function previewCreditToken(token: string): string {
+  const value = token.trim();
+  if (!value) return '';
+  if (value.length <= 4) return `${value.slice(0, 1)}••••`;
+  const head = Math.min(12, Math.max(4, Math.floor(value.length / 2)));
+  return `${value.slice(0, head)}••••`;
 }
 
 /** The i18n key for a failed /api/vneid/* or /api/sign/request call. */
@@ -204,6 +227,10 @@ export function vneidErrorKey(error: string | undefined): string {
       return 'vneid.errors.credentialInvalid';
     case 'VNEID_CREDIT_REQUIRED':
       return 'vneid.errors.creditRequired';
+    case 'VNEID_CREDIT_ACCESS_DENIED':
+      return 'vneid.errors.creditAccessDenied';
+    case 'INVALID_CREDIT_ACCESS_TOKEN':
+      return 'vneid.errors.invalidCreditToken';
     case 'VNEID_SEND_LIMIT':
       return 'vneid.errors.sendLimit';
     case 'ACTION_NOT_ALLOWED':
@@ -225,7 +252,7 @@ export interface LinkRemoteSign {
 
 /**
  * Where a business workflow's VNeID step stands for its signer (page `/s/{linkToken}/`):
- * - `idle`: never sent -- show "Ký qua VNeID";
+ * - `idle`: never sent -- show "Sign with VNeID";
  * - `sending` / `waiting` / `processing`: sent, keep polling;
  * - `signed`: done; `cancelled`: the business cancelled the workflow;
  * - `retry`: the last send ended (EXPIRED/FAILED/REJECTED) and can be sent again;

@@ -47,10 +47,10 @@ const ms = (iso: string | null | undefined): number | null => {
 };
 
 /**
- * Mục 5 · "Yêu cầu đã trình ký" (`/yeu-cau/`): a business reviews the
+ * "Submitted requests" (`/requests/`): a business reviews the
  * workflows it submitted. Someone authorized scans a QR with Cas ID
- * (3 minutes), then the list opens for a limited session ("Phiên còn
- * mm:ss"); when that ends the page asks to scan again. The review token
+ * (3 minutes), then the list opens for a limited session ("Session: mm:ss
+ * left"); when that ends the page asks to scan again. The review token
  * lives only in this page's memory -- never in storage.
  */
 export function ReviewRequestsPage() {
@@ -59,7 +59,7 @@ export function ReviewRequestsPage() {
   const [tab, setTab] = useState<ReviewTab>('all');
   const [loadingPage, setLoadingPage] = useState(false);
   const [selected, setSelected] = useState<ReviewItem | null>(null);
-  /** One review QR requested at a time ("Thử lại" / "Tạo mã mới" clicked twice). */
+  /** One review QR requested at a time ("Try again" / "New code" clicked twice). */
   const startLock = useInFlight();
 
   const start = useCallback(async () => {
@@ -94,9 +94,10 @@ export function ReviewRequestsPage() {
   /** One page of the list; `null` on an expired session (view switches). */
   const fetchPage = useCallback(
     async (reviewToken: string, page: number): Promise<ReviewList | null> => {
-      const res = await vneidFetch<{ review?: ReviewList }>(
-        `/api/sign/review/${encodeURIComponent(reviewToken)}?page=${page}`
-      );
+      const res = await postJson<{ review?: ReviewList }>('/api/sign/review/list', {
+        reviewToken,
+        page,
+      });
       if (res.status === 404 || res.data.error === 'REVIEW_TOKEN_INVALID') {
         setView({ kind: 'expired' });
         return null;
@@ -108,7 +109,7 @@ export function ReviewRequestsPage() {
   );
 
   // Waiting for the business to confirm the QR on Cas ID.
-  // ~5 minutes of polling per QR; then "Cập nhật trạng thái" reads once per click.
+  // ~5 minutes of polling per QR; then "Refresh status" reads once per click.
   const qrToken = view.kind === 'qr' ? view.start.reviewToken : null;
   const pollBudget = usePollBudget(qrToken, POLL_MS);
   const takePoll = pollBudget.take;
@@ -439,7 +440,7 @@ export function ReviewRequestsPage() {
 }
 
 /**
- * One request: its steps from the list, and "Mở theo dõi" -- the live
+ * One request: its steps from the list, and live tracking -- the current
  * status (`/api/sign/status`) with the same actions as in the wizard
  * (unlock / new link / cancel) and, once completed, the signed file.
  */

@@ -36,7 +36,7 @@ export function QrSignDialog({
   status: string | null;
   statusError: string | null;
   onSyncStatus: () => void;
-  /** A "Cập nhật trạng thái" read is on its way. */
+  /** A "Refresh status" read is on its way. */
   syncing?: boolean;
   onCopyLink: () => void;
   linkCopied: boolean;

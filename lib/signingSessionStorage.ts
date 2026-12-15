@@ -23,7 +23,7 @@ export const SESSION_KEYS = {
   // waiting still shows the same QR.
   qrContent: 'kysoqr.qrContent',
   // VNeID rounds: 'VNEID' (absent = Cas ID), so a reload shows the VNeID
-  // waiting pane instead of the QR; the CCCD masked ("0012 **** 7890") for
+  // waiting pane instead of the QR; the CCCD (citizen ID) masked ("001******890") for
   // that pane; the chosen certificate's issuer for the success screen, and
   // its (CAS-masked) summary for the waiting pane.
   provider: 'kysoqr.provider',

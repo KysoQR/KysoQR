@@ -396,23 +396,23 @@ export function SigningWizard({
   const [orgIdSigned, setOrgIdSigned] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  /** One sign request at a time ("Ký", "Gửi yêu cầu ký", "Trình ký", "Thử lại"): no double submit. */
+  /** One sign request at a time (Sign, Send signing request, Submit workflow, Try again): no double submit. */
   const submitLock = useInFlight();
-  /** One "Gửi lại" / business action at a time. */
+  /** One "Send again" / business action at a time. */
   const actionLock = useInFlight();
-  /** One signed-PDF download at a time ("Tải về", "Tiếp tục ký"): each spends
+  /** One signed-PDF download at a time (Download, Continue signing): each spends
    * one of the identityKey's ~5 CAS downloads. */
   const downloadLock = useInFlight();
   const [copied, setCopied] = useState(false);
 
   // --- VNeID (personal) -------------------------------------------------
-  /** How this document is signed: chosen in SignMethodDialog (C2) once a
+  /** How this document is signed: chosen in SignMethodDialog once a
    * PDF is loaded; null = not chosen yet (the dialog shows). Only asked
    * when VNeID signing is switched on -- otherwise always Cas ID. */
   const [signMethod, setSignMethod] = useState<SignMethod | null>(
     VNEID_SIGNING_ENABLED ? null : 'CASID'
   );
-  /** "Đổi cách ký" reopened the dialog. */
+  /** "Change signing method" reopened the dialog. */
   const [methodDialogOpen, setMethodDialogOpen] = useState(false);
   /** VND per VNeID credit (from /api/vneid/credits/pricing). */
   const [vneidPricing, setVneidPricing] = useState<CreditPricing | null>(null);
@@ -429,15 +429,15 @@ export function SigningWizard({
   const [vneidActionError, setVneidActionError] = useState<string | null>(null);
   /** Bumped to re-poll right away (the VNeID countdown reached 0). */
   const [pollNonce, setPollNonce] = useState(0);
-  /** "Cập nhật trạng thái" clicked: one read is on its way. */
+  /** "Refresh status" clicked: one read is on its way. */
   const [pollRefreshing, setPollRefreshing] = useState(false);
-  /** The last VNeID submit, for "Thử lại" in SignRequestErrorModal. */
+  /** The last VNeID submit, for "Try again" in SignRequestErrorModal. */
   const lastVneidSubmitRef = useRef<VneidSubmitInput | null>(null);
 
-  // --- Business workflow ("Doanh nghiệp · Trình ký qua VNeID") ----------
-  /** Template, signers in order, their CCCD/email -- kept in memory only. */
+  // --- Business workflow via VNeID --------------------------------------
+  /** Template, signers in order, their CCCD (citizen ID) / email -- kept in memory only. */
   const [businessDraft, setBusinessDraft] = useState<ComposeDraft>(() => draftFromTemplate(DEFAULT_TEMPLATE_KEY));
-  /** The signer the toolbar's "Thêm vị trí ký" adds boxes for. */
+  /** The signer the toolbar's "Add signature position" adds boxes for. */
   const [activeSignerId, setActiveSignerId] = useState<string | null>('s1');
   /** The submitted round's signers (order/roles/methods), for colors after
    * submitting and after a reload (the draft itself isn't stored). */
@@ -479,7 +479,7 @@ export function SigningWizard({
     );
   }, [orgIdSigned, t]);
 
-  /** "Xem chi tiết" on one step of a signed business workflow. */
+  /** "View details" on one step of a signed business workflow. */
   const handleViewSigningRound = useCallback(
     async (code: string) => {
       setVerifyPopup({ kind: 'loading' });
@@ -739,7 +739,7 @@ export function SigningWizard({
   // Once "Ký" is pressed the placement is frozen: no adding/moving/removing
   // boxes until the user starts a new request.
   const locked = step !== 'upload';
-  /** C2: asked once per document (not in review mode), and again from "Đổi cách ký". */
+  /** The sign-method popup: asked once per document (not in review mode), and again from "Change signing method". */
   const methodDialogVisible =
     VNEID_SIGNING_ENABLED &&
     step === 'upload' &&
@@ -924,8 +924,8 @@ export function SigningWizard({
     };
   }, []);
 
-  /** "Gửi yêu cầu ký" in the VNeID certificate picker: same request as Cas
-   * ID's "Ký" plus provider=VNEID + the lookup session + the chosen
+  /** "Send signing request" in the VNeID certificate picker: same request as Cas
+   * ID's Sign button plus provider=VNEID + the lookup session + the chosen
    * certificate; CAS pushes it to the person's VNeID app (no QR). Returns
    * the error code the VNeID panel handles itself (re-check needed), null
    * otherwise -- any other failure shows in SignRequestErrorModal. */
@@ -1017,7 +1017,7 @@ export function SigningWizard({
     [file, signatureFields, i18n.language, t, submitLock]
   );
 
-  /** "+ Ô ký" next to a signer: that signer becomes the one new boxes go to,
+  /** The "+ Box" button next to a signer: that signer becomes the one new boxes go to,
    * and gets a box right away. */
   const handleBusinessAddField = useCallback((signerId: string) => {
     setActiveSignerId(signerId);
@@ -1032,7 +1032,7 @@ export function SigningWizard({
     setSignatureFields([]);
   }, []);
 
-  /** "Trình ký qua VNeID": the document plus the ordered `steps` (each
+  /** "Send for signing via VNeID": the document plus the ordered `steps` (each
    * signer's boxes); CAS answers with the QR the business confirms with on
    * Cas ID (3 minutes). Nothing is sent to a signer before that. */
   const handleBusinessSubmit = useCallback(async () => {
@@ -1166,7 +1166,7 @@ export function SigningWizard({
   );
 
   // Poll status every 4s while on the scan step -- for ~5 minutes per round
-  // (a VNeID resend is a new round); then "Cập nhật trạng thái" reads it
+  // (a VNeID resend is a new round); then "Refresh status" reads it
   // once per click (pollNonce) through this same loop, which then stops.
   const pollKey = signRequestId ? `${signRequestId}:${remoteSign?.sendCount ?? 0}` : null;
   const pollBudget = usePollBudget(pollKey, STATUS_POLL_MS);
@@ -1286,9 +1286,9 @@ export function SigningWizard({
               setSessionItem(LS_KEYS.identityKeyExpiresAt, data.identityKeyExpiresAt);
             }
             if (data.orgIdSigned) setOrgIdSigned(data.orgIdSigned);
-            // Feeds the home page's "5 phiên ký gần nhất" list -- same
+            // Feeds the home page's "5 most recent signatures" list -- same
             // documentName fallback convention as handleContinueSigning.
-            // Takes over the round's "Đang chờ ký" entry in place. A
+            // Takes over the round's "Waiting for signature" entry in place. A
             // business workflow has no orgIdSigned: a local key stands in.
             replaceRecentSignature(pendingCode(signRequestId), {
               code: data.orgIdSigned || signedLocalCode(signRequestId),
@@ -1366,7 +1366,7 @@ export function SigningWizard({
     // pollKey: a new round polls again from the start.
   }, [step, signRequestId, fetchSignedPdfOnce, roundProvider, pollNonce, pollKey, takePoll]);
 
-  /** "Cập nhật trạng thái": one read of the latest status (see the loop above). */
+  /** "Refresh status": one read of the latest status (see the loop above). */
   const refreshStatusNow = useCallback(() => {
     setPollRefreshing(true);
     setPollNonce((n) => n + 1);
@@ -1416,10 +1416,10 @@ export function SigningWizard({
   }, [signRequestId]);
 
   /** The VNeID countdown reached 0: poll now -- CAS says whether it can be
-   * sent again (1.10) or is over. */
+   * sent again or is over. */
   const handleVneidCountdownDone = useCallback(() => setPollNonce((n) => n + 1), []);
 
-  /** "Gửi lại" on the VNeID waiting pane (a request already sent to VNeID
+  /** "Send again" on the VNeID waiting pane (a request already sent to VNeID
    * can't be cancelled). */
   const handleVneidAction = useCallback(
     async (action: VneidAction) => {
@@ -1839,7 +1839,7 @@ export function SigningWizard({
                     own scroll container at lg+, handed to SignaturePlacement
                     as `scrollRoot`. */}
                 <div className="flex min-w-0 flex-col gap-2 max-lg:order-1 lg:min-h-0">
-                  {/* PDF toolbar (page nav, zoom, "Thêm vị trí ký", field
+                  {/* PDF toolbar (page nav, zoom, "Add signature position", field
                       counter), right above the PDF -- moved down from the
                       header row, so the controls sit next to what they act
                       on. Outside the scroll container so it never scrolls

@@ -7,9 +7,9 @@ import {
 import { MAX_WORKFLOW_STEPS, isValidEmail } from './workflowSteps';
 
 /**
- * "Doanh nghiệp · Trình ký qua VNeID": the 3 fixed workflow templates and
+ * Business workflow via VNeID: the 3 fixed workflow templates and
  * the compose model behind BusinessComposePanel -- who signs, in what
- * order, with which boxes -- plus its validation (screen 2.2a) and the
+ * order, with which boxes -- plus its validation and the
  * `steps` payload for POST /api/sign/request. Pure: no React, no storage.
  */
 
@@ -117,7 +117,7 @@ export const CHOOSABLE_METHODS = [
   'CAS_ID',
 ] as const satisfies readonly WorkflowStepMethod[];
 
-/** Whether this signer is identified by CCCD: VNeID and personal Cas ID
+/** Whether this signer is identified by CCCD (citizen ID): VNeID and personal Cas ID
  * signers; not the business (CASID_ORG). */
 export function needsCccd(signer: Pick<ComposeSigner, 'method'>): boolean {
   return methodTakesCccd(signer.method);
@@ -135,7 +135,7 @@ export function moveSigner(signers: ComposeSigner[], from: number, to: number): 
   return next;
 }
 
-/** "Lượt cần dùng": 1 credit per VNeID signer; Cas ID (business) is free. */
+/** Credits needed: 1 per VNeID signer; Cas ID (business) is free. */
 export function creditsNeeded(draft: ComposeDraft): number {
   return draft.signers.filter((s) => s.method === 'VNEID').length;
 }

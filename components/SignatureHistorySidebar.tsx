@@ -58,7 +58,7 @@ interface SignatureHistorySidebarProps {
   showNewFields?: boolean;
   /** True once "Ký" was pressed: boxes can only be focused, not removed. */
   readOnly?: boolean;
-  /** Replaces "Vị trí ký vừa thêm" (e.g. the sign link page's "Ô ký của bạn"). */
+  /** Replaces the "Signature boxes added" title (e.g. the sign link page's "Your signature boxes"). */
   newFieldsTitle?: string;
   /** Business workflow: list the boxes per signer, in signing order. */
   fieldGroups?: FieldGroup[];

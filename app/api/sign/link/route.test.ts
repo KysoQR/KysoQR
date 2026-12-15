@@ -10,6 +10,7 @@ import type { SignLinkStatus } from '@/lib/cas/CasProvider';
 
 const cas = Object.assign(Object.create(CasEsignProvider.prototype) as CasEsignProvider, {
   getSignLinkStatus: vi.fn(),
+  requestStatus: vi.fn(),
 });
 vi.mock('@/lib/cas/getCasProvider', () => ({ getCasProvider: () => cas }));
 const fake = cas as unknown as Record<string, unknown>;
@@ -27,7 +28,7 @@ const STATUS: SignLinkStatus = {
   step: {
     order: 2,
     totalSteps: 3,
-    role: 'Người lao động',
+    role: 'Worker',
     signer: '001******345',
     status: 'ACTIVE',
     linkExpiresAt: '2026-12-17T03:00:00.000Z',
@@ -67,15 +68,76 @@ beforeEach(() => {
 });
 
 describe('POST /api/sign/link', () => {
-  it('returns the link status without the parent request id', async () => {
+  it('returns the link status without the parent request id, attaching sanitized workflowSteps when available', async () => {
     fake.getSignLinkStatus = vi.fn(async () => STATUS);
+    fake.requestStatus = vi.fn(async () => ({
+      state: 'PENDING',
+      workflow: {
+        kind: 'BUSINESS',
+        status: 'RUNNING',
+        currentStep: 2,
+        totalSteps: 2,
+        creditsUsed: 1,
+        business: null,
+        confirmedAt: null,
+        stopReason: null,
+        canRefreshQr: false,
+        canCancel: true,
+        canUnlockLink: false,
+        canNewLink: false,
+        steps: [
+          {
+            order: 1,
+            role: 'Công ty',
+            method: 'CASID_ORG',
+            status: 'SIGNED',
+            signer: null,
+            email: 'boss@example.com',
+            signedAt: '2026-12-14T10:00:00Z',
+            orgIdSigned: 'kysoqr.com#STEP1',
+            rejectReason: null,
+            locked: false,
+            linkExpiresAt: null,
+            notifyChannel: 'CAS_ID',
+            remoteSign: null,
+          },
+        ],
+      },
+    }));
     const res = await post({ linkToken: TOKEN, identificationNumber: '0010 9901 2345' });
     const { status, body } = await read(res);
     expect(status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(cas.getSignLinkStatus).toHaveBeenCalledWith(TOKEN, CCCD);
+    expect(cas.requestStatus).toHaveBeenCalledWith('KSQ-PARENT-1');
     expect(body).not.toHaveProperty('parentSignRequestId');
-    expect(body).toMatchObject({ mode: 'SIGN', signRequestId: 'wf-uuid-2', step: { order: 2, totalSteps: 3 } });
+    expect(body).toMatchObject({
+      mode: 'SIGN',
+      signRequestId: 'wf-uuid-2',
+      step: { order: 2, totalSteps: 3 },
+      workflowSteps: [
+        {
+          order: 1,
+          role: 'Công ty',
+          method: 'CASID_ORG',
+          status: 'SIGNED',
+          signer: null,
+          signedAt: '2026-12-14T10:00:00Z',
+          orgIdSigned: 'kysoqr.com#STEP1',
+        },
+      ],
+    });
+    expect(body.workflowSteps[0]).not.toHaveProperty('email');
+  });
+
+  it('still succeeds when fetching workflowSteps fails', async () => {
+    fake.getSignLinkStatus = vi.fn(async () => STATUS);
+    fake.requestStatus = vi.fn(async () => Promise.reject(new Error('network')));
+    const res = await post({ linkToken: TOKEN, identificationNumber: '0010 9901 2345' });
+    const { status, body } = await read(res);
+    expect(status).toBe(200);
+    expect(body).not.toHaveProperty('parentSignRequestId');
+    expect(body).not.toHaveProperty('workflowSteps');
   });
 
   it.each([

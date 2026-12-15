@@ -26,10 +26,12 @@ info:
 
     Ký bằng chứng thư số trên app **VNeID** thay vì Cas ID. Cần CAS cấp scope `esign:vneid` cho KysoQR (thiếu → `502 VNEID_NOT_PERMITTED`).
 
-    1. `POST /api/vneid/credits/check` với CCCD → `hasCredit`.
+    1. `POST /api/vneid/credits/check` với CCCD + `creditAccessToken` → `hasCredit`. Chưa có mã (chưa từng mua) → sang bước 2.
+       Mã sai/hết hạn/của CCCD khác → `403 VNEID_CREDIT_ACCESS_DENIED`.
     2. Chưa có lượt: `GET /api/vneid/credits/pricing` → `POST /api/vneid/credits/orders` → hiển thị `qrCode`/`checkoutUrl` →
-       poll `GET /api/vneid/credits/orders/{orderId}` tới khi `PAID` (link hết hạn 15 phút, không có webhook).
-    3. `POST /api/vneid/certs/lookup` → `lookupId` + danh sách chứng thư; người dùng chọn 1 chứng thư có `selectable = true`.
+       poll `GET /api/vneid/credits/orders/{orderId}` tới khi `PAID` (link hết hạn 15 phút, không có webhook) →
+       `POST /api/vneid/credits/orders/{orderId}/token` với CCCD → `creditAccessToken`. Người dùng cần tự lưu mã này để dùng lượt còn lại về sau.
+    3. `POST /api/vneid/certs/lookup` với CCCD + `creditAccessToken` → `lookupId` + danh sách chứng thư; người dùng chọn 1 chứng thư có `selectable = true`.
     4. `POST /api/sign/request` với `provider=VNEID`, `identificationNumber`, `lookupId`, `credentialId` → không có QR;
        CAS đẩy yêu cầu tới app VNeID và giữ 1 lượt.
     5. Poll `GET /api/sign/status` và đọc `remoteSign` (`WAITING_USER` tới `expiresAt`, `EXPIRED` → `POST /api/sign/action` `RESEND`, …).
@@ -598,6 +600,28 @@ paths:
                               description: "`SIGNATURE` chữ ký · `INITIAL` ký nháy · `STAMP` con dấu."
                   workflowStatus:
                     type: [string, 'null']
+                  workflowSteps:
+                    type: array
+                    description: 'Danh sách các bước trong quy trình (không kèm email) để xem chi tiết từng phiên ký.'
+                    items:
+                      type: object
+                      required: [order, method, status]
+                      properties:
+                        order:
+                          type: integer
+                        role:
+                          type: [string, 'null']
+                        method:
+                          type: string
+                        status:
+                          type: string
+                        signer:
+                          type: [string, 'null']
+                        signedAt:
+                          type: [string, 'null']
+                          format: date-time
+                        orgIdSigned:
+                          type: [string, 'null']
                   remoteSign:
                     type: [object, 'null']
                     description: 'Chỉ có ở `SIGN`: lần gửi VNeID của bước (tối đa `maxSends` = 5 lần, không tốn thêm lượt).'
@@ -1122,7 +1146,7 @@ paths:
       summary: Tạo QR xem lại yêu cầu đã trình ký
       description: |
         Gọi `POST /esign/request-status` của CAS với `review = true`. Trả `reviewToken` và QR (hạn 3 phút) để thành viên doanh nghiệp
-        quét bằng app Cas ID; sau đó poll `GET /api/sign/review/{reviewToken}` tới khi `status = CONFIRMED`.
+        quét bằng app Cas ID; sau đó poll `POST /api/sign/review/list` tới khi `status = CONFIRMED`.
 
         Rate limit: 10 request / 60 giây mỗi IP.
 
@@ -1152,8 +1176,8 @@ paths:
         '503':
           $ref: '#/components/responses/VneidProviderBusy'
 
-  /api/sign/review/{reviewToken}:
-    get:
+  /api/sign/review/list:
+    post:
       tags: [Trình ký doanh nghiệp]
       operationId: getBusinessReview
       summary: Danh sách yêu cầu đã trình ký
@@ -1161,24 +1185,27 @@ paths:
         Gọi `POST /esign/request-status` của CAS với `reviewToken` (+ `page`). Chưa xác nhận trên Cas ID → chỉ có `reviewToken`, `status = PENDING`.
         Đã xác nhận → `status = CONFIRMED`, `sessionExpiresAt` (phiên xem lại), `business`, `total`, `page`, `items` (mới nhất trước, 50 mỗi trang).
 
+        Mã nằm trong body JSON, không bao giờ trên URL: mã mở được toàn bộ danh sách của doanh nghiệp nên không được lọt vào access log hay cache.
+
         Rate limit: 60 request / 60 giây mỗi IP.
 
-        Nguồn trong code: `app/api/sign/review/[reviewToken]/route.ts`.
-      parameters:
-        - name: reviewToken
-          in: path
-          required: true
-          description: '`reviewToken` từ `POST /api/sign/review` (16–64 ký tự).'
-          schema:
-            type: string
-        - name: page
-          in: query
-          required: false
-          description: Trang, bắt đầu từ 1.
-          schema:
-            type: integer
-            minimum: 1
-            default: 1
+        Nguồn trong code: `app/api/sign/review/list/route.ts`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reviewToken]
+              properties:
+                reviewToken:
+                  type: string
+                  description: '`reviewToken` từ `POST /api/sign/review` (16–64 ký tự).'
+                page:
+                  type: integer
+                  minimum: 1
+                  default: 1
+                  description: Trang, bắt đầu từ 1.
       responses:
         '200':
           description: Trạng thái phiên xem lại và danh sách (khi đã xác nhận).
@@ -1191,12 +1218,12 @@ paths:
                   review:
                     $ref: '#/components/schemas/ReviewList'
         '400':
-          description: '`reviewToken` hoặc `page` sai định dạng.'
+          description: 'Body không phải object JSON, hoặc `reviewToken` / `page` sai định dạng.'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
-          x-error-codes: [INVALID_REVIEW_TOKEN, INVALID_PAGE]
+          x-error-codes: [INVALID_JSON, INVALID_REVIEW_TOKEN, INVALID_PAGE]
         '404':
           description: Phiên xem lại không tồn tại hoặc đã hết hạn — tạo QR mới.
           content:
@@ -1227,7 +1254,9 @@ paths:
         Gọi `POST /esign/credits/check` của CAS: trả có/không, kèm `availableCredits` khi CAS có gửi.
         Lượt ký gắn với số CCCD (không cần tài khoản Cas ID); mỗi lần gửi yêu cầu ký sang VNeID dùng 1 lượt.
 
-        Rate limit: 20 request / 60 giây mỗi IP. Số CCCD chỉ được chuyển tiếp, không lưu, không ghi log.
+        Cần `creditAccessToken` của số CCCD (lấy từ `POST /api/vneid/credits/orders/{orderId}/token` sau khi mua lượt).
+
+        Rate limit: 20 request / 60 giây mỗi IP. Số CCCD và mã chỉ được chuyển tiếp, không lưu, không ghi log.
 
         Nguồn trong code: `app/api/vneid/credits/check/route.ts`.
       requestBody:
@@ -1235,7 +1264,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CccdBody'
+              $ref: '#/components/schemas/CccdTokenBody'
       responses:
         '200':
           description: Kết quả kiểm tra.
@@ -1254,7 +1283,9 @@ paths:
                     description: 'Số lượt dùng được ngay (đã trừ lượt đang giữ cho lần gửi VNeID chưa có kết quả). Không có khi CAS không trả.'
               example: { hasCredit: true, availableCredits: 3 }
         '400':
-          $ref: '#/components/responses/InvalidCccd'
+          $ref: '#/components/responses/InvalidCccdOrToken'
+        '403':
+          $ref: '#/components/responses/VneidCreditAccessDenied'
         '429':
           $ref: '#/components/responses/TooManyRequestsCas'
         '500':
@@ -1402,6 +1433,7 @@ paths:
       description: |
         Gọi `GET /esign/credits/orders/{orderId}` của CAS. Poll 3–5 giây một lần khi `PENDING`/`PROCESSING`.
         `PAID` = đã cộng lượt vào số CCCD; `UNDERPAID`/`EXPIRED`/`CANCELLED` = dừng.
+        Không bao giờ trả `creditAccessToken` (ai biết `orderId` cũng gọi được route này): lấy mã qua `POST /api/vneid/credits/orders/{orderId}/token`.
 
         Rate limit: 60 request / 60 giây mỗi IP.
 
@@ -1453,13 +1485,107 @@ paths:
         '503':
           $ref: '#/components/responses/VneidProviderBusy'
 
+  /api/vneid/credits/orders/{orderId}/token:
+    post:
+      tags: [Ký VNeID]
+      operationId: getVneidCreditAccessToken
+      summary: Lấy mã lượt ký (creditAccessToken) của đơn đã thanh toán
+      description: |
+        Đọc đơn qua `GET /esign/credits/orders/{orderId}` của CAS; khi `PAID` đơn có `creditAccessToken`, mã cần cho
+        `POST /api/vneid/credits/check` và `POST /api/vneid/certs/lookup` của đúng số CCCD đó.
+
+        Đơn của CAS không ghi số CCCD, nên server kiểm tra số CCCD trong body bằng `POST /esign/credits/check` với mã:
+        không khớp → `403 VNEID_CREDIT_ACCESS_DENIED` và không trả mã. Kết quả kiểm tra đó cũng được trả về (`hasCredit`, `availableCredits`).
+
+        Mỗi lần gọi CAS cấp mã mới; mã cũ vẫn dùng được tới khi hết hạn (mặc định 90 ngày). Hãy nhắc người dùng lưu mã ở nơi an toàn
+        và không chia sẻ.
+
+        Rate limit: 10 request / 60 giây mỗi IP.
+
+        Nguồn trong code: `app/api/vneid/credits/orders/[orderId]/token/route.ts`.
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          description: '`orderId` nhận từ `POST /api/vneid/credits/orders`.'
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9-]{1,64}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CccdBody'
+      responses:
+        '200':
+          description: Mã lượt ký và số lượt hiện có.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [creditAccessToken, hasCredit]
+                properties:
+                  creditAccessToken:
+                    type: string
+                    maxLength: 512
+                    description: Mã gửi kèm `credits/check` và `certs/lookup` cho số CCCD này. Chỉ ứng dụng KysoQR dùng được.
+                  hasCredit:
+                    type: boolean
+                  availableCredits:
+                    type: integer
+                    minimum: 0
+                    description: Không có khi CAS không trả.
+              example: { creditAccessToken: v1.eyJhIjo3LCJjIjoiLi4uIn0.c2lnbmF0dXJl, hasCredit: true, availableCredits: 5 }
+        '400':
+          description: Body không phải JSON object, `identificationNumber` không phải đúng 12 số, hoặc `orderId` sai định dạng.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [INVALID_JSON, INVALID_IDENTIFICATION_NUMBER, INVALID_ORDER_ID]
+        '403':
+          description: Đơn không phải của số CCCD đã gửi.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_CREDIT_ACCESS_DENIED]
+        '404':
+          description: CAS không tìm thấy đơn (hoặc đơn thuộc ứng dụng khác).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_ORDER_NOT_FOUND]
+        '409':
+          description: Đơn chưa ở trạng thái `PAID`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_ORDER_NOT_PAID]
+        '429':
+          $ref: '#/components/responses/TooManyRequestsCas'
+        '500':
+          $ref: '#/components/responses/CasNotConfigured'
+        '502':
+          description: CAS trả lỗi, không phản hồi kịp, không gửi mã, hoặc KysoQR chưa có quyền ký VNeID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [CAS_ORDER_TOKEN_FAILED, VNEID_NOT_PERMITTED]
+        '503':
+          $ref: '#/components/responses/VneidProviderBusy'
+
   /api/vneid/certs/lookup:
     post:
       tags: [Ký VNeID]
       operationId: lookupVneidCertificates
       summary: Tra cứu chứng thư số VNeID theo CCCD
       description: |
-        Gọi `POST /esign/certs/lookup` của CAS (provider `VNEID`). Số CCCD phải còn ít nhất 1 lượt ký, nếu không → `402 VNEID_CREDIT_REQUIRED`.
+        Gọi `POST /esign/certs/lookup` của CAS (provider `VNEID`). Cần `creditAccessToken` của số CCCD (sai/hết hạn → `403 VNEID_CREDIT_ACCESS_DENIED`), và số CCCD phải còn ít nhất 1 lượt ký, nếu không → `402 VNEID_CREDIT_REQUIRED`.
 
         Trả `lookupId` (hạn 15 phút) và danh sách chứng thư; số sê-ri và họ tên đã được CAS che. Danh sách rỗng = CCCD chưa có chứng thư số trên VNeID.
         Chứng thư có `selectable = false` (hết hạn/không còn hiệu lực) không dùng để ký được.
@@ -1473,7 +1599,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CccdBody'
+              $ref: '#/components/schemas/CccdTokenBody'
       responses:
         '200':
           description: Kết quả tra cứu.
@@ -1486,7 +1612,9 @@ paths:
                   certLookup:
                     $ref: '#/components/schemas/CertLookup'
         '400':
-          $ref: '#/components/responses/InvalidCccd'
+          $ref: '#/components/responses/InvalidCccdOrToken'
+        '403':
+          $ref: '#/components/responses/VneidCreditAccessDenied'
         '402':
           $ref: '#/components/responses/VneidCreditRequired'
         '429':
@@ -1841,6 +1969,28 @@ components:
               summary: CCCD sai
               value: { error: INVALID_IDENTIFICATION_NUMBER, message: identificationNumber must be 12 digits }
       x-error-codes: [INVALID_JSON, INVALID_IDENTIFICATION_NUMBER]
+    InvalidCccdOrToken:
+      description: Body không phải JSON object, `identificationNumber` không phải đúng 12 số, hoặc thiếu `creditAccessToken` (hay dài quá 512 ký tự).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            missing_token:
+              summary: Thiếu mã lượt ký
+              value: { error: INVALID_CREDIT_ACCESS_TOKEN, message: creditAccessToken is required (at most 512 characters) }
+      x-error-codes: [INVALID_JSON, INVALID_IDENTIFICATION_NUMBER, INVALID_CREDIT_ACCESS_TOKEN]
+    VneidCreditAccessDenied:
+      description: '`creditAccessToken` sai, hết hạn, hoặc không thuộc số CCCD này (`E_SIGN_CREDIT_ACCESS_DENIED` của CAS). Chưa có mã thì mua lượt qua `POST /api/vneid/credits/orders`.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            access_denied:
+              summary: Mã sai
+              value: { error: VNEID_CREDIT_ACCESS_DENIED, message: Mã lượt ký không đúng hoặc đã hết hạn. }
+      x-error-codes: [VNEID_CREDIT_ACCESS_DENIED]
     VneidCreditRequired:
       description: Số CCCD chưa có (hoặc đã hết) lượt ký VNeID (`E_SIGN_CREDIT_REQUIRED` của CAS). Mua lượt qua `POST /api/vneid/credits/orders`.
       content:
@@ -2264,6 +2414,19 @@ components:
           type: string
           pattern: '^\d{12}$'
           description: Số CCCD 12 số (cho phép có dấu cách, server tự bỏ). VNeID không nhận CMND 9 số.
+
+    CccdTokenBody:
+      type: object
+      required: [identificationNumber, creditAccessToken]
+      properties:
+        identificationNumber:
+          type: string
+          pattern: '^\d{12}$'
+          description: Số CCCD 12 số (cho phép có dấu cách, server tự bỏ). VNeID không nhận CMND 9 số.
+        creditAccessToken:
+          type: string
+          maxLength: 512
+          description: Mã lượt ký của số CCCD, nhận từ `POST /api/vneid/credits/orders/{orderId}/token` sau khi mua lượt.
 
     CreditPricing:
       type: object

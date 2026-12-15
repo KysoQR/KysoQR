@@ -61,7 +61,7 @@ export function formatDateTime(iso: string | null | undefined, language: string)
   });
 }
 
-/** "Đang ký i/N" + the overall status chip. */
+/** "Signing i/N" + the overall status chip. */
 export function WorkflowProgress({
   status,
   steps,
@@ -99,7 +99,7 @@ export function WorkflowProgress({
 
 /**
  * The steps of a business workflow, in order: who, how, where it stands
- * (masked CCCD/email as CAS returns them), and -- for the live workflow --
+ * (masked CCCD, i.e. citizen ID, and email as CAS returns them), and -- for the live workflow --
  * the actions CAS currently allows: unlock / new link on the current
  * VNeID step, cancel the whole request.
  */
@@ -327,7 +327,7 @@ export function WorkflowTimeline({
         })}
       </ol>
 
-      {/* "Đã gửi link mới…" etc. only while the workflow still runs: once it
+      {/* "A new link was emailed." etc. only while the workflow still runs: once it
           ended (signed, declined, cancelled, expired) it no longer applies. */}
       {notice && !workflowEnded && (
         <p

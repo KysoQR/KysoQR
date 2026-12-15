@@ -1,7 +1,7 @@
 'use client';
 
 import '@/lib/i18n/init';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
@@ -13,6 +13,7 @@ import { formatVnd, vneidFetch } from '@/lib/vneid/client';
 import { usePollBudget } from '@/lib/polling';
 import { PollStatusNotice } from '@/components/signing/PollStatusNotice';
 import { useInFlight } from '@/lib/useInFlight';
+import { savePaidOrder } from '@/lib/vneid/creditToken';
 import {
   SETTLED_ORDER_STATUSES,
   clearPendingOrder,
@@ -20,7 +21,7 @@ import {
   notifyOrderUpdated,
 } from '@/lib/vneid/pendingOrder';
 
-/** Polled for ~5 minutes (lib/polling.ts), then "Cập nhật trạng thái". */
+/** Polled for ~5 minutes (lib/polling.ts), then "Refresh status". */
 const POLL_MS = 3000;
 
 type View =
@@ -30,7 +31,7 @@ type View =
 
 /**
  * Where payOS sends the buyer back (`/vneid/payment-return/`, or
- * `/vneid/payment-return/cancelled/` after "Huỷ"). Usually a separate tab --
+ * `/vneid/payment-return/cancelled/` after "Cancel"). Usually a separate tab --
  * the payment link opens in one -- so the signing tab is still there with
  * the document: this page shows the order's result, tells that tab to
  * re-check at once (`storage` event). (No "close this tab": a browser
@@ -40,7 +41,7 @@ type View =
  * tabs), not from payOS's query string: payOS's ids are not CAS's orderId,
  * and nothing in the URL is trusted. Without a stored order (other browser,
  * storage cleared) it just explains that a paid credit is already on the
- * CCCD.
+ * CCCD (citizen ID).
  */
 export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }) {
   const { t } = useTranslation();
@@ -49,6 +50,8 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
   const takePoll = pollBudget.take;
   const [refreshing, setRefreshing] = useState(false);
   const refreshLock = useInFlight();
+  /** Set by a 429: how long the next automatic poll waits instead of POLL_MS. */
+  const backoffMsRef = useRef(0);
 
   const load = useCallback(async (orderId: string): Promise<CreditOrder | null> => {
     try {
@@ -57,6 +60,7 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
       );
       if (res.ok && res.data.order) return res.data.order;
       if (res.status === 404) clearPendingOrder();
+      if (res.status === 429) backoffMsRef.current = (res.retryAfterSeconds ?? 10) * 1000;
       return null;
     } catch {
       return null;
@@ -72,6 +76,7 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
     }
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastStatus: string | null = null;
     const tick = async () => {
       const order = await load(pending.orderId);
       if (stopped) return;
@@ -79,10 +84,18 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
         setView((current) => (current.kind === 'order' ? current : { kind: 'unknown' }));
       } else {
         setView({ kind: 'order', order });
-        notifyOrderUpdated();
+        if (order.status === 'PAID') savePaidOrder(order.orderId);
+        // Only a change is news for the signing tab: notifying on every
+        // tick made it poll again each time, on top of its own loop.
+        if (order.status !== lastStatus) {
+          lastStatus = order.status;
+          notifyOrderUpdated();
+        }
         if (SETTLED_ORDER_STATUSES.has(order.status)) return;
       }
-      if (takePoll()) timer = setTimeout(() => void tick(), POLL_MS);
+      const delay = Math.max(POLL_MS, backoffMsRef.current);
+      backoffMsRef.current = 0;
+      if (takePoll()) timer = setTimeout(() => void tick(), delay);
     };
     void tick();
     return () => {
@@ -91,7 +104,7 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
     };
   }, [load, takePoll]);
 
-  /** "Cập nhật trạng thái": one read of the order. */
+  /** "Refresh status": one read of the order. */
   const refreshOnce = async () => {
     const pending = getPendingOrder();
     if (!pending || !refreshLock.start()) return;
@@ -100,6 +113,7 @@ export function PaymentReturnPage({ cancelled = false }: { cancelled?: boolean }
       const order = await load(pending.orderId);
       if (order) {
         setView({ kind: 'order', order });
+        if (order.status === 'PAID') savePaidOrder(order.orderId);
         notifyOrderUpdated();
       }
     } finally {

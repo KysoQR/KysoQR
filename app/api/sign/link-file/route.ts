@@ -10,7 +10,7 @@ export const runtime = 'nodejs';
  * mode SIGN: the copy awaiting this signer (earlier signatures in) -- the
  * very file that will be signed. mode DOWNLOAD: the final copy.
  *
- * POST so the CCCD never lands in a URL or an access log; it is forwarded,
+ * POST so the CCCD (citizen ID) never lands in a URL or an access log; it is forwarded,
  * never stored or logged. Rate limit shared with /api/sign/link.
  */
 export async function POST(request: Request): Promise<Response> {

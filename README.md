@@ -159,6 +159,7 @@ Works **today** on any serverless/container platform with a full Node.js runtime
 | Lint       | `npm run lint`      |
 | Format     | `npm run format`    |
 | Type-check | `npm run typecheck` |
+| End-to-end | `npm run test:e2e` (Playwright; starts `next dev` with a mocked CAS, or set `E2E_BASE_URL` to test another server) |
 
 ## Contributing / working rules
 
@@ -167,6 +168,8 @@ Fixed rules for contributing code (Definition of Done, when to enable Plan Mode,
 ## License
 
 Licensed under the **MIT License** — see [`LICENSE`](LICENSE).
+
+Third-party logos (certificate providers, VNeID, Cas ID) are trademarks of their owners and are **not** covered by the MIT license; see [`public/brand/SOURCES.md`](public/brand/SOURCES.md).
 
 ## Status
 
@@ -182,3 +185,17 @@ CAS_ESIGN_API_KEY=a0e6d612-b34e-11f1-a10d-02cf4c5ff398
 ```
 
 Note: these are shared **trial** keys meant for trying the app out right away. If you want to sign real documents daily or ship this as part of a production product, go to https://cas.so/ to get your own key.
+
+### Optional variables
+
+| Variable | When to set it |
+| --- | --- |
+| `TRUSTED_IP_HEADER` | Behind a reverse proxy (VPS): the header your proxy **overwrites** with the client IP, e.g. `x-real-ip` (see `deploy/nginx.conf.example`). Rate limits read the client IP only from it. Unset off Cloudflare, the last `X-Forwarded-For` entry is used and a warning is logged. |
+| `PUBLIC_BASE_URL` | The site's public origin (e.g. `https://kysoqr.com`), used to build the payOS return URLs for VNeID credit orders. Unset, the request's own origin is used. |
+| `NEXT_PUBLIC_VNEID_ENABLED` | `1` to offer VNeID signing, the business signing workflow and the `/requests/` page. Read at build time: rebuild after changing it. |
+
+### Enabling VNeID signing
+
+1. Ask CAS to grant your client the `esign:vneid` scope (the `esign` scope alone covers Cas ID signing).
+2. Register `{PUBLIC_BASE_URL}/vneid/payment-return/` as a redirect URI of your client with CAS: payOS sends buyers of VNeID signing credits back there.
+3. Set `NEXT_PUBLIC_VNEID_ENABLED=1` and rebuild.

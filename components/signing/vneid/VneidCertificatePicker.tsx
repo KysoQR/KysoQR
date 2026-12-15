@@ -5,23 +5,37 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { ButtonSpinner } from '@/components/signing/Spinners';
-import { defaultCertificate, formatCertDate, type VneidCertificate } from '@/lib/vneid/client';
+import {
+  defaultCertificate,
+  formatCertDate,
+  formatCountdown,
+  type VneidCertificate,
+} from '@/lib/vneid/client';
 import { providerLogo } from '@/lib/vneid/providerLogo';
+import { useCountdown } from './useCountdown';
 
 /**
- * 1.2b "Chọn chứng thư số để ký": the certificates CAS found on VNeID for
- * the CCCD. The first usable one is preselected; revoked/expired ones
- * (`selectable: false`) are dimmed and can't be picked. "Huỷ" just closes
- * (nothing was spent); "Gửi yêu cầu ký" submits with the chosen one.
+ * "Choose a certificate to sign with": the certificates CAS found on VNeID
+ * for the CCCD (citizen ID). The first usable one is preselected;
+ * revoked/expired ones (`selectable: false`) are dimmed and can't be picked.
+ * "Cancel" just closes (nothing was spent); "Send signing request" submits
+ * with the chosen one.
  */
 export function VneidCertificatePicker({
   certificates,
   submitting,
+  recheckAt = null,
+  rechecking = false,
+  onRecheck,
   onSubmit,
   onClose,
 }: {
   certificates: VneidCertificate[];
   submitting: boolean;
+  /** epoch ms when "Refresh certificate list" unlocks; null = now. */
+  recheckAt?: number | null;
+  rechecking?: boolean;
+  onRecheck?: () => void;
   onSubmit: (certificate: VneidCertificate) => void;
   onClose: () => void;
 }) {
@@ -30,13 +44,16 @@ export function VneidCertificatePicker({
     () => defaultCertificate(certificates)?.credentialId ?? null
   );
   const selected =
-    certificates.find((cert) => cert.credentialId === selectedId && cert.selectable) ?? null;
+    certificates.find((cert) => cert.credentialId === selectedId && cert.selectable) ??
+    defaultCertificate(certificates);
+  const remaining = useCountdown(onRecheck ? recheckAt : null);
+  const waiting = remaining !== null && remaining > 0;
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
   const close = () => {
-    if (!submitting) onClose();
+    if (!submitting && !rechecking) onClose();
   };
 
   return createPortal(
@@ -68,7 +85,7 @@ export function VneidCertificatePicker({
           <button
             type="button"
             onClick={close}
-            disabled={submitting}
+            disabled={submitting || rechecking}
             aria-label={t('common.close')}
             title={t('common.close')}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-gray-100 hover:text-text-main disabled:opacity-50"
@@ -76,6 +93,25 @@ export function VneidCertificatePicker({
             <Icon icon="lucide:x" className="h-5 w-5" />
           </button>
         </div>
+
+        {onRecheck && (
+          <div className="flex shrink-0 items-center justify-end border-b border-border-subtle bg-surface-soft px-5 py-2 text-xs">
+            <button
+              type="button"
+              onClick={onRecheck}
+              disabled={waiting || rechecking || submitting}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary bg-white px-3 py-1 font-semibold text-primary transition hover:bg-surface-soft disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Icon
+                icon="lucide:refresh-cw"
+                className={`h-3.5 w-3.5 ${rechecking ? 'animate-spin' : ''}`}
+              />
+              {waiting
+                ? t('vneid.picker.refreshIn', { time: formatCountdown(remaining) })
+                : t('vneid.picker.refresh')}
+            </button>
+          </div>
+        )}
 
         <div className="overflow-y-auto overscroll-contain px-5 py-4">
           <div

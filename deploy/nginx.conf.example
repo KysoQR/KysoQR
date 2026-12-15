@@ -2,23 +2,28 @@ server {
     listen 80;
     server_name <your-domain>;
 
-    # Nginx mặc định chỉ cho phép body 1MB — nhỏ hơn hẳn giới hạn thật của
-    # app (20MB cho verify/upload, xem MAX_UPLOAD_SIZE_MB trong
-    # components/signing/constants.ts; 10MB riêng cho ký/CAS, xem
-    # app/api/sign/request/route.ts). Thiếu dòng này, upload file lớn hơn
-    # 1MB sẽ bị Nginx tự chặn bằng trang lỗi HTML riêng (413) TRƯỚC KHI tới
-    # được app — browser sẽ thấy lỗi rất khó hiểu vì app luôn trả JSON.
-    # Đặt cao hơn 20MB một chút (25m) để chừa dư cho overhead của multipart
-    # (boundary, header field), tránh vừa sát mép lại bị chặn nhầm.
+    # Nginx allows a 1MB body by default, far below the app's own limit
+    # (10MB per PDF, see MAX_UPLOAD_SIZE_MB in components/signing/constants.ts
+    # and CAS_MAX_FILE_BYTES in app/api/sign/request/route.ts). Without this
+    # line Nginx rejects a larger upload with its own HTML 413 page BEFORE it
+    # reaches the app, which the browser cannot explain (the app always
+    # answers JSON). Set with headroom for the multipart envelope
+    # (boundaries, field headers) so a file right at the limit is not cut off.
     client_max_body_size 25m;
 
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
-        # IP thật của client cho rate limit: nginx GHI ĐÈ header này mỗi request,
-        # client không tự đặt được. App đọc nó khi TRUSTED_IP_HEADER=x-real-ip
-        # (xem deploy/kysoqr.service). Thiếu dòng này, client gửi header giả là
-        # vượt được rate limit.
+        # The client's real IP for rate limiting: Nginx OVERWRITES this header
+        # on every request, so a client cannot choose it. The app reads it when
+        # TRUSTED_IP_HEADER=x-real-ip (see deploy/kysoqr.service). Without this
+        # line a client could send a fake header and bypass the rate limits.
+        #
+        # Behind Cloudflare (or any other proxy), $remote_addr is the proxy's
+        # address, so every visitor would share one rate-limit bucket. Restore
+        # the visitor's address first with the real_ip module, e.g.:
+        #   set_real_ip_from <each Cloudflare IP range>;   # https://www.cloudflare.com/ips/
+        #   real_ip_header CF-Connecting-IP;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;

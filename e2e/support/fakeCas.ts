@@ -31,7 +31,7 @@ export const certificate = (patch: Partial<VneidCertificate> = {}): VneidCertifi
   ...patch,
 });
 
-/** 3 certificates, 1 expired -- TC-CN-004's CCCD. */
+/** 3 certificates, 1 expired: those of CCCD_WITH_CERT. */
 export const THREE_CERTS: VneidCertificate[] = [
   certificate(),
   certificate({ credentialId: 'cred-viettel', issuer: 'Viettel MySign', serialNumber: '5402****1111' }),
@@ -65,10 +65,10 @@ type Reply = { status: number; json: unknown; headers?: Record<string, string> }
 const maskCccd = (cccd: string) => (cccd.length === 12 ? `${cccd.slice(0, 3)}******${cccd.slice(-3)}` : null);
 const maskEmail = (email: string) => (email.includes('@') ? `${email[0]}***@${email.split('@')[1]}` : null);
 
-/** A review-list row (Mục 5). */
+/** A row of the business's review list. */
 export const reviewItem = (patch: Partial<ReviewItem> = {}): ReviewItem => ({
   signRequestId: `WF-${Math.random().toString(36).slice(2, 8)}`,
-  documentName: 'Hợp đồng lao động.pdf',
+  documentName: 'Employment contract.pdf',
   templateKey: 'employee_director_company',
   status: 'RUNNING',
   currentStep: 1,
@@ -92,6 +92,8 @@ export class FakeCas {
   unitPrice = 10_000;
   /** Credits per CCCD. */
   credits = new Map<string, number>();
+  /** Credit access token per CCCD. */
+  tokens = new Map<string, string>();
   /** Certificates per CCCD (none = no certificate on VNeID). */
   certs = new Map<string, VneidCertificate[]>([[CCCD_WITH_CERT, THREE_CERTS]]);
   /** One-off answer for the next credits/check or certs/lookup call. */
@@ -109,7 +111,7 @@ export class FakeCas {
   /** The business workflow (after a sign/request with `steps`). */
   workflow: WorkflowView | null = null;
   private qrSeq = 0;
-  /** Mục 5: the review session -- PENDING until `confirmReview()`. */
+  /** The review session: PENDING until `confirmReview()`. */
   review = {
     status: 'PENDING',
     items: [] as ReviewItem[],
@@ -131,9 +133,14 @@ export class FakeCas {
     reviewPages: [] as number[],
   };
 
-  credit(cccd: string, count = 1) {
+  credit(cccd: string, count = 1, token = `tok-${cccd}`) {
     this.credits.set(cccd, count);
+    this.tokens.set(cccd, token);
     return this;
+  }
+
+  tokenOf(cccd: string): string {
+    return this.tokens.get(cccd) ?? '';
   }
 
   /** The round on VNeID's side moves on (a status poll picks it up within ~4 s). */
@@ -179,10 +186,15 @@ export class FakeCas {
   setOrderStatus(orderId: string, status: string) {
     const order = this.orders.get(orderId);
     if (!order) throw new Error(`no order ${orderId}`);
-    this.orders.set(orderId, { ...order, status });
+    const creditAccessToken =
+      status === 'PAID' ? (order.creditAccessToken ?? `tok-${orderId}`) : order.creditAccessToken;
+    this.orders.set(orderId, { ...order, status, creditAccessToken });
     if (status === 'PAID') {
       const cccd = (order as CreditOrder & { cccd?: string }).cccd;
-      if (cccd) this.credits.set(cccd, (this.credits.get(cccd) ?? 0) + order.quantity);
+      if (cccd) {
+        this.credits.set(cccd, (this.credits.get(cccd) ?? 0) + order.quantity);
+        if (creditAccessToken) this.tokens.set(cccd, creditAccessToken);
+      }
     }
   }
 
@@ -204,21 +216,51 @@ export class FakeCas {
     );
 
     await page.route('**/api/vneid/credits/check', (route) => {
-      const cccd = String(route.request().postDataJSON()?.identificationNumber ?? '');
+      const body = (route.request().postDataJSON() ?? {}) as {
+        identificationNumber?: unknown;
+        creditAccessToken?: unknown;
+      };
+      const cccd = String(body.identificationNumber ?? '');
+      const token = String(body.creditAccessToken ?? '');
       this.calls.creditChecks.push(cccd);
       const once = this.nextCheckReply;
       this.nextCheckReply = null;
       if (once) return json(route, once);
+      const expectedToken = this.tokens.get(cccd);
+      if (!token || !expectedToken || token !== expectedToken) {
+        return route.fulfill({
+          status: 403,
+          json: {
+            error: 'VNEID_CREDIT_ACCESS_DENIED',
+            message: 'Mã lượt ký không đúng hoặc đã hết hạn.',
+          },
+        });
+      }
       const availableCredits = this.credits.get(cccd) ?? 0;
       return route.fulfill({ json: { hasCredit: availableCredits > 0, availableCredits } });
     });
 
     await page.route('**/api/vneid/certs/lookup', (route) => {
-      const cccd = String(route.request().postDataJSON()?.identificationNumber ?? '');
+      const body = (route.request().postDataJSON() ?? {}) as {
+        identificationNumber?: unknown;
+        creditAccessToken?: unknown;
+      };
+      const cccd = String(body.identificationNumber ?? '');
+      const token = String(body.creditAccessToken ?? '');
       this.calls.lookups.push(cccd);
       const once = this.nextLookupReply;
       this.nextLookupReply = null;
       if (once) return json(route, once);
+      const expectedToken = this.tokens.get(cccd);
+      if (!token || !expectedToken || token !== expectedToken) {
+        return route.fulfill({
+          status: 403,
+          json: {
+            error: 'VNEID_CREDIT_ACCESS_DENIED',
+            message: 'Mã lượt ký không đúng hoặc đã hết hạn.',
+          },
+        });
+      }
       if ((this.credits.get(cccd) ?? 0) < 1) {
         return route.fulfill({ status: 402, json: { error: 'VNEID_CREDIT_REQUIRED', message: 'no credit' } });
       }
@@ -252,18 +294,51 @@ export class FakeCas {
         expiredAt: inMinutes(15),
         paidAt: null,
         creditedAt: null,
+        creditAccessToken: null,
         cccd: String(body.identificationNumber ?? ''),
       };
       this.orders.set(orderId, order);
-      return route.fulfill({ json: { order } });
+      const publicOrder = { ...order, creditAccessToken: undefined };
+      delete (publicOrder as Record<string, unknown>).cccd;
+      return route.fulfill({ json: { order: publicOrder } });
     });
 
     await page.route('**/api/vneid/credits/orders/*', (route) => {
       const orderId = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop() ?? '');
       const order = this.orders.get(orderId);
-      return order
-        ? route.fulfill({ json: { order } })
-        : route.fulfill({ status: 404, json: { error: 'VNEID_ORDER_NOT_FOUND', message: 'not found' } });
+      if (!order) {
+        return route.fulfill({ status: 404, json: { error: 'VNEID_ORDER_NOT_FOUND', message: 'not found' } });
+      }
+      const publicOrder = { ...order, creditAccessToken: undefined };
+      delete (publicOrder as Record<string, unknown>).cccd;
+      return route.fulfill({ json: { order: publicOrder } });
+    });
+
+    await page.route('**/api/vneid/credits/orders/*/token', (route) => {
+      const parts = new URL(route.request().url()).pathname.split('/');
+      const orderId = decodeURIComponent(parts[parts.length - 2] ?? '');
+      const cccd = String(route.request().postDataJSON()?.identificationNumber ?? '');
+      const order = this.orders.get(orderId) as (CreditOrder & { cccd?: string }) | undefined;
+      if (!order) {
+        return route.fulfill({ status: 404, json: { error: 'VNEID_ORDER_NOT_FOUND', message: 'not found' } });
+      }
+      if (order.status !== 'PAID') {
+        return route.fulfill({ status: 409, json: { error: 'VNEID_ORDER_NOT_PAID', message: 'not paid' } });
+      }
+      if (!order.cccd || order.cccd !== cccd) {
+        return route.fulfill({
+          status: 403,
+          json: { error: 'VNEID_CREDIT_ACCESS_DENIED', message: 'wrong cccd' },
+        });
+      }
+      const availableCredits = this.credits.get(cccd) ?? 0;
+      return route.fulfill({
+        json: {
+          creditAccessToken: order.creditAccessToken,
+          hasCredit: availableCredits > 0,
+          availableCredits,
+        },
+      });
     });
 
     await page.route('**/api/sign/request', (route) => {
@@ -395,14 +470,14 @@ export class FakeCas {
       });
     });
 
-    await page.route('**/api/sign/review/*', (route) => {
-      const url = new URL(route.request().url());
-      const pageNo = Number(url.searchParams.get('page') ?? '1');
+    await page.route('**/api/sign/review/list', (route) => {
+      const body = (route.request().postDataJSON() ?? {}) as { reviewToken?: string; page?: number };
+      const pageNo = body.page ?? 1;
       this.calls.reviewPages.push(pageNo);
       const once = this.nextReviewReply;
       this.nextReviewReply = null;
       if (once) return json(route, once);
-      const token = decodeURIComponent(url.pathname.split('/').pop() ?? '');
+      const token = body.reviewToken ?? '';
       if (this.review.status !== 'CONFIRMED') {
         return route.fulfill({
           json: { review: { reviewToken: token, status: 'PENDING', sessionExpiresAt: null, business: null, total: 0, page: pageNo, items: [] } },
@@ -444,7 +519,7 @@ export function methodDialog(page: Page) {
   return page.getByRole('dialog', { name: 'Bạn muốn ký tài liệu này thế nào?' });
 }
 
-/** Upload -> "Tự ký qua VNeID" -> (optionally) place one box. */
+/** Upload -> sign personally via VNeID -> (optionally) place one box. */
 export async function startVneid(page: Page, { placeBox = true } = {}) {
   await uploadSample(page);
   const dialog = methodDialog(page);
@@ -461,10 +536,13 @@ export async function placeSignatureBox(page: Page) {
   await expect(page.getByText('Chữ ký #1').first()).toBeVisible();
 }
 
-/** Type a CCCD and press "Ký qua VNeID": checks credits + certificates and
- * opens what comes next (certificate picker or payment dialog). */
-export async function checkCccd(page: Page, cccd: string) {
+/** Type a CCCD (and optionally a credit token) and press "Sign via VNeID": checks
+ * credits + certificates and opens what comes next (certificate picker or payment dialog). */
+export async function checkCccd(page: Page, cccd: string, token?: string) {
   await page.locator('#vneid-cccd').fill(cccd);
+  if (token !== undefined) {
+    await page.locator('#vneid-credit-token').fill(token);
+  }
   await signButton(page).click();
 }
 
@@ -488,7 +566,7 @@ export async function sendToVneid(page: Page) {
   await expect(page.getByText('Chờ xác nhận trên VNeID')).toBeVisible();
 }
 
-/** Upload -> "Trình ký qua VNeID". */
+/** Upload -> start a business workflow via VNeID. */
 export async function startBusiness(page: Page) {
   await uploadSample(page);
   const dialog = methodDialog(page);
@@ -522,12 +600,12 @@ export function businessSubmit(page: Page) {
   return page.getByRole('button', { name: 'Trình ký ngay' });
 }
 
-/** Picks a workflow template in "Mẫu quy trình" (default: `employee`, 1 signer). */
+/** Picks a workflow template (default: `employee`, 1 signer). */
 export async function selectTemplate(page: Page, key: 'employee' | 'employee_company' | 'employee_director_company') {
   await page.getByLabel('Mẫu quy trình').selectOption(key);
 }
 
-/** "Nhân viên - Giám đốc - Công ty" fully composed: 2 VNeID signers + the company, one box each. */
+/** The employee - director - company template fully composed: 2 VNeID signers + the company, one box each. */
 export async function composeFullWorkflow(page: Page) {
   await selectTemplate(page, 'employee_director_company');
   await fillSigner(page, 'Nhân viên', '001099012345', 'nld@example.com');

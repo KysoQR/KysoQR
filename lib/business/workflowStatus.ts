@@ -35,7 +35,7 @@ export function workflowOutcome(
   }
 }
 
-/** Steps signed so far ("Đang ký i/N" shows the step being signed). */
+/** Steps signed so far (the "Signing i/N" label shows the step being signed). */
 export function signedCount(workflow: Pick<WorkflowView, 'steps'> | null | undefined): number {
   return workflow?.steps.filter((s) => s.status === 'SIGNED').length ?? 0;
 }
@@ -81,7 +81,7 @@ export function stepStatusKey(
     : 'business.stepStatus.WAITING';
 }
 
-/** Review list tabs (Mục 5). */
+/** Tabs of the "Submitted requests" review list. */
 export type ReviewTab = 'all' | 'running' | 'completed' | 'stopped';
 
 export function reviewTabOf(status: string): Exclude<ReviewTab, 'all'> {

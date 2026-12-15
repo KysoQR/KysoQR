@@ -6,7 +6,7 @@ import { InlineSpinner } from '@/components/signing/Spinners';
 
 /**
  * Shown only once a screen stopped polling by itself (lib/polling.ts,
- * ~5 min) -- not while it still polls: "Cập nhật trạng thái" then reads the
+ * ~5 min) -- not while it still polls: "Refresh status" then reads the
  * latest status once per click.
  */
 export function PollStatusNotice({

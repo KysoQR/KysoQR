@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { ButtonSpinner, InlineSpinner } from '@/components/signing/Spinners';
 import { VneidCertificatePicker } from '@/components/signing/vneid/VneidCertificatePicker';
-import { WaitingGuideDialog } from '@/components/signing/vneid/VneidWaitingPane';
+import { SignerInfoCard, WaitingGuideDialog } from '@/components/signing/vneid/VneidWaitingPane';
 import { LinkRejectDialog } from './LinkRejectDialog';
 import { PollStatusNotice } from '@/components/signing/PollStatusNotice';
 import { usePollBudget } from '@/lib/polling';
@@ -14,6 +14,7 @@ import { useCountdown } from '@/components/signing/vneid/useCountdown';
 import type { CertLookupResult } from '@/lib/cas/CasProvider';
 import { useInFlight } from '@/lib/useInFlight';
 import {
+  certSummary,
   formatCountdown,
   NO_CERT_RECHECK_MS,
   noCertWindowStart,
@@ -21,10 +22,12 @@ import {
   linkStepError,
   linkStepPhase,
   maskCccd,
+  parseCertSummary,
   postJson,
   vneidErrorKey,
   vneidFetch,
   type LinkRemoteSign,
+  type VneidCertSummary,
   type VneidCertificate,
 } from '@/lib/vneid/client';
 
@@ -50,15 +53,58 @@ const MAX_KEY_POLLS = 5;
 /** A lookup this close to its 15 minutes is looked up again rather than reused. */
 const LOOKUP_MARGIN_MS = 60_000;
 
-type Lookup = { lookupId: string; expiresAtMs: number; certificates: VneidCertificate[] };
+type Lookup = {
+  lookupId: string;
+  expiresAtMs: number;
+  recheckAt: number;
+  certificates: VneidCertificate[];
+};
 type Busy = 'lookup' | 'send' | null;
+
+export interface LinkSignedResult {
+  identityKey: string;
+  orgIdSigned?: string;
+  signedAt?: string | null;
+}
+
+const linkCertKey = (stepId: string) => `kysoqr.linkCert:${stepId}`;
+
+function readLinkCert(stepId: string): VneidCertSummary | null {
+  try {
+    return typeof window === 'undefined'
+      ? null
+      : parseCertSummary(window.sessionStorage.getItem(linkCertKey(stepId)));
+  } catch {
+    return null;
+  }
+}
+
+function writeLinkCert(stepId: string, summary: VneidCertSummary): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(linkCertKey(stepId), JSON.stringify(summary));
+    }
+  } catch {
+    // non-critical
+  }
+}
+
+function clearLinkCert(stepId: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(linkCertKey(stepId));
+    }
+  } catch {
+    // non-critical
+  }
+}
 
 /**
  * Signing a business workflow's VNeID step from the emailed link
  * (`/s/{linkToken}/`, `mode = SIGN`):
  *
- * 1. "Ký qua VNeID" → POST /api/sign/link/certs (the server finds the step
- *    from linkToken + CCCD) → pick a certificate;
+ * 1. "Sign with VNeID" → POST /api/sign/link/certs (the server finds the step
+ *    from linkToken + CCCD, the citizen ID number) → pick a certificate;
  * 2. POST /api/sign/link/send → CAS pushes the request to the VNeID app;
  * 3. poll GET /api/sign/status?signRequestId=<step id> while VNeID's answer
  *    is pending. EXPIRED/FAILED/REJECTED with `canSend` → send again (at
@@ -83,8 +129,8 @@ export function LinkVneidSign({
   /** The link died meanwhile (locked/expired/replaced): the page shows its dead end. */
   onLinkDead: (error: string) => void;
   /** The step is signed and CAS issued the signed copy's key: the page shows that copy. */
-  onSigned: (identityKey: string) => void;
-  /** Inside the sign link page's "Thông tin ký" pane: a soft box instead of
+  onSigned: (result: LinkSignedResult) => void;
+  /** Inside the sign link page's "Signing details" pane: a soft box instead of
    * a card of its own (no card in a card), full-width button. */
   embedded?: boolean;
   /** Where to draw the agree box + buttons (under the PDF); null = in place. */
@@ -100,15 +146,25 @@ export function LinkVneidSign({
   const rejectLock = useInFlight();
   const [error, setError] = useState<string | null>(null);
   const [noCert, setNoCert] = useState(false);
-  /** Start of the 5-minute no-certificate window (NO_CERT_RECHECK_MS): "Kiểm tra lại" waits for its end. */
+  /** Start of the 5-minute no-certificate window (NO_CERT_RECHECK_MS): "Check again" waits for its end. */
   const [noCertSince, setNoCertSince] = useState<number | null>(null);
   const recheckLeft = useCountdown(noCert && noCertSince !== null ? noCertSince + NO_CERT_RECHECK_MS : null);
   const recheckWaiting = recheckLeft !== null && recheckLeft > 0;
   const [sendLimit, setSendLimit] = useState(false);
   /** Bumped to poll right away (countdown over, ACTION_NOT_ALLOWED). */
   const [pollNonce, setPollNonce] = useState(0);
+  const [chosenCertState, setChosenCertState] = useState<{
+    stepId: string;
+    cert: VneidCertSummary | null;
+  }>(() => ({ stepId, cert: readLinkCert(stepId) }));
+  const chosenCert =
+    chosenCertState.stepId === stepId ? chosenCertState.cert : readLinkCert(stepId);
+  const setChosenCert = useCallback(
+    (cert: VneidCertSummary | null) => setChosenCertState({ stepId, cert }),
+    [stepId]
+  );
 
-  /** "Tôi đã đọc… và đồng ý ký": required before "Ký qua VNeID" (kept for a resend). */
+  /** The "I have read … and agree to sign" checkbox: required before "Sign with VNeID" (kept for a resend). */
   const [agreed, setAgreed] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejecting, setRejecting] = useState(false);
@@ -126,10 +182,15 @@ export function LinkVneidSign({
   }, [onSigned]);
 
   const phase = linkStepPhase(remote);
+  useEffect(() => {
+    if (phase === 'signed' || phase === 'cancelled' || rejected) {
+      clearLinkCert(stepId);
+    }
+  }, [phase, rejected, stepId]);
   // After COMPLETED, keep reading a few times until the signed file's key shows up.
   const awaitingKey = phase === 'signed' && !hasKey && keyPolls < MAX_KEY_POLLS;
   const polling = !rejected && (POLLING_PHASES.has(phase) || awaitingKey);
-  // ~5 minutes of polling per send; then "Cập nhật trạng thái" reads once per click.
+  // ~5 minutes of polling per send; then "Refresh status" reads once per click.
   const pollKey = `${stepId}:${remote?.sendCount ?? 0}`;
   const pollBudget = usePollBudget(pollKey, POLL_MS);
   const takePoll = pollBudget.take;
@@ -155,14 +216,24 @@ export function LinkVneidSign({
     delay: number;
     remoteSign?: LinkRemoteSign;
     identityKey?: string;
+    orgIdSigned?: string;
+    signedAt?: string | null;
   }> => {
     try {
-      const res = await vneidFetch<{ remoteSign?: LinkRemoteSign; identityKey?: string }>(
-        `/api/sign/status?signRequestId=${encodeURIComponent(stepId)}`,
-        { cache: 'no-store' }
-      );
+      const res = await vneidFetch<{
+        remoteSign?: LinkRemoteSign;
+        identityKey?: string;
+        orgIdSigned?: string;
+        signedAt?: string | null;
+      }>(`/api/sign/status?signRequestId=${encodeURIComponent(stepId)}`, { cache: 'no-store' });
       if (res.ok) {
-        return { delay: POLL_MS, remoteSign: res.data.remoteSign, identityKey: res.data.identityKey || undefined };
+        return {
+          delay: POLL_MS,
+          remoteSign: res.data.remoteSign,
+          identityKey: res.data.identityKey || undefined,
+          orgIdSigned: res.data.orgIdSigned || undefined,
+          signedAt: res.data.signedAt ?? null,
+        };
       }
       if (res.status === 429) {
         return { delay: Math.max(POLL_RATE_LIMITED_MS, (res.retryAfterSeconds ?? 0) * 1000) };
@@ -215,7 +286,11 @@ export function LinkVneidSign({
           // COMPLETED: CAS issued the signed copy -- the page swaps it in.
           signedKey.current = identityKey;
           setHasKey(true);
-          onSignedRef.current(identityKey);
+          onSignedRef.current({
+            identityKey,
+            orgIdSigned: status.orgIdSigned,
+            signedAt: status.signedAt,
+          });
         }
         if (remoteSign && linkStepPhase(remoteSign) === 'signed') setKeyPolls((n) => n + 1);
         setRefreshing(false);
@@ -249,55 +324,65 @@ export function LinkVneidSign({
     [onLinkDead, t]
   );
 
-  const startSign = useCallback(async () => {
-    if (busy || (noCert && recheckWaiting)) return;
-    setError(null);
-    setNoCert(false);
-    if (lookup && lookup.expiresAtMs - Date.now() > LOOKUP_MARGIN_MS) {
-      setPickerOpen(true);
-      return;
-    }
-    if (!signLock.start()) return;
-    setBusy('lookup');
-    const lookedUpAt = Date.now();
-    try {
-      const res = await postJson<{ certLookup?: CertLookupResult }>('/api/sign/link/certs', {
-        linkToken,
-        identificationNumber: cccd,
-      });
-      const certLookup = res.data.certLookup;
-      if (!res.ok || !certLookup) {
-        handleError(res.data.error, res.retryAfterSeconds, res.status);
+  const startSign = useCallback(
+    async (forceRefresh = false) => {
+      if (busy || (noCert && recheckWaiting)) return;
+      setError(null);
+      setNoCert(false);
+      if (!forceRefresh && lookup && lookup.expiresAtMs - Date.now() > LOOKUP_MARGIN_MS) {
+        setPickerOpen(true);
         return;
       }
-      if (!certLookup.certificates.some((cert) => cert.selectable)) {
-        setLookup(null);
-        setNoCert(true);
-        // 5 minutes from the first lookup; a recheck inside them keeps it.
-        setNoCertSince((prev) => noCertWindowStart(prev, lookedUpAt));
-        return;
+      if (!signLock.start()) return;
+      setBusy('lookup');
+      const lookedUpAt = Date.now();
+      try {
+        const res = await postJson<{ certLookup?: CertLookupResult }>('/api/sign/link/certs', {
+          linkToken,
+          identificationNumber: cccd,
+        });
+        const certLookup = res.data.certLookup;
+        if (!res.ok || !certLookup) {
+          setPickerOpen(false);
+          handleError(res.data.error, res.retryAfterSeconds, res.status);
+          return;
+        }
+        if (!certLookup.certificates.some((cert) => cert.selectable)) {
+          setPickerOpen(false);
+          setLookup(null);
+          setNoCert(true);
+          // 5 minutes from the first lookup; a recheck inside them keeps it.
+          setNoCertSince((prev) => noCertWindowStart(prev, lookedUpAt));
+          return;
+        }
+        setNoCertSince(null);
+        const expires = certLookup.expiresAt ? Date.parse(certLookup.expiresAt) : NaN;
+        setLookup({
+          lookupId: certLookup.lookupId,
+          expiresAtMs: Number.isFinite(expires) ? expires : Date.now() + 15 * 60_000,
+          recheckAt: lookedUpAt + NO_CERT_RECHECK_MS,
+          certificates: certLookup.certificates,
+        });
+        setPickerOpen(true);
+      } catch {
+        setPickerOpen(false);
+        setError(t('signLink.error.network'));
+      } finally {
+        setBusy(null);
+        signLock.end();
       }
-      setNoCertSince(null);
-      const expires = certLookup.expiresAt ? Date.parse(certLookup.expiresAt) : NaN;
-      setLookup({
-        lookupId: certLookup.lookupId,
-        expiresAtMs: Number.isFinite(expires) ? expires : Date.now() + 15 * 60_000,
-        certificates: certLookup.certificates,
-      });
-      setPickerOpen(true);
-    } catch {
-      setError(t('signLink.error.network'));
-    } finally {
-      setBusy(null);
-      signLock.end();
-    }
-  }, [busy, cccd, handleError, linkToken, lookup, t, signLock, noCert, recheckWaiting]);
+    },
+    [busy, cccd, handleError, linkToken, lookup, t, signLock, noCert, recheckWaiting]
+  );
 
   const send = useCallback(
     async (certificate: VneidCertificate) => {
       if (!lookup || busy || !signLock.start()) return;
       setBusy('send');
       setError(null);
+      const summary = certSummary(certificate);
+      setChosenCert(summary);
+      writeLinkCert(stepId, summary);
       try {
         const res = await postJson<{ remoteSign?: LinkRemoteSign }>('/api/sign/link/send', {
           linkToken,
@@ -310,6 +395,8 @@ export function LinkVneidSign({
           setRemote(res.data.remoteSign ?? { status: 'SENDING' });
           return;
         }
+        clearLinkCert(stepId);
+        setChosenCert(null);
         const code = res.data.error;
         if (code === 'VNEID_LOOKUP_EXPIRED' || code === 'VNEID_CREDENTIAL_INVALID') setLookup(null);
         if (code === 'VNEID_SEND_LIMIT') {
@@ -326,6 +413,8 @@ export function LinkVneidSign({
         }
         handleError(code, res.retryAfterSeconds, res.status);
       } catch {
+        clearLinkCert(stepId);
+        setChosenCert(null);
         setPickerOpen(false);
         setError(t('signLink.error.network'));
       } finally {
@@ -333,7 +422,7 @@ export function LinkVneidSign({
         signLock.end();
       }
     },
-    [busy, cccd, handleError, linkToken, lookup, pollNow, readSignerView, t, signLock]
+    [busy, cccd, handleError, linkToken, lookup, pollNow, readSignerView, setChosenCert, stepId, t, signLock]
   );
 
   /** Decline the step (confirmed in LinkRejectDialog): stops the whole workflow. */
@@ -488,7 +577,7 @@ export function LinkVneidSign({
               : t('vneid.noCert.recheck')
             : t('vneid.submit');
 
-  /** "Tôi đã đọc…" + "Từ chối ký" · "Ký qua VNeID": drawn under the PDF
+  /** The agree checkbox + "Decline to sign" · "Sign with VNeID": drawn under the PDF
    * (the page's `actionsSlot`) when given one, else right here. */
   const actionBar =
     canStart || canReject ? (
@@ -656,6 +745,8 @@ export function LinkVneidSign({
 
     </section>
 
+      {polling && <SignerInfoCard maskedCccd={maskCccd(cccd)} certificate={chosenCert} />}
+
       {actionBar && (actionsSlot ? createPortal(actionBar, actionsSlot) : actionBar)}
 
       {guideOpen && inFlight && (
@@ -688,6 +779,9 @@ export function LinkVneidSign({
         <VneidCertificatePicker
           certificates={lookup.certificates}
           submitting={busy === 'send'}
+          recheckAt={lookup.recheckAt}
+          rechecking={busy === 'lookup'}
+          onRecheck={() => void startSign(true)}
           onSubmit={(certificate) => void send(certificate)}
           onClose={() => setPickerOpen(false)}
         />

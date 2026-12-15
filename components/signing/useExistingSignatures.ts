@@ -6,7 +6,7 @@ import type { VerificationResult } from '@/lib/verification/verifyPdfSignatures'
 
 /**
  * The signatures a PDF already carries (POST /api/verify/upload), for the
- * "Lịch sử ký" pane -- same silent courtesy check the signing wizard runs on
+ * "Signature history" pane -- same silent courtesy check the signing wizard runs on
  * an upload: never an error on screen, only a console warning. Re-runs when
  * `file` changes (e.g. the sign link page swapping in the signed copy).
  */

@@ -184,14 +184,14 @@ describe('POST /api/sign/request -- provider=VNEID', () => {
 
 describe('POST /api/sign/request -- business workflow (steps)', () => {
   const box = { page: 1, xRatio: 0.1, yRatio: 0.7, widthRatio: 0.3, heightRatio: 0.1 };
-  const vneidStep = (cccd: string, email = 'a@b.vn') => ({
+  const vneidStep = (cccd: string, email = 'a@example.com') => ({
     method: 'VNEID',
-    role: 'Người lao động',
+    role: 'Worker',
     identificationNumber: cccd,
     email,
     signatureFields: [box],
   });
-  const orgStep = { method: 'CASID_ORG', role: 'Công ty', signatureFields: [box] };
+  const orgStep = { method: 'CASID_ORG', role: 'Company', signatureFields: [box] };
   const postSteps = async (steps: unknown, extra: Record<string, string> = {}) => {
     const form = new FormData();
     form.append('file', PDF);
@@ -232,7 +232,7 @@ describe('POST /api/sign/request -- business workflow (steps)', () => {
     expect(input.steps?.[0]).toMatchObject({
       method: 'VNEID',
       identificationNumber: '001099012345',
-      email: 'a@b.vn',
+      email: 'a@example.com',
     });
     expect(input.steps?.[1]).toMatchObject({
       method: 'CASID_ORG',
@@ -245,7 +245,7 @@ describe('POST /api/sign/request -- business workflow (steps)', () => {
 
   const casIdStep = {
     method: 'CAS_ID',
-    role: 'Nhân viên',
+    role: 'Employee',
     identificationNumber: '0010 9901 2345',
     signatureFields: [box],
   };
@@ -281,14 +281,21 @@ describe('POST /api/sign/request -- business workflow (steps)', () => {
     ['VNEID without CCCD', [{ ...vneidStep(''), identificationNumber: undefined }]],
     ['VNEID without email', [vneidStep('001099012345', '')]],
     ['VNEID bad email', [vneidStep('001099012345', 'a@b')]],
-    ['duplicate CCCD', [vneidStep('001099012345'), vneidStep('001099012345', 'c@d.vn')]],
+    ['duplicate CCCD', [vneidStep('001099012345'), vneidStep('001099012345', 'c@example.com')]],
     ['CASID_ORG with CCCD', [{ ...orgStep, identificationNumber: '001099012345' }]],
-    ['CASID_ORG with email', [{ ...orgStep, email: 'a@b.vn' }]],
+    ['CASID_ORG with email', [{ ...orgStep, email: 'a@example.com' }]],
     ['CAS_ID without CCCD', [{ ...orgStep, method: 'CAS_ID' }]],
     ['CAS_ID bad CCCD', [{ ...orgStep, method: 'CAS_ID', identificationNumber: '12345' }]],
     [
       'CAS_ID with email',
-      [{ ...orgStep, method: 'CAS_ID', identificationNumber: '001099012345', email: 'a@b.vn' }],
+      [
+        {
+          ...orgStep,
+          method: 'CAS_ID',
+          identificationNumber: '001099012345',
+          email: 'a@example.com',
+        },
+      ],
     ],
     [
       'CCCD repeated between VNEID and CAS_ID',

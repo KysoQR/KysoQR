@@ -14,6 +14,7 @@ import {
 
 const BASE = 'https://cas.example.test/api/';
 const CCCD = '001099012345';
+const TOKEN = 'v1.eyJhIjo3fQ.sig';
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
 let calls: Call[] = [];
@@ -53,21 +54,21 @@ const provider = () => new CasEsignProvider(BASE, 'client-id', 'secret');
 const lastCall = () => calls.at(-1)!;
 
 describe('credits', () => {
-  it('checkCredits POSTs the CCCD and reads hasCredit + availableCredits', async () => {
+  it('checkCredits POSTs the CCCD + creditAccessToken and reads hasCredit + availableCredits', async () => {
     nextResponse = () => json({ requestId: 'r', hasCredit: true, availableCredits: 3 });
-    await expect(provider().checkCredits(CCCD)).resolves.toEqual({
+    await expect(provider().checkCredits(CCCD, TOKEN)).resolves.toEqual({
       hasCredit: true,
       availableCredits: 3,
     });
     expect(lastCall().url).toBe(`${BASE}esign/credits/check`);
     expect(lastCall().method).toBe('POST');
-    expect(lastCall().body).toEqual({ identificationNumber: CCCD });
+    expect(lastCall().body).toEqual({ identificationNumber: CCCD, creditAccessToken: TOKEN });
     expect(lastCall().headers['x-client-id']).toBe('client-id');
   });
 
   it('checkCredits treats a missing hasCredit as false', async () => {
     nextResponse = () => json({ requestId: 'r' });
-    await expect(provider().checkCredits(CCCD)).resolves.toEqual({
+    await expect(provider().checkCredits(CCCD, TOKEN)).resolves.toEqual({
       hasCredit: false,
       availableCredits: null,
     });
@@ -75,12 +76,12 @@ describe('credits', () => {
 
   it('checkCredits ignores a negative or non-numeric availableCredits', async () => {
     nextResponse = () => json({ requestId: 'r', hasCredit: false, availableCredits: -1 });
-    await expect(provider().checkCredits(CCCD)).resolves.toEqual({
+    await expect(provider().checkCredits(CCCD, TOKEN)).resolves.toEqual({
       hasCredit: false,
       availableCredits: null,
     });
     nextResponse = () => json({ requestId: 'r', hasCredit: true, availableCredits: '2' });
-    await expect(provider().checkCredits(CCCD)).resolves.toEqual({
+    await expect(provider().checkCredits(CCCD, TOKEN)).resolves.toEqual({
       hasCredit: true,
       availableCredits: null,
     });
@@ -92,7 +93,7 @@ describe('credits', () => {
         requestId: 'r',
         pricing: {
           pricingId: 'p',
-          name: 'Lượt ký VNeID',
+          name: 'VNeID signing credit',
           unitPrice: 10000,
           currency: 'VND',
           minQuantity: 1,
@@ -101,7 +102,7 @@ describe('credits', () => {
       });
     await expect(provider().getCreditPricing()).resolves.toEqual({
       pricingId: 'p',
-      name: 'Lượt ký VNeID',
+      name: 'VNeID signing credit',
       unitPrice: 10000,
       currency: 'VND',
       minQuantity: 1,
@@ -161,10 +162,19 @@ describe('credits', () => {
   });
 
   it('getCreditOrder GETs by an encoded orderId', async () => {
-    nextResponse = () => json({ requestId: 'r', order: { ...ORDER, status: 'PAID' } });
+    nextResponse = () =>
+      json({ requestId: 'r', order: { ...ORDER, status: 'PAID', creditAccessToken: TOKEN } });
     const order = await provider().getCreditOrder('a/b');
     expect(lastCall().url).toBe(`${BASE}esign/credits/orders/a%2Fb`);
     expect(order.status).toBe('PAID');
+    expect(order.creditAccessToken).toBe(TOKEN);
+  });
+
+  it('creditAccessToken is read only on a PAID order', async () => {
+    nextResponse = () => json({ requestId: 'r', order: { ...ORDER, creditAccessToken: TOKEN } });
+    expect((await provider().getCreditOrder('x')).creditAccessToken).toBeNull();
+    nextResponse = () => json({ requestId: 'r', order: { ...ORDER, status: 'PAID' } });
+    expect((await provider().getCreditOrder('x')).creditAccessToken).toBeNull();
   });
 
   it('an order response without orderId is an error', async () => {
@@ -197,7 +207,7 @@ describe('certificate lookup', () => {
 
   it('lookupCertificates for a workflow step sends the step signRequestId', async () => {
     nextResponse = () => json({ requestId: 'r', certLookup: LOOKUP });
-    await provider().lookupCertificates(CCCD, 'wf-uuid-2');
+    await provider().lookupCertificates(CCCD, { stepSignRequestId: 'wf-uuid-2' });
     expect(lastCall().body).toEqual({
       provider: 'VNEID',
       identificationNumber: CCCD,
@@ -205,11 +215,15 @@ describe('certificate lookup', () => {
     });
   });
 
-  it('lookupCertificates POSTs provider + CCCD and drops unusable entries', async () => {
+  it('lookupCertificates POSTs provider + CCCD + creditAccessToken and drops unusable entries', async () => {
     nextResponse = () => json({ requestId: 'r', certLookup: LOOKUP });
-    const result = await provider().lookupCertificates(CCCD);
+    const result = await provider().lookupCertificates(CCCD, { creditAccessToken: TOKEN });
     expect(lastCall().url).toBe(`${BASE}esign/certs/lookup`);
-    expect(lastCall().body).toEqual({ provider: 'VNEID', identificationNumber: CCCD });
+    expect(lastCall().body).toEqual({
+      provider: 'VNEID',
+      identificationNumber: CCCD,
+      creditAccessToken: TOKEN,
+    });
     expect(result.lookupId).toBe(LOOKUP.lookupId);
     expect(result.certificates.map((c) => c.credentialId)).toEqual(['c1', 'c2']);
     expect(result.certificates[1]).toMatchObject({
@@ -225,7 +239,7 @@ describe('certificate lookup', () => {
         requestId: 'r',
         certLookup: { lookupId: 'l', provider: 'VNEID', total: 0, certificates: [] },
       });
-    const result = await provider().lookupCertificates(CCCD);
+    const result = await provider().lookupCertificates(CCCD, { creditAccessToken: TOKEN });
     expect(result.total).toBe(0);
     expect(result.certificates).toEqual([]);
   });
@@ -388,7 +402,7 @@ describe('error classification', () => {
   const fail = async (status: number, errorCode: string, headers: Record<string, string> = {}) => {
     nextResponse = () => json({ requestId: 'r', errorCode, errorMessage: 'm' }, status, headers);
     return provider()
-      .lookupCertificates(CCCD)
+      .lookupCertificates(CCCD, { creditAccessToken: TOKEN })
       .then(
         () => {
           throw new Error('expected a rejection');
@@ -401,6 +415,13 @@ describe('error classification', () => {
     const error = await fail(402, 'E_SIGN_CREDIT_REQUIRED');
     expect(provider().isCreditRequiredError(error)).toBe(true);
     expect(provider().isRateLimitedError(error)).toBe(false);
+  });
+
+  it('403 E_SIGN_CREDIT_ACCESS_DENIED', async () => {
+    const error = await fail(403, 'E_SIGN_CREDIT_ACCESS_DENIED');
+    expect(provider().isCreditAccessDeniedError(error)).toBe(true);
+    expect(provider().isCreditRequiredError(error)).toBe(false);
+    expect(provider().isCreditAccessDeniedError(await fail(403, 'APP_NOT_PERMITTED_ACCESS'))).toBe(false);
   });
 
   it('lookup expired', async () => {
@@ -460,23 +481,23 @@ describe('business workflow', () => {
       steps: [
         {
           method: 'VNEID',
-          role: 'Người lao động',
+          role: 'Worker',
           identificationNumber: CCCD,
-          email: 'a@b.vn',
+          email: 'a@example.com',
           signatureFields: [field],
         },
         {
           method: 'CAS_ID',
-          role: 'Giám đốc',
+          role: 'Director',
           identificationNumber: '001099099999',
-          email: 'z@y.vn',
+          email: 'z@example.com',
           signatureFields: [field],
         },
         {
           method: 'CASID_ORG',
-          role: 'Công ty',
+          role: 'Company',
           identificationNumber: CCCD,
-          email: 'x@y.vn',
+          email: 'x@example.com',
           signatureFields: [field],
         },
       ],
@@ -486,19 +507,19 @@ describe('business workflow', () => {
     expect(JSON.parse(String(form.get('steps')))).toEqual([
       {
         method: 'VNEID',
-        role: 'Người lao động',
+        role: 'Worker',
         identificationNumber: CCCD,
-        email: 'a@b.vn',
+        email: 'a@example.com',
         signatureFields: [field],
       },
       // CAS_ID carries its CCCD but no email; CASID_ORG never carries either.
       {
         method: 'CAS_ID',
-        role: 'Giám đốc',
+        role: 'Director',
         identificationNumber: '001099099999',
         signatureFields: [field],
       },
-      { method: 'CASID_ORG', role: 'Công ty', signatureFields: [field] },
+      { method: 'CASID_ORG', role: 'Company', signatureFields: [field] },
     ]);
     expect(form.get('flow')).toBe('SUBMIT');
     expect(form.get('templateKey')).toBe('hdld');
@@ -533,11 +554,11 @@ describe('business workflow', () => {
               { order: 2, method: 'CASID_ORG', status: 'ACTIVE' },
               {
                 order: 1,
-                role: 'Bên B',
+                role: 'Party B',
                 method: 'VNEID',
                 status: 'LOCKED',
                 signer: '001******345',
-                email: 'a***@b.vn',
+                email: 'a***@example.com',
                 locked: true,
               },
             ],
@@ -554,7 +575,7 @@ describe('business workflow', () => {
     expect(workflow?.steps[0]).toMatchObject({
       status: 'LOCKED',
       locked: true,
-      email: 'a***@b.vn',
+      email: 'a***@example.com',
       remoteSign: null,
     });
   });
@@ -660,7 +681,7 @@ describe('business workflow', () => {
           items: [
             {
               signRequestId: 's1',
-              documentName: 'HĐLĐ',
+              documentName: 'Employment contract',
               status: 'RUNNING',
               currentStep: 1,
               totalSteps: 2,
@@ -751,7 +772,7 @@ describe('request-status by signing link', () => {
           step: {
             order: 2,
             totalSteps: 3,
-            role: 'Bên B',
+            role: 'Party B',
             signer: '001******345',
             status: 'ACTIVE',
             linkExpiresAt: '2026-12-17T03:00:00.000Z',
@@ -925,13 +946,13 @@ describe('request-action REJECT (VNeID step)', () => {
   it('rejectStep posts the step id, CCCD and reason', async () => {
     nextResponse = () =>
       json({ requestId: 'r', requestAction: { signRequestId: 'wf-uuid-2', action: 'REJECT' } });
-    await provider().rejectStep('wf-uuid-2', CCCD, 'Sai thông tin');
+    await provider().rejectStep('wf-uuid-2', CCCD, 'Wrong details');
     expect(lastCall().url).toBe(`${BASE}esign/request-action`);
     expect(lastCall().body).toEqual({
       signRequestId: 'wf-uuid-2',
       action: 'REJECT',
       identificationNumber: CCCD,
-      reason: 'Sai thông tin',
+      reason: 'Wrong details',
     });
   });
 

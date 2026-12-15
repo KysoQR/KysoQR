@@ -7,7 +7,7 @@ import { jsonError, readCccd, readJsonObject, vneidCasErrorResponse } from './vn
 /**
  * Shared plumbing for the signing-page routes (`/api/sign/link`,
  * `/api/sign/link-file`), which take a signing link's `linkToken` plus the
- * CCCD the signer typed.
+ * CCCD (citizen ID) the signer typed.
  *
  * lib/openapi.test.ts reads route error codes from the route source; a route
  * calling `readSignLinkRequest(` is counted as able to return every code in
@@ -95,7 +95,7 @@ export function signLinkErrorResponse(error: unknown, provider: CasProvider): Re
   }
   switch (provider.signLinkError(error)) {
     case 'SIGNER_MISMATCH': {
-      // CAS's own message carries the tries left ("Còn N lần thử").
+      // CAS's own (Vietnamese) message carries the number of tries left.
       const casMessage =
         error instanceof CasESignError && error.casMessage && error.casMessage.length <= 300
           ? error.casMessage

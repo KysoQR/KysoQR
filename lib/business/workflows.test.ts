@@ -34,12 +34,12 @@ const box = (signer?: string, page = 1): PlacedField => ({
 
 function filled(): ComposeDraft {
   const draft = draftFromTemplate('employee_director_company');
-  draft.signers[0] = { ...draft.signers[0]!, cccd: '001099012345', email: 'a@b.vn' };
+  draft.signers[0] = { ...draft.signers[0]!, cccd: '001099012345', email: 'a@example.com' };
   draft.signers[1] = {
     ...draft.signers[1]!,
     method: 'VNEID',
     cccd: '001099099999',
-    email: 'c@d.vn',
+    email: 'c@example.com',
   };
   return draft;
 }
@@ -79,7 +79,7 @@ describe('moveSigner', () => {
   });
 });
 
-describe('composeIssues (2.2a)', () => {
+describe('composeIssues', () => {
   it('a complete draft with a box per signer is ready', () => {
     const draft = filled();
     expect(isDraftReady(draft, [box('s1'), box('s2'), box('s3')])).toBe(true);
@@ -153,7 +153,7 @@ describe('buildStepsPayload', () => {
       ['VNEID', 'R:director', 1],
     ]);
     expect(steps[0]).not.toHaveProperty('identificationNumber');
-    expect(steps[1]).toMatchObject({ identificationNumber: '001099012345', email: 'a@b.vn' });
+    expect(steps[1]).toMatchObject({ identificationNumber: '001099012345', email: 'a@example.com' });
     expect(steps[1]!.signatureFields[0]).not.toHaveProperty('signer');
     expect(parseWorkflowSteps(JSON.parse(JSON.stringify(steps))).ok).toBe(true);
   });

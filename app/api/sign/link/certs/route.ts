@@ -28,7 +28,9 @@ export async function POST(request: Request): Promise<Response> {
   if (step instanceof Response) return step;
 
   try {
-    const certLookup = await provider.lookupCertificates(input.identificationNumber, step.stepId);
+    const certLookup = await provider.lookupCertificates(input.identificationNumber, {
+      stepSignRequestId: step.stepId,
+    });
     return Response.json({ certLookup }, { headers: NO_STORE });
   } catch (error) {
     return (

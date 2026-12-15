@@ -38,9 +38,9 @@ export interface RecentSignature {
   identityKey?: string;
   identityKeyExpiresAt?: string;
   /** 'VNEID' for a round signed (or waiting) on VNeID, 'BUSINESS' for a
-   * business workflow ("trình ký"); missing = Cas ID. */
+   * business workflow; missing = Cas ID. */
   provider?: 'VNEID' | 'BUSINESS';
-  /** VNeID rounds: the chosen certificate's issuer, for "Phương thức". */
+  /** VNeID rounds: the chosen certificate's issuer, for the "Method" row. */
   issuer?: string;
   /** Signed business workflow: the business it was submitted for. */
   business?: { name: string | null; taxCode: string | null };
@@ -53,7 +53,7 @@ export interface RecentSignatureStep {
   order: number;
   role: string | null;
   method: string;
-  /** Masked CCCD ("001******345"), VNeID steps only. */
+  /** Masked CCCD (citizen ID), e.g. "001******345"; VNeID steps only. */
   signer: string | null;
   signedAt: string | null;
   orgIdSigned: string | null;

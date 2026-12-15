@@ -23,12 +23,12 @@ import {
 import type { WorkflowStepMethod } from '@/lib/cas/CasProvider';
 
 /**
- * "Doanh nghiệp · Trình ký qua VNeID" -- the compose pane (screens 2.1,
- * 2.2, 2.2a): pick one of the fixed templates, order the signers (drag, or
- * the arrow buttons), give each VNeID signer a CCCD + the email CAS sends
- * the signing link to, place each signer's boxes ("+ Ô ký" -- in that
- * signer's color on the PDF), then submit. The business itself (Cas ID)
- * needs no input: it confirms by QR after "Trình ký".
+ * Business workflow via VNeID -- the compose pane: pick one of the fixed
+ * templates, order the signers (drag, or the arrow buttons), give each
+ * VNeID signer a CCCD (citizen ID) + the email CAS sends the signing link
+ * to, place each signer's boxes ("+ Box" -- in that signer's color on the
+ * PDF), then submit. The business itself (Cas ID) needs no input: it
+ * confirms by QR after the workflow is submitted.
  */
 export function BusinessComposePanel({
   draft,
@@ -45,7 +45,7 @@ export function BusinessComposePanel({
   /** Already confirmed with the user when anything would be lost. */
   onTemplateChange: (templateKey: string) => void;
   fields: readonly PlacedField[];
-  /** The signer new boxes go to (toolbar "Thêm vị trí ký"). */
+  /** The signer new boxes go to (toolbar "Add signature position"). */
   activeSignerId: string | null;
   onAddField: (signerId: string) => void;
   submitting: boolean;
@@ -281,7 +281,7 @@ export function BusinessComposePanel({
           setAttempted(true);
           if (ready && unassigned === 0) onSubmit();
         }}
-        // Not disabled while incomplete: pressing it shows what's missing (2.2a).
+        // Not disabled while incomplete: pressing it shows what's missing.
         disabled={submitting}
         className={`inline-flex w-full items-center justify-center gap-2 rounded-full px-6 py-2.5 text-base font-semibold text-white shadow-sm transition ${
           // Faded but still a pointer: it is pressable, pressing lists what's missing.

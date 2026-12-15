@@ -8,12 +8,14 @@ import {
   NO_CERT_RECHECK_MS,
   noCertWindowStart,
   formatVnd,
+  httpsUrlOrNull,
   isCompleteCccd,
   linkStepEndedKey,
   linkStepError,
   linkStepPhase,
   maskCccd,
   parseCertSummary,
+  previewCreditToken,
   remoteSignErrorKey,
   remoteSignOutcome,
   vneidErrorKey,
@@ -142,10 +144,30 @@ describe('certificate summary', () => {
   });
 });
 
+describe('httpsUrlOrNull', () => {
+  it('keeps absolute https URLs only', () => {
+    expect(httpsUrlOrNull('https://pay.payos.vn/web/abc')).toBe('https://pay.payos.vn/web/abc');
+    expect(httpsUrlOrNull('http://pay.payos.vn/web/abc')).toBeNull();
+    expect(httpsUrlOrNull('javascript:alert(1)')).toBeNull();
+    expect(httpsUrlOrNull('/relative')).toBeNull();
+    expect(httpsUrlOrNull(null)).toBeNull();
+  });
+});
+
 describe('maskCccd', () => {
   it('hides the middle 4 digits', () => {
-    expect(maskCccd('001234567890')).toBe('0012 **** 7890');
+    expect(maskCccd('001234567890')).toBe('001******890');
     expect(maskCccd('123')).toBe('');
+  });
+});
+
+describe('previewCreditToken', () => {
+  it('shows only a leading prefix followed by bullets', () => {
+    expect(previewCreditToken('')).toBe('');
+    expect(previewCreditToken('abc')).toBe('a••••');
+    expect(previewCreditToken('tok-ord-1')).toBe('tok-••••');
+    expect(previewCreditToken('tok-079099000678')).toBe('tok-0790••••');
+    expect(previewCreditToken('vneid_ct_1234567890abcdef')).toBe('vneid_ct_123••••');
   });
 });
 
@@ -194,5 +216,10 @@ describe('vneidErrorKey (step sends)', () => {
   it('vneidErrorKey knows the VNEID_STEP send errors', () => {
     expect(vneidErrorKey('VNEID_SEND_LIMIT')).toBe('vneid.errors.sendLimit');
     expect(vneidErrorKey('ACTION_NOT_ALLOWED')).toBe('vneid.errors.actionNotAllowed');
+  });
+
+  it('vneidErrorKey knows credit access token errors', () => {
+    expect(vneidErrorKey('VNEID_CREDIT_ACCESS_DENIED')).toBe('vneid.errors.creditAccessDenied');
+    expect(vneidErrorKey('INVALID_CREDIT_ACCESS_TOKEN')).toBe('vneid.errors.invalidCreditToken');
   });
 });

@@ -165,7 +165,7 @@ export function HomeLanding({
       setSessionItem(SESSION_KEYS.documentName, entry.name);
       if (entry.qrContent) setSessionItem(SESSION_KEYS.qrContent, entry.qrContent);
       else removeSessionItem(SESSION_KEYS.qrContent);
-      // A VNeID round resumes on its waiting pane (no QR). The masked CCCD
+      // A VNeID round resumes on its waiting pane (no QR). The masked CCCD (citizen ID)
       // lives only in the tab that sent it, so it isn't shown here. A
       // business workflow resumes on its status pane; its signers' roles
       // live only in the tab that sent it too (the status lists CAS's own).
@@ -457,7 +457,7 @@ export function HomeLanding({
             {VNEID_SIGNING_ENABLED && (
               <p className="mt-3 text-center text-sm">
                 <Link
-                  href="/yeu-cau/"
+                  href="/requests/"
                   className="inline-flex items-center gap-1.5 font-semibold text-primary-strong hover:underline"
                 >
                   <Icon icon="lucide:building-2" className="h-4 w-4" />

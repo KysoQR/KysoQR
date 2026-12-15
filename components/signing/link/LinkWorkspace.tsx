@@ -10,6 +10,7 @@ import SignaturePlacement, {
 } from '@/components/SignaturePlacement';
 import { SignatureHistorySidebar } from '@/components/SignatureHistorySidebar';
 import { PdfViewerToolbar } from '@/components/signing/PdfViewerToolbar';
+import { SignedStepsCard, type SignedStepItem } from '@/components/signing/SignedStepsCard';
 import { InlineSpinner } from '@/components/signing/Spinners';
 import { WorkspacePane } from '@/components/signing/WorkspacePane';
 import { formatFileSize } from '@/components/signing/constants';
@@ -59,9 +60,9 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The sign link page once the CCCD is accepted, laid out like the signing
- * wizard's workspace: "Lịch sử ký" (signatures already in the file) · the
- * PDF with its page/zoom toolbar · "Thông tin ký" (document, step, the
+ * The sign link page once the CCCD (citizen ID) is accepted, laid out like the signing
+ * wizard's workspace: "Signature history" (signatures already in the file) · the
+ * PDF with its page/zoom toolbar · "Signing details" (document, step, the
  * download, then the VNeID signing block). Each pane scrolls on its own at `lg`;
  * below that they stack (PDF first).
  */
@@ -97,7 +98,7 @@ export function LinkWorkspace({
   const [pageCount, setPageCount] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
 
-  // "Tra cứu phiên ký": the same lookup popup as the signing wizard, in place.
+  // "Look up the signing": the same lookup popup as the signing wizard, in place.
   const [roundPopup, setRoundPopup] = useState<
     | { kind: 'loading' }
     | { kind: 'error'; message: string }
@@ -131,6 +132,26 @@ export function LinkWorkspace({
     () => (done || signed ? NO_FIELDS : (step?.signatureFields ?? NO_FIELDS)),
     [done, signed, step?.signatureFields]
   );
+  const signedSteps = useMemo<SignedStepItem[]>(() => {
+    if (!done && !signed) return [];
+    const fromWorkflow = (status.workflowSteps ?? []).filter(
+      (s) => s.status === 'SIGNED' || Boolean(s.orgIdSigned)
+    );
+    if (fromWorkflow.length > 0) return fromWorkflow;
+    if (step?.orgIdSigned) {
+      return [
+        {
+          order: step.order ?? 1,
+          role: step.role,
+          method: 'VNEID',
+          signer: step.signer,
+          signedAt: null,
+          orgIdSigned: step.orgIdSigned,
+        },
+      ];
+    }
+    return [];
+  }, [done, signed, status.workflowSteps, step]);
   const placedItems = useMemo(() => {
     const ordinals = fieldOrdinals(stepFields);
     return stepFields.map((field, index) => ({ index, ordinal: ordinals[index] ?? index + 1, page: field.page }));
@@ -250,8 +271,8 @@ export function LinkWorkspace({
                 {pageCount ? ` · ${t('upload.pageCount', { count: pageCount })}` : ''}
               </div>
             </div>
-            {/* Not signed yet: a small "Tải" here; once signed (or the final
-                copy) the big "Tải xuống" below is the main action. */}
+            {/* Not signed yet: a small "Download" link here; once signed (or the final
+                copy) the big "Download" button below is the main action. */}
             {fileState.kind === 'ready' && !done && !signed && (
               <a
                 href={fileState.url}
@@ -279,7 +300,7 @@ export function LinkWorkspace({
             <div className="divide-y divide-border-subtle">
               {business?.name && <InfoRow label={t('signLink.info.sender')}>{business.name}</InfoRow>}
               {!done && expires && <InfoRow label={t('signLink.info.signDeadline')}>{expires}</InfoRow>}
-              {done && step?.orgIdSigned && (
+              {done && step?.orgIdSigned && signedSteps.length === 0 && (
                 <InfoRow label={t('signLink.info.orgIdSigned')}>
                   <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
                     <code className="break-all font-mono">{step.orgIdSigned}</code>
@@ -296,6 +317,14 @@ export function LinkWorkspace({
               )}
             </div>
           </div>
+
+          {(done || signed) && signedSteps.length > 0 && (
+            <SignedStepsCard
+              steps={signedSteps}
+              onViewDetails={(code) => void openSigningRound(code)}
+              testId="sign-link-steps"
+            />
+          )}
 
           {fileState.kind === 'ready' && (done || signed) && (
             <a

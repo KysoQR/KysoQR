@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /**
  * How long a screen keeps polling an API by itself: about 5 minutes (a
  * VNeID confirmation window). Past it the loop stops and the screen shows
- * "Cập nhật trạng thái" -- each click reads the status once, it does not
+ * a "Refresh status" button -- each click reads the status once, it does not
  * start the loop again. Reads the user triggers (a click, a countdown that
  * ran out, another tab's event) are not counted.
  */

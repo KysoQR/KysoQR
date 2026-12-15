@@ -51,7 +51,7 @@ function readInvoice(raw: unknown): CreditOrderInvoice | undefined | string {
 }
 
 /**
- * POST /api/vneid/credits/orders -- buy VNeID signing credits for a CCCD.
+ * POST /api/vneid/credits/orders -- buy VNeID signing credits for a CCCD (citizen ID).
  * Proxies CAS `POST /esign/credits/orders`: returns the payOS checkout link
  * and the VietQR payload, valid 15 minutes. Every call creates a NEW order,
  * so the client must reuse a pending order instead of calling again (e.g.

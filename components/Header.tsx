@@ -54,11 +54,11 @@ const NAV_ITEMS: {
     kickerKey: 'nav.verifyKicker',
     labelKey: 'nav.verifyLabel',
   },
-  // Mục 5: a business reviews the workflows it submitted (VNeID flag only).
+  // "Submitted requests": a business reviews the workflows it submitted (VNeID flag only).
   {
     key: 'requests',
-    href: '/yeu-cau/',
-    matchPath: '/yeu-cau',
+    href: '/requests/',
+    matchPath: '/requests',
     kickerKey: 'nav.requestsKicker',
     labelKey: 'nav.requestsLabel',
   },

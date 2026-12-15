@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FakeCas, inMinutes, reviewItem } from './support/fakeCas';
 
-/** Mục 5 · "Yêu cầu đã trình ký" (TC-XL-*): QR on Cas ID → the business's list. */
+/** A business reviews the requests it submitted: QR on Cas ID → its list. */
 
 let cas: FakeCas;
 test.beforeEach(async ({ page }) => {
@@ -26,9 +26,9 @@ const ITEMS = [
   }),
 ];
 
-/** Opens /yeu-cau/, waits for the QR, then confirms on "Cas ID". */
+/** Opens /requests/, waits for the QR, then confirms on "Cas ID". */
 async function openConfirmed(page: Page, total?: number) {
-  await page.goto('/yeu-cau/');
+  await page.goto('/requests/');
   await expect(page.getByRole('heading', { name: 'Quét mã bằng Cas ID để xem lại' })).toBeVisible({
     timeout: 60_000,
   });
@@ -36,11 +36,11 @@ async function openConfirmed(page: Page, total?: number) {
   await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: 15_000 });
 }
 
-test('TC-XL-001 · entry points: header item and the home page link', async ({ page }) => {
+test('entry points: header item and the home page link', async ({ page }) => {
   await page.goto('/');
   await expect(
     page.getByRole('link', { name: 'Doanh nghiệp đã trình ký? Xem lại yêu cầu đã trình' })
-  ).toHaveAttribute('href', '/yeu-cau/');
+  ).toHaveAttribute('href', '/requests/');
   await expect(
     page
       .getByRole('navigation', { name: 'Primary' })
@@ -48,10 +48,10 @@ test('TC-XL-001 · entry points: header item and the home page link', async ({ p
   ).toBeVisible();
 });
 
-test('TC-XL-002/003 · QR → confirmed on Cas ID → list with business, session timer and tabs', async ({
+test('QR → confirmed on Cas ID → list with business, session timer and tabs', async ({
   page,
 }) => {
-  await page.goto('/yeu-cau/');
+  await page.goto('/requests/');
   await expect(page.getByRole('heading', { name: 'Quét mã bằng Cas ID để xem lại' })).toBeVisible({
     timeout: 60_000,
   });
@@ -82,7 +82,7 @@ test('TC-XL-002/003 · QR → confirmed on Cas ID → list with business, sessio
   expect(stored).not.toContain('rv-e2e-token');
 });
 
-test('TC-XL-004 · opening a row reads its live status at once, with actions', async ({
+test('opening a row reads its live status at once, with actions', async ({
   page,
 }) => {
   await openConfirmed(page);
@@ -111,7 +111,7 @@ test('TC-XL-004 · opening a row reads its live status at once, with actions', a
     canUnlockLink: true,
     canNewLink: true,
   };
-  // No "Mở theo dõi": opening the row reads the status (GET /api/sign/status) by itself.
+  // No "start tracking" button: opening the row reads the status (GET /api/sign/status) by itself.
   await page.getByRole('button', { name: 'HĐLĐ Nguyễn A.pdf' }).click();
   const detail = page.getByTestId('review-detail');
   await expect(detail).toContainText('Nhân viên');
@@ -124,7 +124,7 @@ test('TC-XL-004 · opening a row reads its live status at once, with actions', a
   await expect(page.locator('tbody tr')).toHaveCount(3);
 });
 
-test('TC-XL-005 · paging asks CAS for the next page', async ({ page }) => {
+test('paging asks CAS for the next page', async ({ page }) => {
   await openConfirmed(page, 120);
   await expect(page.getByText('Trang 1/3')).toBeVisible();
   await page.getByRole('button', { name: 'Trang sau' }).click();
@@ -132,7 +132,7 @@ test('TC-XL-005 · paging asks CAS for the next page', async ({ page }) => {
   expect(cas.calls.reviewPages.at(-1)).toBe(2);
 });
 
-test('TC-XL-006 · expired session (REVIEW_TOKEN_INVALID) → "Quét lại mã QR" starts over', async ({
+test('expired session (REVIEW_TOKEN_INVALID) → scanning the QR again starts over', async ({
   page,
 }) => {
   await openConfirmed(page, 120);

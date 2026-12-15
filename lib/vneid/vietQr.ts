@@ -2,7 +2,8 @@
  * Reads the transfer note out of a VietQR payload (EMVCo TLV: 2-digit tag,
  * 2-digit length, value). The note sits in tag 62 (additional data), sub-tag
  * 08 (purpose of transaction) -- the text the bank app pre-fills, e.g.
- * "Luot ky 0123456789ABCDEF". CAS sends the payload but not the note on its own.
+ * "Luot ky 0123456789ABCDEF" (Vietnamese for "signing credits" + an order
+ * code). CAS sends the payload but not the note on its own.
  */
 function readTlv(payload: string): Map<string, string> {
   const out = new Map<string, string>();

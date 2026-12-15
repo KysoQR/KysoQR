@@ -570,7 +570,9 @@
       "unavailable": "Not usable",
       "cancel": "Cancel",
       "send": "Send signing request",
-      "validity": "Validity"
+      "validity": "Validity",
+      "refresh": "Refresh certificate list",
+      "refreshIn": "Refresh list ({{time}})"
     },
     "waiting": {
       "title": "Waiting for confirmation on VNeID",
@@ -614,6 +616,8 @@
       "lookupExpired": "The check result has expired. Please press Sign with VNeID to check again.",
       "credentialInvalid": "The chosen certificate can no longer be used. Please check again.",
       "creditRequired": "This citizen ID has no signing credit. Please buy one first.",
+      "creditAccessDenied": "The credit token is wrong or has expired. Please enter it again or buy new credits.",
+      "invalidCreditToken": "The credit token is invalid (at most 512 characters).",
       "generic": "Could not reach the signing service. Please try again.",
       "sendLimit": "All allowed sends are used. Please contact whoever requested your signature.",
       "actionNotAllowed": "The signing state just changed. Please try again."
@@ -668,8 +672,17 @@
       "processing": "Payment received, adding credits…",
       "checkNow": "I have paid",
       "paidTitle": "Payment successful",
-      "paidBody_one": "{{count}} credit was added to this citizen ID. Checking certificates…",
-      "paidBody_other": "{{count}} credits were added to this citizen ID. Checking certificates…",
+      "paidBody_one": "{{count}} credit was added to this citizen ID.",
+      "paidBody_other": "{{count}} credits were added to this citizen ID.",
+      "tokenLabel": "Your credit access token",
+      "copyToken": "Copy",
+      "copiedToken": "Copied",
+      "downloadToken": "Download .txt",
+      "tokenWarning": "Save this token in a safe place and do not share it. This browser only remembers it for 3 days. You will need it to use remaining credits or credits held after a failed signing attempt.",
+      "fetchingToken": "Fetching your credit token…",
+      "retryToken": "Try again",
+      "tokenFetchError": "Could not fetch the credit token. Please try again.",
+      "tokenFileContent": "VNeID Signing Credit Token (KysoQR)\nCitizen ID: {{cccd}}\nCredits: {{count}}\nPurchase date: {{date}}\nCredit token: {{token}}\n\nNote: Keep this token private and save it in a safe place.\nThis browser only remembers it for 3 days. You will need it to use remaining credits or credits held after a failed signing attempt.\n",
       "continue": "Continue signing",
       "expiredTitle": "The payment code has expired",
       "expiredBody": "It was not paid within 15 minutes. Your document, signature boxes and citizen ID are kept.",
@@ -693,7 +706,7 @@
       "kicker": "VNeID signing credit payment",
       "checking": "Checking the payment result…",
       "paidTitle": "Payment successful",
-      "paidBody": "The credits were added to the chosen citizen ID. Go back to the signing tab to continue — it updates by itself.",
+      "paidBody": "The credits were added to the chosen citizen ID. Go back to the signing tab to view and save your credit token (if you closed that tab, reopen the signing page and enter your citizen ID to retrieve it).",
       "pendingTitle": "Payment not received yet",
       "pendingBody": "If you just paid, please wait a moment. This page updates by itself.",
       "cancelledTitle": "You cancelled the payment",
@@ -711,6 +724,16 @@
       "some": "some left",
       "count": "{{count}} credit(s)",
       "none": "0 credits"
+    },
+    "token": {
+      "label": "Credit access token (if already purchased)",
+      "placeholder": "Enter or paste credit access token",
+      "show": "Show credit token",
+      "hide": "Hide credit token",
+      "savedLabel": "Saved credit token",
+      "usingSaved": "Using the saved credit token",
+      "useDifferent": "Enter another token",
+      "useSaved": "Use saved token"
     }
   },
   "business": {
