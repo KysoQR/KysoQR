@@ -6,6 +6,17 @@ const nextConfig: NextConfig = {
   // Kept intentionally minimal — no persistent-filesystem or Node-only config
   // baked in here, so the door to a future Cloud Worker/Edge target stays open.
   devIndicators: false,
+  // Dev-only: lets a tunnel (ngrok / Cloudflare quick tunnel) load /_next dev
+  // resources; without it the page renders but never hydrates (buttons dead).
+  allowedDevOrigins: ['*.ngrok-free.app', '*.trycloudflare.com'],
+  experimental: {
+    // proxy.ts runs on /api too, and Next then buffers a request body only up
+    // to this size (10MB by default). The multipart envelope makes a PDF close
+    // to 10MB exceed that, and it reached /api/verify/upload or
+    // /api/sign/request cut short (INVALID_MULTIPART). 10MB (MAX_UPLOAD_SIZE_MB,
+    // CAS_MAX_FILE_BYTES) + 1MB of envelope; the routes refuse bigger files.
+    proxyClientMaxBodySize: '11mb',
+  },
   // Public pages canonicalize with a trailing slash (`/verify/`, `/opensource/`).
   // The automatic redirect is off so `/api/...` route handlers are not forced
   // onto a slash (that 308 turns a POST into a GET). `proxy.ts` adds the

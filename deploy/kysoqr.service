@@ -8,6 +8,9 @@ User=xsign
 WorkingDirectory=/opt/kysoqr
 ExecStart=/usr/bin/npm run start
 Environment=PORT=3000
+# Rate limit reads the client IP ONLY from this header, which nginx overwrites
+# (proxy_set_header X-Real-IP $remote_addr, see nginx.conf.example).
+Environment=TRUSTED_IP_HEADER=x-real-ip
 Restart=on-failure
 RestartSec=5
 

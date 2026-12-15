@@ -25,8 +25,11 @@ export function SignFailedModal({
   onRetry,
   onSignNewDocument,
   onClose,
+  note,
 }: {
   status: string | null;
+  /** Overrides the status' default explanation (e.g. a VNeID errorCode's). */
+  note?: string | null;
   onRetry: () => void;
   onSignNewDocument: () => void;
   onClose: () => void;
@@ -68,7 +71,7 @@ export function SignFailedModal({
           <Icon icon={variant.icon} className="h-6 w-6" />
         </div>
         <h2 className="mt-4 text-lg font-semibold text-text-main">{title}</h2>
-        <p className="mt-2 text-sm text-text-muted">{t(`signFailed.${variant.key}Note`)}</p>
+        <p className="mt-2 text-sm text-text-muted">{note ?? t(`signFailed.${variant.key}Note`)}</p>
 
         <div className="mt-5 flex flex-col gap-2">
           <button

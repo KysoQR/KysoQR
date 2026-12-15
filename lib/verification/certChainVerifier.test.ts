@@ -5,8 +5,8 @@ import type { AiaFetchOutcome } from './aiaCertFetcher';
 
 /**
  * Proves the dynamic AIA-based issuer-discovery mechanism
- * (`certChainVerifier.ts`'s `spliceDiscoveredIssuers`) that replaced the
- * bundled `lib/trustStore/intermediates/` lookup: when a CMS only embeds the
+ * (`certChainVerifier.ts`'s `spliceDiscoveredIssuers`), plus its bundled
+ * fallback (`lib/trustStore/intermediates/`, mocked below): when a CMS only embeds the
  * leaf certificate (mirrors the real CMC-CA case), the missing intermediate
  * is now discovered by calling out to `aiaCertFetcher.ts`'s
  * `fetchCaIssuerCertificates` -- mocked here so this file stays focused on
@@ -24,6 +24,20 @@ const mockFetchCaIssuerCertificates =
 
 vi.mock('./aiaCertFetcher', () => ({
   fetchCaIssuerCertificates: (cert: forge.pki.Certificate) => mockFetchCaIssuerCertificates(cert),
+}));
+
+/** OCSP/CRL checks, counted: an untrusted chain must never trigger them. */
+const mockCheckOcsp = vi.fn(async () => null);
+const mockCheckCrl = vi.fn(async () => null);
+vi.mock('./revocationChecker', () => ({
+  checkOcsp: () => mockCheckOcsp(),
+  checkCrl: () => mockCheckCrl(),
+}));
+
+/** Stand-in for `lib/trustStore/intermediates/` (empty unless a test sets it). */
+let bundledIntermediates: forge.pki.Certificate[] = [];
+vi.mock('../trustStore/bundledIntermediates', () => ({
+  getBundledIntermediateCerts: () => bundledIntermediates,
 }));
 
 const { verifyCertificateChainFromCmsBuffer } = await import('./certChainVerifier');
@@ -83,9 +97,48 @@ function outcome(certs: forge.pki.Certificate[], url = 'https://example.test/iss
 
 afterEach(() => {
   mockFetchCaIssuerCertificates.mockReset();
+  mockCheckOcsp.mockClear();
+  mockCheckCrl.mockClear();
+  bundledIntermediates = [];
 });
 
 describe('certChainVerifier: dynamic AIA-based issuer discovery', () => {
+  it('a full chain to a root the trust store does not know -> no OCSP/CRL check (its URLs are anyone\'s to set)', async () => {
+    const rogueRootKeys = forge.pki.rsa.generateKeyPair(2048);
+    const rogueRoot = createCert(
+      'Rogue Root CA',
+      [{ name: 'commonName', value: 'Rogue Root CA' }],
+      rogueRootKeys.publicKey,
+      rogueRootKeys.privateKey,
+      { isCa: true }
+    );
+    const intermediateKeys = forge.pki.rsa.generateKeyPair(2048);
+    const intermediate = createCert(
+      'Rogue Intermediate CA',
+      rogueRoot.subject.attributes,
+      intermediateKeys.publicKey,
+      rogueRootKeys.privateKey,
+      { isCa: true }
+    );
+    const leafKeys = forge.pki.rsa.generateKeyPair(2048);
+    const leaf = createCert('Rogue Signer', intermediate.subject.attributes, leafKeys.publicKey, intermediateKeys.privateKey, {
+      isCa: false,
+    });
+    mockFetchCaIssuerCertificates.mockResolvedValue(outcome([]));
+
+    const otherRootPem = '-----BEGIN CERTIFICATE-----\nnot-this-one\n-----END CERTIFICATE-----';
+    const result = await verifyCertificateChainFromCmsBuffer(
+      buildDetachedCmsDer(leaf, leafKeys.privateKey, [intermediate, rogueRoot]),
+      { isConfigured: () => true, isTrustedRoot: (pem) => pem === otherRootPem, getTrustedRootPems: () => [otherRootPem] },
+      new Date('2026-01-01T00:00:00Z')
+    );
+
+    expect(result?.valid).toBe(false);
+    expect(result?.chain.length).toBeGreaterThanOrEqual(2);
+    expect(mockCheckOcsp).not.toHaveBeenCalled();
+    expect(mockCheckCrl).not.toHaveBeenCalled();
+  });
+
   it('completes and verifies a chain when the CMS only embeds the leaf, fetching the intermediate via AIA (mirrors the real CMC-CA case)', async () => {
     const rootKeys = forge.pki.rsa.generateKeyPair(2048);
     const rootCert = createCert(
@@ -127,6 +180,9 @@ describe('certChainVerifier: dynamic AIA-based issuer discovery', () => {
     const result = await verifyCertificateChainFromCmsBuffer(cmsDer, fakeTrustStore, new Date('2026-01-01T00:00:00Z'));
 
     expect(result?.valid).toBe(true);
+    // A chain that reached a trusted root gets its OCSP/CRL checks.
+    expect(mockCheckOcsp).toHaveBeenCalled();
+    expect(mockCheckCrl).toHaveBeenCalled();
     expect(result?.rootNotInTrustStore).toBe(false);
     expect(mockFetchCaIssuerCertificates).toHaveBeenCalledTimes(1);
     // leaf + AIA-fetched intermediate + root, in that order
@@ -185,7 +241,7 @@ describe('certChainVerifier: dynamic AIA-based issuer discovery', () => {
     expect(result?.valid).toBe(false);
   });
 
-  it('leaf whose issuer has no AIA caIssuers candidate and is not embedded in the CMS -> ROOT_NOT_TRUSTED, not a crash (the accepted CMC-CA-shaped regression)', async () => {
+  it('leaf whose issuer has no AIA caIssuers candidate and is not embedded in the CMS nor bundled -> ROOT_NOT_TRUSTED, not a crash', async () => {
     const rootKeys = forge.pki.rsa.generateKeyPair(2048);
     const rootCert = createCert(
       'Test Root CA',
@@ -522,5 +578,107 @@ describe('certChainVerifier: critical extensions (Vietnam national roots issued 
     expect(result?.criticalExtensions).toEqual(['#0 (none)', '#1 1.3.6.1.4.1.55555.1', '#2 (none)']);
     // Log-only: never part of the display chain sent to the client.
     expect(JSON.stringify(result?.chain)).not.toContain('55555');
+  });
+});
+
+describe('certChainVerifier: bundled intermediates (lib/trustStore/intermediates/)', () => {
+  function buildHierarchy(intermediateCN = 'Bundled Intermediate CA') {
+    const rootKeys = forge.pki.rsa.generateKeyPair(2048);
+    const rootCert = createCert(
+      'Test Root CA',
+      [{ name: 'commonName', value: 'Test Root CA' }],
+      rootKeys.publicKey,
+      rootKeys.privateKey,
+      { isCa: true }
+    );
+    const intermediateKeys = forge.pki.rsa.generateKeyPair(2048);
+    const intermediateCert = createCert(
+      intermediateCN,
+      rootCert.subject.attributes,
+      intermediateKeys.publicKey,
+      rootKeys.privateKey,
+      { isCa: true }
+    );
+    const leafKeys = forge.pki.rsa.generateKeyPair(2048);
+    const leafCert = createCert(
+      'Test Signer',
+      intermediateCert.subject.attributes,
+      leafKeys.publicKey,
+      intermediateKeys.privateKey,
+      { isCa: false }
+    );
+    const rootPem = forge.pki.certificateToPem(rootCert);
+    const trustStore: TrustStore = {
+      isConfigured: () => true,
+      isTrustedRoot: (pem) => pem === rootPem,
+      getTrustedRootPems: () => [rootPem],
+    };
+    return { rootCert, rootKeys, intermediateCert, leafCert, leafKeys, trustStore };
+  }
+
+  it('leaf-only CMS + no caIssuers URL (CMC-CA RS shape) -> the bundled intermediate completes the chain, no AIA call', async () => {
+    const { intermediateCert, leafCert, leafKeys, trustStore } = buildHierarchy();
+    bundledIntermediates = [intermediateCert];
+    mockFetchCaIssuerCertificates.mockResolvedValue(outcome([]));
+
+    const cmsDer = buildDetachedCmsDer(leafCert, leafKeys.privateKey);
+    const result = await verifyCertificateChainFromCmsBuffer(cmsDer, trustStore, new Date('2026-01-01T00:00:00Z'));
+
+    expect(result?.valid).toBe(true);
+    expect(result?.rootNotInTrustStore).toBe(false);
+    expect(result?.chain.map((c) => c.subject)).toEqual([
+      'CN=Test Signer',
+      'CN=Bundled Intermediate CA',
+      'CN=Test Root CA',
+    ]);
+    expect(mockFetchCaIssuerCertificates).not.toHaveBeenCalled();
+  });
+
+  it('a bundled intermediate with the right name but a different key (CA re-keyed) is skipped and AIA is used', async () => {
+    const { rootCert, rootKeys, intermediateCert, leafCert, leafKeys, trustStore } = buildHierarchy();
+    const staleKeys = forge.pki.rsa.generateKeyPair(2048);
+    const staleIntermediate = createCert(
+      'Bundled Intermediate CA',
+      rootCert.subject.attributes,
+      staleKeys.publicKey,
+      rootKeys.privateKey,
+      { isCa: true }
+    );
+    bundledIntermediates = [staleIntermediate];
+    mockFetchCaIssuerCertificates.mockResolvedValue(outcome([intermediateCert]));
+
+    const cmsDer = buildDetachedCmsDer(leafCert, leafKeys.privateKey);
+    const result = await verifyCertificateChainFromCmsBuffer(cmsDer, trustStore, new Date('2026-01-01T00:00:00Z'));
+
+    expect(result?.valid).toBe(true);
+    expect(mockFetchCaIssuerCertificates).toHaveBeenCalledTimes(1);
+  });
+
+  it('a bundled intermediate is not a trust anchor: if it does not chain to a trusted root the signature stays ROOT_NOT_TRUSTED', async () => {
+    const { intermediateCert, leafCert, leafKeys } = buildHierarchy();
+    bundledIntermediates = [intermediateCert];
+    mockFetchCaIssuerCertificates.mockResolvedValue(outcome([]));
+
+    // A trust store holding some unrelated root only.
+    const otherRootKeys = forge.pki.rsa.generateKeyPair(2048);
+    const otherRoot = createCert(
+      'Unrelated Root CA',
+      [{ name: 'commonName', value: 'Unrelated Root CA' }],
+      otherRootKeys.publicKey,
+      otherRootKeys.privateKey,
+      { isCa: true }
+    );
+    const otherRootPem = forge.pki.certificateToPem(otherRoot);
+    const trustStore: TrustStore = {
+      isConfigured: () => true,
+      isTrustedRoot: (pem) => pem === otherRootPem,
+      getTrustedRootPems: () => [otherRootPem],
+    };
+
+    const cmsDer = buildDetachedCmsDer(leafCert, leafKeys.privateKey);
+    const result = await verifyCertificateChainFromCmsBuffer(cmsDer, trustStore, new Date('2026-01-01T00:00:00Z'));
+
+    expect(result?.valid).toBe(false);
+    expect(result?.rootNotInTrustStore).toBe(true);
   });
 });

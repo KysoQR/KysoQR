@@ -22,6 +22,19 @@ export const SESSION_KEYS = {
   // The QR/link CAS returned for the pending round, so a reload while
   // waiting still shows the same QR.
   qrContent: 'kysoqr.qrContent',
+  // VNeID rounds: 'VNEID' (absent = Cas ID), so a reload shows the VNeID
+  // waiting pane instead of the QR; the CCCD (citizen ID) masked ("001******890") for
+  // that pane; the chosen certificate's issuer for the success screen, and
+  // its (CAS-masked) summary for the waiting pane.
+  provider: 'kysoqr.provider',
+  vneidCccd: 'kysoqr.vneidCccd',
+  vneidIssuer: 'kysoqr.vneidIssuer',
+  vneidCert: 'kysoqr.vneidCert',
+  // Business workflow rounds ('BUSINESS' in `provider`): the confirm QR's
+  // deadline, and the signers' order/roles/methods (never a CCCD or email)
+  // to color the locked boxes and the timeline after a reload.
+  qrExpiresAt: 'kysoqr.qrExpiresAt',
+  businessSigners: 'kysoqr.businessSigners',
   activeSession: 'kysoqr.activeSession',
 } as const;
 

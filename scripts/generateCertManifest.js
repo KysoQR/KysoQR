@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Generates lib/trustStore/generated/rootCerts.generated.ts from
-// lib/trustStore/roots/* (excludes *.md), so Cloudflare Workers -- no real
-// filesystem at runtime -- still gets a working trust store baked in at
-// build time. See roots/README.md.
+// Generates lib/trustStore/generated/{rootCerts,intermediateCerts}.generated.ts
+// from lib/trustStore/{roots,intermediates}/* (excludes *.md), so Cloudflare
+// Workers -- no real filesystem at runtime -- still gets a working trust store
+// baked in at build time. See roots/README.md and intermediates/README.md.
 //
-// (Intermediate CAs are no longer bundled here -- certChainVerifier.ts
-// discovers them dynamically per verify request via each certificate's own
-// AIA `caIssuers` URL, see aiaCertFetcher.ts.)
+// Intermediates are normally discovered per verify request via each
+// certificate's own AIA `caIssuers` URL (aiaCertFetcher.ts); the bundled ones
+// are only for CAs whose certificates carry no such URL (e.g. CMC-CA RS).
 //
 // Regenerate manually: npm run gen:certs
 // Also runs automatically via the npm `prebuild` lifecycle before every
@@ -22,6 +22,11 @@ const TARGETS = [
     dir: path.join(ROOT, 'lib', 'trustStore', 'roots'),
     outFile: path.join(OUT_DIR, 'rootCerts.generated.ts'),
     exportName: 'generatedRootCerts',
+  },
+  {
+    dir: path.join(ROOT, 'lib', 'trustStore', 'intermediates'),
+    outFile: path.join(OUT_DIR, 'intermediateCerts.generated.ts'),
+    exportName: 'generatedIntermediateCerts',
   },
 ];
 

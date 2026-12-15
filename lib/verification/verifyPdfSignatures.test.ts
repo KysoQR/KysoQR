@@ -1,7 +1,7 @@
 import forge from 'node-forge';
 import { describe, expect, it } from 'vitest';
 import type { TrustStore } from '../trustStore/TrustStore';
-import { verifyPdfSignatures } from './verifyPdfSignatures';
+import { MAX_SIGNATURES_PER_PDF, TooManySignaturesError, verifyPdfSignatures } from './verifyPdfSignatures';
 
 /**
  * Builds small but structurally real signed PDFs (signature dictionaries with
@@ -140,6 +140,15 @@ describe('verifyPdfSignatures — many signatures in one file', () => {
     expect(results).toHaveLength(12);
     expect(results.map((r) => r.status)).toEqual(Array(12).fill('SIGNED_VALID'));
     expect(results.map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  });
+
+  it(`refuses a file with more than ${MAX_SIGNATURES_PER_PDF} signatures as a whole`, async () => {
+    await expect(
+      verifyPdfSignatures(
+        buildPdfWithSequentialSignatures(MAX_SIGNATURES_PER_PDF + 1, cert, privateKey),
+        trustStore
+      )
+    ).rejects.toBeInstanceOf(TooManySignaturesError);
   });
 
   it('still flags bytes appended after the newest signature', async () => {

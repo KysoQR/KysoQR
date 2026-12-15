@@ -159,6 +159,18 @@ describe('isAddressAllowed', () => {
     ['::ffff:127.0.0.1', 6, false], // IPv4-mapped loopback
     ['::ffff:8.8.8.8', 6, true], // IPv4-mapped public address
     ['2001:4860:4860::8888', 6, true], // ordinary public-looking IPv6
+    // "::" reaches the local host -- an AAAA record of "::" must not pass.
+    ['::', 6, false],
+    ['0:0:0:0:0:0:0:0', 6, false],
+    ['::127.0.0.1', 6, false], // IPv4-compatible (deprecated) loopback
+    ['64:ff9b::7f00:1', 6, false], // NAT64 of 127.0.0.1
+    ['2001:0:4136:e378::1', 6, false], // Teredo
+    ['2002:7f00:1::1', 6, false], // 6to4 of 127.0.0.1
+    ['2001:db8::1', 6, false], // documentation
+    ['224.0.0.1', 4, false], // multicast
+    ['255.255.255.255', 4, false], // broadcast
+    ['198.18.0.1', 4, false], // benchmarking
+    ['192.0.2.10', 4, false], // documentation
   ] as const)('isAddressAllowed(%s, %s) -> %s', (address, family, expected) => {
     expect(isAddressAllowed(address, family)).toBe(expected);
   });

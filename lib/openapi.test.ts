@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { VNEID_CAS_ERROR_CODES } from './vneid/routeSupport';
+import { SIGN_LINK_ERROR_CODES, SIGN_LINK_INPUT_CODES, SIGN_STEP_CODES } from './signLinkRoute';
 
 /**
  * Keeps `public/openapi/{vi,en}.yaml` (served at /api) in sync with the real
@@ -51,8 +53,26 @@ const routes = findRouteFiles(API_DIR)
     const errorCodes = new Set<string>([
       ...[...source.matchAll(/error:\s*'([A-Z_]+)'/g)].map((m) => m[1]!),
       ...[...source.matchAll(/badRequest\(\s*'([A-Z_]+)'/g)].map((m) => m[1]!),
+      ...[...source.matchAll(/jsonError\(\s*\d+,\s*'([A-Z_]+)'/g)].map((m) => m[1]!),
     ]);
     if (source.includes('rateLimitedResponse(')) errorCodes.add('RATE_LIMITED');
+    // Shared helpers in lib/vneid/routeSupport.ts return these codes on the route's behalf.
+    if (source.includes('casProviderOrResponse(')) errorCodes.add('CAS_NOT_CONFIGURED');
+    if (source.includes('vneidCasErrorResponse(')) {
+      for (const code of VNEID_CAS_ERROR_CODES) errorCodes.add(code);
+    }
+    // lib/signLinkRoute.ts helpers for the signing-page routes.
+    if (source.includes('readSignLinkRequest(')) {
+      for (const code of SIGN_LINK_INPUT_CODES) errorCodes.add(code);
+    }
+    if (source.includes('signLinkErrorResponse(') || source.includes('resolveSignStep(')) {
+      for (const code of SIGN_LINK_ERROR_CODES) errorCodes.add(code);
+    }
+    if (source.includes('resolveSignStep(')) {
+      for (const code of SIGN_STEP_CODES) errorCodes.add(code);
+      // resolveSignStep falls back to vneidCasErrorResponse with the route's failure code.
+      for (const code of VNEID_CAS_ERROR_CODES) errorCodes.add(code);
+    }
     return { apiPath: toApiPath(file), methods, errorCodes };
   })
   .filter((route) => !UNDOCUMENTED_ROUTES.has(route.apiPath));

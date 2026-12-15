@@ -1,3 +1,5 @@
+import { isCloudflareWorkers } from './runtime';
+
 /**
  * In-memory per-IP token bucket (no Redis — stateless-by-design).
  * Fail-closed: once a bucket is empty, requests are rejected until it
@@ -168,22 +170,23 @@ export function normalizeClientIp(raw: string | null | undefined): string | unde
  * Best-effort client IP for single-instance Local/Server deployments. This is
  * NOT a hard security boundary (there's no auth in front of these routes to
  * begin with) -- it just makes casual abuse/cost-runup meaningfully harder,
- * not impossible. Which header to believe depends on what sits in front of
- * the app:
+ * not impossible. Only a header the client CANNOT choose is read:
  *
  * - `TRUSTED_IP_HEADER` set (VPS: `x-real-ip`): ONLY that header is read. Set
- *   it to the header your own reverse proxy overwrites on every request (the
- *   `deploy/nginx.conf.example` sets `X-Real-IP $remote_addr`, after its
- *   real_ip handling of Cloudflare), so a client cannot choose it. Reading
- *   `CF-Connecting-IP` instead is NOT safe off Cloudflare: anyone who can reach
- *   the app directly can send that header with any value they like.
+ *   it to the header your own reverse proxy overwrites on every request --
+ *   `deploy/nginx.conf.example` sets `X-Real-IP $remote_addr` and
+ *   `deploy/kysoqr.service` sets `TRUSTED_IP_HEADER=x-real-ip`.
  *
- * - unset (the Cloudflare Worker, and older setups): `CF-Connecting-IP` is
- *   trusted first, because Cloudflare overwrites it itself at the edge on every
- *   request that reaches a Worker. Otherwise `X-Forwarded-For` is used, but the
- *   LAST entry is taken, not the first: a proxy that appends (nginx's
- *   `$proxy_add_x_forwarded_for`) puts the real client address at the END of
- *   the chain, while the first entry is whatever the client put there itself.
+ * - unset, on a Cloudflare Worker: `CF-Connecting-IP`, which Cloudflare
+ *   overwrites itself at the edge on every request that reaches a Worker.
+ *
+ * - unset, anywhere else (a VPS without the setting): `CF-Connecting-IP` is
+ *   IGNORED -- off Cloudflare anyone can send it with any value and get a
+ *   fresh bucket per request, i.e. no limit at all. The LAST `X-Forwarded-For`
+ *   entry is used instead: a proxy that appends (nginx's
+ *   `$proxy_add_x_forwarded_for`) puts the real client address at the end,
+ *   while earlier entries are whatever the client sent. A warning is logged
+ *   once in production, since this is only safe behind such a proxy.
  *
  * Whatever is read is normalized (see `normalizeClientIp`); a missing or
  * malformed value falls into the shared `unknown` bucket.
@@ -192,14 +195,22 @@ export function clientIpFromRequest(request: Request): string {
   return normalizeClientIp(clientIpHeaderValue(request.headers)) ?? 'unknown';
 }
 
+let warnedNoTrustedHeader = false;
+
 /** The header value the client IP is read from, by the rules above. */
 function clientIpHeaderValue(headers: Pick<Headers, 'get'>): string | undefined {
   const trustedHeader = process.env.TRUSTED_IP_HEADER?.trim().toLowerCase();
   if (trustedHeader) return headers.get(trustedHeader)?.split(',').at(-1);
 
-  const cfConnectingIp = headers.get('cf-connecting-ip');
-  if (cfConnectingIp) return cfConnectingIp;
+  if (isCloudflareWorkers()) return headers.get('cf-connecting-ip') ?? undefined;
 
+  if (!warnedNoTrustedHeader && process.env.NODE_ENV === 'production') {
+    warnedNoTrustedHeader = true;
+    console.warn(
+      '[rateLimit] TRUSTED_IP_HEADER is not set: client IPs are read from the last X-Forwarded-For entry, ' +
+        'which is only safe behind a proxy that appends it (see deploy/nginx.conf.example).'
+    );
+  }
   const forwardedFor = headers.get('x-forwarded-for');
   if (forwardedFor) return forwardedFor.split(',').at(-1);
   return undefined;
