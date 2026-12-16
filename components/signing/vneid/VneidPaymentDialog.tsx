@@ -20,6 +20,7 @@ import {
 } from '@/lib/vneid/client';
 import {
   clearPaidOrder,
+  savePaidOrder,
   saveCreditToken,
 } from '@/lib/vneid/creditToken';
 import {
@@ -48,6 +49,15 @@ const INVOICE_FIELDS = [
   'buyerPhone',
 ] as const satisfies readonly (keyof CreditOrderInvoice)[];
 type InvoiceForm = Record<(typeof INVOICE_FIELDS)[number], string>;
+/** Display order and width of the invoice fields (2 columns from sm). */
+const INVOICE_LAYOUT: { key: keyof InvoiceForm; wide?: boolean }[] = [
+  { key: 'buyerCompanyName', wide: true },
+  { key: 'buyerTaxCode' },
+  { key: 'buyerName' },
+  { key: 'buyerAddress', wide: true },
+  { key: 'buyerEmail' },
+  { key: 'buyerPhone' },
+];
 const EMPTY_INVOICE: InvoiceForm = {
   buyerName: '',
   buyerCompanyName: '',
@@ -74,8 +84,13 @@ type State =
   | { kind: 'resuming' }
   | { kind: 'order'; order: CreditOrder };
 
-/** Packages offered above "Custom". */
-const PRESET_QUANTITIES = [1, 5, 10] as const;
+/** The only packages on sale; no custom quantity. */
+const PRESET_QUANTITIES = [3, 5, 10] as const;
+
+/** Credits can be used for this long after the purchase (shown to the buyer:
+ * the summary row and the note both read it). CAS's pricing carries no
+ * validity, so this is the one place to change it. */
+const CREDIT_VALIDITY_DAYS = 90;
 
 type TokenState =
   | { kind: 'idle' }
@@ -98,6 +113,11 @@ type TokenState =
  * The order is remembered (lib/vneid/pendingOrder.ts), so closing this or
  * reloading and pressing the Buy credits button again for the same CCCD reopens it
  * instead of creating a second one.
+ *
+ * `onLeaveGuardChange` tells the parent whether leaving the tab now would
+ * lose something (an unpaid order, or a paid one whose token is not saved
+ * yet); the parent owns the `beforeunload` prompt, so it also covers the
+ * dialog being closed.
  */
 export function VneidPaymentDialog({
   cccd,
@@ -105,25 +125,24 @@ export function VneidPaymentDialog({
   initialPaid = null,
   onPaid,
   onClose,
+  onLeaveGuardChange,
 }: {
   cccd: string;
   pricing: CreditPricing | null;
   initialPaid?: { order: CreditOrder; token: string } | null;
   onPaid: (token: string) => void;
   onClose: () => void;
+  onLeaveGuardChange?: (guard: boolean) => void;
 }) {
   const { t } = useTranslation();
   const minQuantity = Math.max(1, pricing?.minQuantity ?? 1);
-  const maxQuantity = Math.max(minQuantity, Math.min(100, pricing?.maxQuantity ?? 100));
-  /** Preset packages (1 / 5 / 10 credits) or "Custom". No discount: every
-   * package costs quantity × CAS unitPrice, which is what CAS charges. */
-  const presets = PRESET_QUANTITIES.filter((q) => q >= minQuantity && q <= maxQuantity);
-  const [plan, setPlan] = useState<number | 'custom'>(presets[0] ?? 'custom');
-  const [customQuantity, setCustomQuantity] = useState(
-    Math.min(maxQuantity, Math.max(minQuantity, 2))
-  );
-  const quantity = plan === 'custom' ? customQuantity : plan;
-  const setQuantity = setCustomQuantity;
+  const maxQuantity = Math.max(minQuantity, pricing?.maxQuantity ?? 100);
+  /** Packages of 3 / 5 / 10 credits, those inside CAS's limits. No discount:
+   * every package costs quantity × CAS unitPrice, which is what CAS charges. */
+  const allowed = PRESET_QUANTITIES.filter((q) => q >= minQuantity && q <= maxQuantity);
+  const presets: number[] = allowed.length > 0 ? allowed : [minQuantity];
+  const [plan, setPlan] = useState<number>(presets[0]!);
+  const quantity = plan;
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoice, setInvoice] = useState<InvoiceForm>(EMPTY_INVOICE);
   // A remembered order for this CCCD is reopened instead of showing the form.
@@ -158,6 +177,10 @@ export function VneidPaymentDialog({
   const checkoutHref = httpsUrlOrNull(order?.checkoutUrl);
 
   const showOrder = useCallback((next: CreditOrder) => {
+    // PAID: remembered (3 days) before the pending order is dropped, so
+    // leaving before the token is fetched below still lets the signing
+    // panel fetch it later (lib/vneid/creditToken.ts).
+    if (next.status === 'PAID') savePaidOrder(next.orderId);
     if (SETTLED_ORDER_STATUSES.has(next.status)) clearPendingOrder();
     // Same order as on screen (most polls): keep the state, no re-render.
     setState((prev) =>
@@ -260,6 +283,28 @@ export function VneidPaymentDialog({
       window.removeEventListener('storage', onStorage);
     };
   }, [orderId, settled, pollOnce, takePoll]);
+
+  /** "I have saved my token" ticked, for this order only: a new order starts unticked. */
+  const [tokenSavedFor, setTokenSavedFor] = useState<string | null>(null);
+  const tokenSaved = orderId !== null && tokenSavedFor === orderId;
+
+  // Waiting for the payment, or paid but its token not on screen and ticked
+  // as saved yet: the parent (VneidSignerPanel) has the browser ask before
+  // the tab is closed or left. A reload comes back here anyway
+  // (lib/signingDraft.ts), but a closed tab loses this tab's draft and the
+  // CCCD the order was made for. EXPIRED / CANCELLED / UNDERPAID: nothing to lose.
+  const leaveGuard =
+    state.kind === 'resuming' ||
+    (order !== null &&
+      (!settled || (order.status === 'PAID' && !(tokenState.kind === 'ready' && tokenSaved))));
+  const onLeaveGuardChangeRef = useRef(onLeaveGuardChange);
+  useEffect(() => {
+    onLeaveGuardChangeRef.current = onLeaveGuardChange;
+  });
+  useEffect(() => {
+    onLeaveGuardChangeRef.current?.(leaveGuard);
+    return () => onLeaveGuardChangeRef.current?.(false);
+  }, [leaveGuard]);
 
   // Paid: fetch the creditAccessToken for this CCCD and cache it for 3 days.
   const paidOrderId = order?.status === 'PAID' ? order.orderId : null;
@@ -431,15 +476,9 @@ export function VneidPaymentDialog({
                 aria-label={t('vneid.payment.packages')}
                 className="flex flex-col gap-2"
               >
-                {[...presets, 'custom' as const].map((option) => {
+                {presets.map((option) => {
                   const selected = plan === option;
-                  const count = option === 'custom' ? null : option;
-                  const price =
-                    unitPrice === null
-                      ? ''
-                      : count === null
-                        ? t('vneid.payment.perCredit', { price: formatVnd(unitPrice) })
-                        : formatVnd(unitPrice * count);
+                  const price = unitPrice === null ? '' : formatVnd(unitPrice * option);
                   return (
                     <button
                       key={option}
@@ -465,9 +504,7 @@ export function VneidPaymentDialog({
                       <span
                         className={`min-w-0 flex-1 text-sm text-text-main ${selected ? 'font-semibold' : 'font-medium'}`}
                       >
-                        {count === null
-                          ? t('vneid.payment.customPackage')
-                          : t('vneid.payment.packageCount', { count })}
+                        {t('vneid.payment.packageCount', { count: option })}
                       </span>
                       <span
                         className={`shrink-0 text-sm font-semibold ${
@@ -480,51 +517,32 @@ export function VneidPaymentDialog({
                   );
                 })}
               </div>
-              {/* Always shown; only "Custom" can change it. */}
               <div className="rounded-xl bg-gray-50 px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium text-text-main">
-                      {t('vneid.payment.quantity')}
-                    </span>
-                    {unitPrice !== null && (
-                      <span className="block text-[11px] text-text-muted">
-                        {t('vneid.payment.unitPrice', { price: formatVnd(unitPrice) })}
-                      </span>
-                    )}
-                  </span>
-                  <div className="inline-flex items-center rounded-full border border-gray-200 bg-white">
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => Math.max(minQuantity, q - 1))}
-                      disabled={
-                        plan !== 'custom' || quantity <= minQuantity || state.kind === 'creating'
-                      }
-                      aria-label={t('vneid.payment.decrease')}
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-gray-100 disabled:opacity-40"
-                    >
-                      <Icon icon="lucide:minus" className="h-4 w-4" />
-                    </button>
-                    <span
-                      aria-live="polite"
-                      className="min-w-8 text-center font-semibold"
-                      data-testid="vneid-quantity"
-                    >
+                <dl className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-text-muted">{t('vneid.payment.quantity')}</dt>
+                    <dd className="font-semibold text-text-main" data-testid="vneid-quantity">
                       {quantity}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => Math.min(maxQuantity, q + 1))}
-                      disabled={
-                        plan !== 'custom' || quantity >= maxQuantity || state.kind === 'creating'
-                      }
-                      aria-label={t('vneid.payment.increase')}
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-gray-100 disabled:opacity-40"
-                    >
-                      <Icon icon="lucide:plus" className="h-4 w-4" />
-                    </button>
+                    </dd>
                   </div>
-                </div>
+                  {unitPrice !== null && (
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-text-muted">{t('vneid.payment.unitPriceLabel')}</dt>
+                      <dd className="text-text-main">
+                        {t('vneid.payment.unitPrice', { price: formatVnd(unitPrice) })}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-text-muted">{t('vneid.payment.validityLabel')}</dt>
+                    <dd
+                      className="text-right font-medium text-text-main"
+                      data-testid="vneid-validity"
+                    >
+                      {t('vneid.payment.validity', { days: CREDIT_VALIDITY_DAYS })}
+                    </dd>
+                  </div>
+                </dl>
                 {total !== null && (
                   <div className="mt-3 flex items-baseline justify-between border-t border-gray-200 pt-3">
                     <span className="text-sm text-text-secondary">{t('vneid.payment.total')}</span>
@@ -540,7 +558,7 @@ export function VneidPaymentDialog({
                   <span className="font-semibold text-text-main">
                     {t('vneid.payment.noteLabel')}
                   </span>{' '}
-                  {t('vneid.payment.note')}
+                  {t('vneid.payment.note', { days: CREDIT_VALIDITY_DAYS })}
                 </span>
               </p>
 
@@ -555,15 +573,11 @@ export function VneidPaymentDialog({
                 {t('vneid.payment.invoiceToggle')}
               </label>
               {invoiceOpen && (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {INVOICE_FIELDS.map((key) => (
-                    <div
-                      key={key}
-                      className={
-                        key === 'buyerAddress' || key === 'buyerCompanyName' ? 'sm:col-span-2' : ''
-                      }
-                    >
+                <div className="grid grid-cols-1 gap-x-2 gap-y-2 rounded-xl border border-border-subtle bg-gray-50 p-3 sm:grid-cols-2">
+                  {INVOICE_LAYOUT.map(({ key, wide }) => (
+                    <div key={key} className={wide ? 'sm:col-span-2' : ''}>
                       <TextField
+                        compact
                         id={`vneid-invoice-${key}`}
                         label={t(`vneid.payment.invoice.${key}`)}
                         placeholder={t(`vneid.payment.invoice.placeholders.${key}`)}
@@ -700,6 +714,8 @@ export function VneidPaymentDialog({
               order={order}
               cccd={cccd}
               tokenState={tokenState}
+              tokenSaved={tokenSaved}
+              onTokenSavedChange={(saved) => setTokenSavedFor(saved ? order.orderId : null)}
               onRetryToken={() => {
                 setTokenState({ kind: 'idle' });
                 setTokenFetchNonce((n) => n + 1);
@@ -720,6 +736,8 @@ function SettledOrder({
   order,
   cccd,
   tokenState,
+  tokenSaved,
+  onTokenSavedChange,
   onRetryToken,
   onContinue,
   onStartOver,
@@ -728,6 +746,9 @@ function SettledOrder({
   order: CreditOrder;
   cccd: string;
   tokenState: TokenState;
+  /** "I have saved my token" ticked: only then "Continue signing" (and leaving without a prompt). */
+  tokenSaved: boolean;
+  onTokenSavedChange: (saved: boolean) => void;
   onRetryToken: () => void;
   onContinue: (token: string) => void;
   onStartOver: () => void;
@@ -748,9 +769,10 @@ function SettledOrder({
       : null;
 
   const copyToken = async () => {
-    if (!readyToken) return;
+    // No Clipboard API (plain HTTP, some in-app browsers): don't claim "Copied".
+    if (!readyToken || !navigator.clipboard) return;
     try {
-      await navigator.clipboard?.writeText(readyToken);
+      await navigator.clipboard.writeText(readyToken);
       setCopied(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
@@ -870,6 +892,16 @@ function SettledOrder({
                 />
                 <p>{t('vneid.payment.tokenWarning')}</p>
               </div>
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border-subtle bg-white px-3 py-2.5 text-xs font-medium text-text-main">
+                <input
+                  type="checkbox"
+                  data-testid="vneid-token-saved-confirm"
+                  checked={tokenSaved}
+                  onChange={(e) => onTokenSavedChange(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-primary"
+                />
+                <span>{t('vneid.payment.tokenSavedConfirm')}</span>
+              </label>
             </div>
           ) : tokenState.kind === 'error' ? (
             <div className="space-y-2 rounded-lg border border-warning-border bg-warning-bg p-3 text-center text-xs text-warning-text">
@@ -896,9 +928,9 @@ function SettledOrder({
         {order.status === 'PAID' ? (
           <button
             type="button"
-            disabled={!readyToken}
+            disabled={!readyToken || !tokenSaved}
             onClick={() => {
-              if (readyToken) onContinue(readyToken);
+              if (readyToken && tokenSaved) onContinue(readyToken);
             }}
             className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >

@@ -10,6 +10,8 @@ export type TextFieldProps = {
   error?: string | null;
   required?: boolean;
   labelAccessory?: ReactNode;
+  /** Smaller label and input, for dense forms (the VNeID invoice fields). */
+  compact?: boolean;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'value' | 'onChange' | 'className'>;
 
 // `placeholder:text-xs` shrinks only the hint text (via the `::placeholder`
@@ -19,6 +21,8 @@ export type TextFieldProps = {
 // placeholder like "Họ tên người đại diện pháp luật" would just get clipped.
 const INPUT_CLASS =
   'w-full rounded-lg border bg-white px-3 py-1.5 text-sm text-text-main shadow-sm outline-none focus:ring-2 disabled:bg-gray-50 placeholder:text-xs';
+const COMPACT_INPUT_CLASS =
+  'h-8 w-full rounded-md border bg-white px-2.5 text-xs text-text-main outline-none focus:ring-2 disabled:bg-gray-50';
 
 export function TextField({
   id,
@@ -29,14 +33,22 @@ export function TextField({
   error,
   required = false,
   labelAccessory,
+  compact = false,
   ...inputProps
 }: TextFieldProps) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
 
   return (
-    <div className="space-y-1">
+    <div className={compact ? 'space-y-0.5' : 'space-y-1'}>
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="block text-xs font-medium text-text-main">
+        <label
+          htmlFor={id}
+          className={
+            compact
+              ? 'block text-[11px] font-medium text-text-secondary'
+              : 'block text-xs font-medium text-text-main'
+          }
+        >
           {label}
           {required && <span className="ml-0.5 text-error-text">*</span>}
         </label>
@@ -49,7 +61,7 @@ export function TextField({
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className={`${INPUT_CLASS} ${
+        className={`${compact ? COMPACT_INPUT_CLASS : INPUT_CLASS} ${
           error
             ? 'border-error-border focus:border-error-text focus:ring-error-text/30'
             : 'border-border-subtle focus:border-primary focus:ring-primary/30'

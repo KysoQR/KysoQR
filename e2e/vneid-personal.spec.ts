@@ -8,6 +8,7 @@ import {
   checkCccd,
   inMinutes,
   methodDialog,
+  noCertDialog,
   paymentDialog,
   picker,
   sendToVneid,
@@ -115,9 +116,17 @@ test('a citizen ID without a certificate gets the registration guide (credit kep
   cas.credit(CCCD_NO_CERT);
   await startVneid(page);
   await checkCccd(page, CCCD_NO_CERT, cas.tokenOf(CCCD_NO_CERT));
-  await expect(page.getByText('Bạn chưa có chứng thư số trên VNeID.')).toBeVisible();
-  await expect(page.getByText('Kích hoạt chứng thư chữ ký số')).toBeVisible();
+  // The popup with the step-by-step registration guide opens by itself.
+  const dialog = noCertDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Đăng ký chứng thư số trên VNeID').first()).toBeVisible();
+  await expect(dialog.getByText('Bước 1/16')).toBeVisible();
   // Locked for 5 minutes from this first lookup (CAS answers the same until then).
+  await expect(dialog.getByRole('button', { name: /Kiểm tra lại \([45]:\d\d\)/ })).toBeDisabled();
+  // Closed: the short notice stays in the panel, same lock.
+  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Bạn chưa có chứng thư số trên VNeID.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Kiểm tra lại \([45]:\d\d\)/ })).toBeDisabled();
   await expect(signButton(page)).toBeDisabled();
 });
@@ -127,14 +136,29 @@ test('after registering a certificate, "check again" finds it', async ({ page })
   cas.credit(CCCD_NO_CERT);
   await startVneid(page);
   await checkCccd(page, CCCD_NO_CERT, cas.tokenOf(CCCD_NO_CERT));
-  await expect(page.getByText('Bạn chưa có chứng thư số trên VNeID.')).toBeVisible();
-  cas.certs.set(CCCD_NO_CERT, [certificate()]);
+  const dialog = noCertDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Tiếp', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Tiếp', exact: true }).click();
+  await expect(dialog.getByText('Bước 3/16')).toBeVisible();
   // Still locked after 30 s: the window is 5 minutes from the first lookup.
   await page.clock.fastForward('00:31');
-  await expect(page.getByRole('button', { name: /Kiểm tra lại \(4:\d\d\)/ })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: /Kiểm tra lại \(4:\d\d\)/ })).toBeDisabled();
   await page.clock.fastForward('04:30');
-  await page.getByRole('button', { name: 'Kiểm tra lại', exact: true }).click();
+  // Still nothing: the popup stays open on the step the signer was reading.
+  const lookupsBefore = cas.calls.lookups.length;
+  await dialog.getByRole('button', { name: 'Kiểm tra lại', exact: true }).click();
+  await expect.poll(() => cas.calls.lookups.length).toBe(lookupsBefore + 1);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Bước 3/16')).toBeVisible();
+  // That lookup was past the first window: a new 5 minutes start from it.
+  await expect(dialog.getByRole('button', { name: /Kiểm tra lại \([45]:\d\d\)/ })).toBeDisabled();
+  await page.clock.fastForward('05:01');
+  // Registered now: "Check again" finds it.
+  cas.certs.set(CCCD_NO_CERT, [certificate()]);
+  await dialog.getByRole('button', { name: 'Kiểm tra lại', exact: true }).click();
   await expect(page.getByText('Có 1 chứng thư số trên VNeID')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
   await expect(signButton(page)).toBeEnabled();
 });
 
@@ -303,7 +327,8 @@ test('5 minutes without confirming: resending is free, then costs a credit', asy
   await expect(page.getByText('Hết thời gian chờ xác nhận')).toBeVisible();
   await page.getByRole('button', { name: 'Gửi lại (miễn phí)' }).click();
   await expect(page.getByText('Chờ xác nhận trên VNeID')).toBeVisible();
-  await expect(page.getByText('Lần gửi 2/3')).toBeVisible();
+  // No send counter ("Lần gửi 2/3") any more: dropped with the in-app guide.
+  await expect(page.getByText(/Lần gửi \d+\/\d+/)).toHaveCount(0);
   expect(cas.calls.actions).toEqual(['RESEND']);
 
   cas.setRemote({

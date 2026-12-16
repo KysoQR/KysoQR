@@ -36,6 +36,9 @@ export const SESSION_KEYS = {
   qrExpiresAt: 'kysoqr.qrExpiresAt',
   businessSigners: 'kysoqr.businessSigners',
   activeSession: 'kysoqr.activeSession',
+  // A VNeID round being prepared while its signer buys credits (no request
+  // yet): lib/signingDraft.ts.
+  vneidPaymentDraft: 'kysoqr.vneidPaymentDraft',
 } as const;
 
 function storage(): Storage | null {

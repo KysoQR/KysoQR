@@ -65,10 +65,17 @@ export const SIGNING_METHODS: SigningMethod[] = [
     logo: '/brand/vneid.svg',
     // Personal signing only for now (business routing comes later).
     available: VNEID_SIGNING_ENABLED,
+    // Every issuer the VNeID app offers ("Chọn nhà phát hành chứng thư chữ
+    // ký số"), in the app's order.
     providers: [
-      { name: 'VNPT SmartCA', logo: '/brand/providers/vnpt-smartca.svg' },
+      { name: 'EasyCA (SDS)', logo: '/brand/providers/vneid/easyca.png' },
+      { name: 'Nacencomm CA2', logo: '/brand/providers/vneid/nacencomm-ca2.png' },
       { name: 'Viettel MySign', logo: '/brand/providers/viettel.svg', caption: 'MySign' },
+      { name: 'VNPT SmartCA', logo: '/brand/providers/vnpt-smartca.svg' },
       { name: 'MISA eSign', logo: '/brand/providers/misa-esign.png' },
+      { name: 'BKAV-CA', logo: '/brand/providers/bkav.svg', caption: 'BKAV-CA' },
+      { name: 'FPT-CA', logo: '/brand/providers/vneid/fpt-ca.png' },
+      { name: 'CMC CA', logo: '/brand/providers/vneid/cmc-ca.png' },
     ],
   },
   {

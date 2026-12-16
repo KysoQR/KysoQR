@@ -315,6 +315,19 @@ describe('POST /api/vneid/certs/lookup', () => {
     expect(res).toMatchObject({ status: 503, body: { error: 'VNEID_PROVIDER_BUSY' } });
   });
 
+  it('certificate not activated on VNeID (CAS 400) → 409 VNEID_CERT_UNAVAILABLE, retry after 60s', async () => {
+    fake.lookupCertificates = vi.fn(async () => Promise.reject(casError(400, 'E_SIGN_VNEID_CERT_NOT_ACTIVATED')));
+    const response = await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD, creditAccessToken: CT }));
+    expect(response.headers.get('Retry-After')).toBe('60');
+    expect(await read(response)).toMatchObject({ status: 409, body: { error: 'VNEID_CERT_UNAVAILABLE' } });
+  });
+
+  it('certificate provider down → still 503 VNEID_PROVIDER_BUSY', async () => {
+    fake.lookupCertificates = vi.fn(async () => Promise.reject(casError(400, 'E_SIGN_CERT_PROVIDER_UNAVAILABLE')));
+    const res = await read(await lookup.POST(postJson('/api/vneid/certs/lookup', { identificationNumber: CCCD, creditAccessToken: CT })));
+    expect(res).toMatchObject({ status: 503, body: { error: 'VNEID_PROVIDER_BUSY' } });
+  });
+
   it('each IP gets 6 lookups a minute', async () => {
     fake.lookupCertificates = vi.fn(async () => ({ lookupId: 'l', certificates: [] }));
     const fixed = { 'x-forwarded-for': '10.250.0.1', 'content-type': 'application/json' };

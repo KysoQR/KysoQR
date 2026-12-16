@@ -6,6 +6,7 @@ import { Icon } from '@iconify/react';
 import { ButtonSpinner } from '@/components/signing/Spinners';
 import type { CertLookupResult, CreditOrder, CreditPricing } from '@/lib/cas/CasProvider';
 import {
+  CERT_UNAVAILABLE_RETRY_S,
   cccdDigits,
   formatCccd,
   formatCountdown,
@@ -28,6 +29,7 @@ import {
 import { VneidCertificatePicker } from './VneidCertificatePicker';
 import { VneidNoCertificate } from './VneidNoCertificate';
 import { VneidPaymentDialog } from './VneidPaymentDialog';
+import { getPendingOrderFor } from '@/lib/vneid/pendingOrder';
 import { useCountdown } from './useCountdown';
 import { useInFlight } from '@/lib/useInFlight';
 
@@ -53,7 +55,8 @@ type CheckState =
   | { kind: 'checking' }
   | { kind: 'noCredit' }
   | { kind: 'ready'; lookup: CertLookupResult; recheckAt: number }
-  | { kind: 'noCert'; recheckAt: number }
+  /** No usable certificate; `notActivated`: VNeID says one is registered but not activated. */
+  | { kind: 'noCert'; recheckAt: number; notActivated?: boolean }
   | { kind: 'error'; messageKey: string; retryAt?: number };
 
 /**
@@ -75,6 +78,8 @@ export function VneidSignerPanel({
   submitting,
   pricing,
   onSubmit,
+  restore = null,
+  onDraftChange,
 }: {
   /** A file is loaded and at least one box is placed. */
   canSign: boolean;
@@ -87,15 +92,41 @@ export function VneidSignerPanel({
   /** VNeID credit pricing; null while loading or not on sale. */
   pricing: CreditPricing | null;
   onSubmit: (input: VneidSubmitInput) => Promise<VneidSubmitError>;
+  /** Read once on mount: the round restored from its payment draft after a
+   * reload (lib/signingDraft.ts) -- its CCCD, and whether the payment dialog
+   * was open (it reopens if this tab's order for that CCCD still waits). */
+  restore?: { cccd: string; paymentOpen: boolean } | null;
+  /** The CCCD or the payment dialog changed: the wizard keeps the draft. */
+  onDraftChange?: (draft: { cccd: string; paymentOpen: boolean }) => void;
 }) {
   const { t } = useTranslation();
-  const [cccd, setCccd] = useState('');
+  const [cccd, setCccd] = useState(() => restore?.cccd ?? '');
   const cccdRef = useRef(cccd);
   /** Credit token saved in localStorage (3 days) for the current 12-digit CCCD. */
   const [cachedToken, setCachedToken] = useState<string | null>(null);
   const [editingToken, setEditingToken] = useState(false);
   const [tokenInput, setTokenInput] = useState('');
   const [showToken, setShowToken] = useState(false);
+  /** "Copied" shown on the saved token's copy button for 2 s. */
+  const [tokenCopied, setTokenCopied] = useState(false);
+  const tokenCopiedTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (tokenCopiedTimerRef.current !== null) window.clearTimeout(tokenCopiedTimerRef.current);
+    };
+  }, []);
+  const copySavedToken = async () => {
+    // No Clipboard API (plain HTTP, some in-app browsers): don't claim "Copied".
+    if (!cachedToken || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(cachedToken);
+      setTokenCopied(true);
+      if (tokenCopiedTimerRef.current !== null) window.clearTimeout(tokenCopiedTimerRef.current);
+      tokenCopiedTimerRef.current = window.setTimeout(() => setTokenCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable (e.g. non-secure context): nothing to copy from.
+    }
+  };
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [recoveredPaid, setRecoveredPaid] = useState<{ order: CreditOrder; token: string } | null>(
     null
@@ -111,7 +142,44 @@ export function VneidSignerPanel({
    * panel falls back to "some left" / "0 credits". */
   const [availableCredits, setAvailableCredits] = useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [paymentOpen, setPaymentOpen] = useState(
+    () => Boolean(restore?.paymentOpen) && getPendingOrderFor(restore?.cccd ?? '') !== null
+  );
+  /** This tab's credit order for the CCCD still waits for payment while the
+   * dialog is closed: "Reopen" brings it back. */
+  const [pendingOrderWaiting, setPendingOrderWaiting] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage read
+    setPendingOrderWaiting(isCompleteCccd(cccd) && !paymentOpen && getPendingOrderFor(cccd) !== null);
+  }, [cccd, paymentOpen]);
+  /** The open payment dialog says leaving now would lose something
+   * (VneidPaymentDialog's `onLeaveGuardChange`). */
+  const [dialogGuard, setDialogGuard] = useState(false);
+  // An unpaid order (dialog open or closed), or a paid one whose token the
+  // dialog shows but is not ticked as saved: the browser asks before the tab
+  // is closed or left. A reload comes back (lib/signingDraft.ts); a closed
+  // tab loses this tab's draft and the CCCD the order was made for.
+  const leaveGuard = paymentOpen ? dialogGuard : pendingOrderWaiting;
+  useEffect(() => {
+    if (!leaveGuard) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      // Dialog closed: `pendingOrderWaiting` is only re-read on CCCD / dialog
+      // changes, so drop a stale prompt if the order is gone meanwhile
+      // ("Clear history" in another tab, past its deadline).
+      if (!paymentOpen && getPendingOrderFor(cccdRef.current) === null) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [leaveGuard, paymentOpen]);
+  const onDraftChangeRef = useRef(onDraftChange);
+  useEffect(() => {
+    onDraftChangeRef.current = onDraftChange;
+  });
+  useEffect(() => {
+    onDraftChangeRef.current?.({ cccd, paymentOpen });
+  }, [cccd, paymentOpen]);
   const [refreshingCerts, setRefreshingCerts] = useState(false);
   const complete = isCompleteCccd(cccd);
   const checking = check.kind === 'checking';
@@ -220,6 +288,15 @@ export function VneidSignerPanel({
   }) => {
     console.warn('[vneid] request failed', res.status, res.data);
     setPickerOpen(false);
+    if (res.data.error === 'VNEID_CERT_UNAVAILABLE') {
+      // Same screen as "no certificate", with the activation guide; CAS asks for a pause.
+      setCheck({
+        kind: 'noCert',
+        notActivated: true,
+        recheckAt: Date.now() + (res.retryAfterSeconds ?? CERT_UNAVAILABLE_RETRY_S) * 1000,
+      });
+      return;
+    }
     const messageKey = vneidErrorKey(res.data.error);
     setCheck({
       kind: 'error',
@@ -232,8 +309,9 @@ export function VneidSignerPanel({
   };
 
   /** Credits check + certificate lookup; `openNext` then opens what comes
-   * next (payment dialog or certificate picker). `keepReady` keeps the current
-   * ready card/picker mounted while refreshing the list. */
+   * next (payment dialog or certificate picker). `keepReady` keeps what is
+   * on screen (ready card/picker, or the no-certificate notice and its popup)
+   * mounted while refreshing. */
   const runCheck = async (openNext = true, explicitToken?: string, keepReady = false) => {
     if (!complete || checking || refreshingCerts || !checkLock.start()) return;
     try {
@@ -511,6 +589,16 @@ export function VneidSignerPanel({
           <div className="flex w-full items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 font-mono text-sm tracking-wider text-emerald-950 shadow-sm">
             <Icon icon="lucide:key-round" className="h-4 w-4 shrink-0 text-emerald-700" />
             <span className="min-w-0 flex-1 truncate">{previewCreditToken(cachedToken)}</span>
+            <button
+              type="button"
+              data-testid="vneid-copy-saved-token"
+              onClick={() => void copySavedToken()}
+              aria-label={tokenCopied ? t('vneid.payment.copiedToken') : t('vneid.payment.copyToken')}
+              title={tokenCopied ? t('vneid.payment.copiedToken') : t('vneid.payment.copyToken')}
+              className="-mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded text-emerald-700 hover:bg-emerald-100 hover:text-emerald-900"
+            >
+              <Icon icon={tokenCopied ? 'lucide:check' : 'lucide:copy'} className="h-4 w-4" />
+            </button>
           </div>
           <p className="text-[11px] text-emerald-800">{t('vneid.token.usingSaved')}</p>
         </div>
@@ -597,6 +685,26 @@ export function VneidSignerPanel({
         {t('sign.addField')}
       </button>
 
+      {pendingOrderWaiting && (
+        <div
+          data-testid="vneid-pending-order"
+          className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Icon icon="lucide:hourglass" className="h-4 w-4 shrink-0 text-amber-600" />
+            {t('vneid.payment.pendingNotice')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPaymentOpen(true)}
+            disabled={submitting}
+            className="shrink-0 font-semibold text-primary-strong hover:underline disabled:opacity-50"
+          >
+            {t('vneid.payment.reopen')}
+          </button>
+        </div>
+      )}
+
       {hasCredit !== null && (
         <p
           data-testid="vneid-credits-left"
@@ -645,10 +753,13 @@ export function VneidSignerPanel({
       )}
 
       {check.kind === 'noCert' && (
+        // keepReady: the check stays `noCert` while it runs, so this stays
+        // mounted -- its popup and the guide's step survive "Check again".
         <VneidNoCertificate
           recheckAt={check.recheckAt}
-          checking={checking}
-          onRecheck={() => void runCheck(canSign)}
+          notActivated={check.notActivated}
+          checking={refreshingCerts}
+          onRecheck={() => void runCheck(canSign, undefined, true)}
         />
       )}
 
@@ -659,6 +770,19 @@ export function VneidSignerPanel({
         >
           {t(check.messageKey, { time: formatCountdown(retryIn ?? 0) })}
         </div>
+      )}
+
+      {/* From the start, not only after a failed press: the box is easy to miss. */}
+      {!canSign && (
+        <p
+          // status, not alert: shown from the start, before the user did anything.
+          role="status"
+          data-testid="vneid-no-field"
+          className="flex items-start gap-1.5 rounded-md border border-error-border bg-error-bg px-3 py-2 text-xs text-error-text"
+        >
+          <Icon icon="lucide:circle-alert" className="mt-px h-3.5 w-3.5 shrink-0" />
+          <span>{t('vneid.noField')}</span>
+        </p>
       )}
 
       <button
@@ -680,6 +804,7 @@ export function VneidSignerPanel({
           pricing={pricing}
           initialPaid={recoveredPaid}
           onPaid={handlePaid}
+          onLeaveGuardChange={setDialogGuard}
           onClose={() => {
             setPaymentOpen(false);
             setRecoveredPaid(null);

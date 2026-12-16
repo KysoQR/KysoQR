@@ -46,6 +46,7 @@ const CAS_ERR_CREDIT_REQUIRED = 'E_SIGN_CREDIT_REQUIRED';
 const CAS_ERR_CREDIT_ACCESS_DENIED = 'E_SIGN_CREDIT_ACCESS_DENIED';
 const CAS_ERR_LOOKUP_NOT_FOUND = 'E_SIGN_VNEID_LOOKUP_NOT_FOUND';
 const CAS_ERR_LOOKUP_BUSY = 'E_SIGN_VNEID_LOOKUP_BUSY';
+const CAS_ERR_CERT_NOT_ACTIVATED = 'E_SIGN_VNEID_CERT_NOT_ACTIVATED';
 const CAS_ERR_WORKFLOW_STEPS_INVALID = 'E_SIGN_WORKFLOW_STEPS_INVALID';
 const CAS_ERR_REVIEW_TOKEN_INVALID = 'E_SIGN_REVIEW_TOKEN_INVALID';
 /** `download-file` by `linkToken`: why CAS refused the emailed link. */
@@ -786,6 +787,10 @@ export class CasEsignProvider implements CasProvider {
       error.errorCode !== undefined &&
       CAS_PROVIDER_BUSY_CODES.has(error.errorCode)
     );
+  }
+
+  isCertNotActivatedError(error: unknown): boolean {
+    return error instanceof CasESignError && error.errorCode === CAS_ERR_CERT_NOT_ACTIVATED;
   }
 }
 
