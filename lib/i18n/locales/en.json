@@ -850,14 +850,14 @@
       "packages": "Credit packages",
       "packageCount_one": "{{count}} VNeID signing credit",
       "packageCount_other": "{{count}} VNeID signing credits",
-      "customPackage": "Custom",
       "quantity": "Credits",
-      "decrease": "One fewer credit",
-      "increase": "One more credit",
       "unitPrice": "{{price}} per credit (VAT included)",
+      "unitPriceLabel": "Unit price",
+      "validityLabel": "Valid for",
+      "validity": "{{days}} days from purchase",
       "total": "Total",
       "noteLabel": "Note:",
-      "note": "Credits are tied to this citizen ID; unused ones stay available for later.",
+      "note": "Credits are tied to this citizen ID; unused ones stay available for 90 days from purchase.",
       "invoiceToggle": "I need a VAT invoice",
       "invoice": {
         "buyerName": "Buyer's full name",
@@ -919,8 +919,7 @@
         "taxCode": "The tax code must be 10 digits, 10 digits + -3 digits, or 12 digits.",
         "email": "The email address is not valid.",
         "phone": "The phone number must have 8–15 digits."
-      },
-      "perCredit": "{{price}} / credit"
+      }
     },
     "paymentReturn": {
       "kicker": "VNeID signing credit payment",

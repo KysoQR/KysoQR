@@ -28,31 +28,26 @@ async function openPayment(page: Page) {
   // No credit: "Sign via VNeID" opens the payment dialog by itself.
   await checkCccd(page, CCCD_WITH_CERT);
   await expect(paymentDialog(page)).toBeVisible();
-  await expect(paymentDialog(page)).toContainText('Lưu ý: Lượt ký sẽ được gắn với CCCD này, bạn có thể dùng lại nếu chưa ký hết.');
+  await expect(paymentDialog(page)).toContainText('Lưu ý: Lượt ký sẽ được gắn với CCCD này, bạn có thể dùng lại trong 90 ngày kể từ ngày mua nếu chưa ký hết.');
   return paymentDialog(page);
 }
 
 test('order form: quantity, total, optional VAT invoice checked before sending', async ({ page }) => {
   const dialog = await openPayment(page);
   await expect(dialog.getByText('Cho CCCD 079******678')).toBeVisible();
-  // Packages: 1 / 5 / 10 credits at the CAS unit price (no discount), or custom.
+  // Packages: 3 / 5 / 10 credits at the CAS unit price (no discount), no custom quantity.
   const packages = dialog.getByRole('radio');
   await expect(packages).toHaveText([
-    /1 lượt ký trên VNeID\s*10\.000đ/,
+    /3 lượt ký trên VNeID\s*30\.000đ/,
     /5 lượt ký trên VNeID\s*50\.000đ/,
     /10 lượt ký trên VNeID\s*100\.000đ/,
-    /Tuỳ chọn\s*10\.000đ \/ lượt/,
   ]);
   await expect(packages.nth(0)).toHaveAttribute('aria-checked', 'true');
-  await dialog.getByRole('radio', { name: /Tuỳ chọn/ }).click();
-  await expect(dialog.getByTestId('vneid-quantity')).toHaveText('2');
-  await dialog.getByRole('button', { name: 'Thêm 1 lượt' }).click();
   await expect(dialog.getByTestId('vneid-quantity')).toHaveText('3');
-  await expect(dialog.getByText('30.000đ')).toBeVisible();
+  await expect(dialog.getByTestId('vneid-validity')).toHaveText('90 ngày kể từ ngày mua');
   await dialog.getByRole('radio', { name: /^5 lượt/ }).click();
-  // The quantity row stays, read-only outside the custom package.
   await expect(dialog.getByTestId('vneid-quantity')).toHaveText('5');
-  await expect(dialog.getByRole('button', { name: 'Thêm 1 lượt' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Thêm 1 lượt' })).toHaveCount(0);
 
   await dialog.getByLabel('Cần xuất hoá đơn VAT').check();
   await dialog.getByLabel('Mã số thuế').fill('123');

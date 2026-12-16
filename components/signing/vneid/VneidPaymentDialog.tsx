@@ -83,8 +83,11 @@ type State =
   | { kind: 'resuming' }
   | { kind: 'order'; order: CreditOrder };
 
-/** Packages offered above "Custom". */
-const PRESET_QUANTITIES = [1, 5, 10] as const;
+/** The only packages on sale; no custom quantity. */
+const PRESET_QUANTITIES = [3, 5, 10] as const;
+
+/** Credits can be used for this long after the purchase (shown to the buyer). */
+const CREDIT_VALIDITY_DAYS = 90;
 
 type TokenState =
   | { kind: 'idle' }
@@ -123,16 +126,13 @@ export function VneidPaymentDialog({
 }) {
   const { t } = useTranslation();
   const minQuantity = Math.max(1, pricing?.minQuantity ?? 1);
-  const maxQuantity = Math.max(minQuantity, Math.min(100, pricing?.maxQuantity ?? 100));
-  /** Preset packages (1 / 5 / 10 credits) or "Custom". No discount: every
-   * package costs quantity × CAS unitPrice, which is what CAS charges. */
-  const presets = PRESET_QUANTITIES.filter((q) => q >= minQuantity && q <= maxQuantity);
-  const [plan, setPlan] = useState<number | 'custom'>(presets[0] ?? 'custom');
-  const [customQuantity, setCustomQuantity] = useState(
-    Math.min(maxQuantity, Math.max(minQuantity, 2))
-  );
-  const quantity = plan === 'custom' ? customQuantity : plan;
-  const setQuantity = setCustomQuantity;
+  const maxQuantity = Math.max(minQuantity, pricing?.maxQuantity ?? 100);
+  /** Packages of 3 / 5 / 10 credits, those inside CAS's limits. No discount:
+   * every package costs quantity × CAS unitPrice, which is what CAS charges. */
+  const allowed = PRESET_QUANTITIES.filter((q) => q >= minQuantity && q <= maxQuantity);
+  const presets: number[] = allowed.length > 0 ? allowed : [minQuantity];
+  const [plan, setPlan] = useState<number>(presets[0]!);
+  const quantity = plan;
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoice, setInvoice] = useState<InvoiceForm>(EMPTY_INVOICE);
   // A remembered order for this CCCD is reopened instead of showing the form.
@@ -459,15 +459,9 @@ export function VneidPaymentDialog({
                 aria-label={t('vneid.payment.packages')}
                 className="flex flex-col gap-2"
               >
-                {[...presets, 'custom' as const].map((option) => {
+                {presets.map((option) => {
                   const selected = plan === option;
-                  const count = option === 'custom' ? null : option;
-                  const price =
-                    unitPrice === null
-                      ? ''
-                      : count === null
-                        ? t('vneid.payment.perCredit', { price: formatVnd(unitPrice) })
-                        : formatVnd(unitPrice * count);
+                  const price = unitPrice === null ? '' : formatVnd(unitPrice * option);
                   return (
                     <button
                       key={option}
@@ -493,9 +487,7 @@ export function VneidPaymentDialog({
                       <span
                         className={`min-w-0 flex-1 text-sm text-text-main ${selected ? 'font-semibold' : 'font-medium'}`}
                       >
-                        {count === null
-                          ? t('vneid.payment.customPackage')
-                          : t('vneid.payment.packageCount', { count })}
+                        {t('vneid.payment.packageCount', { count: option })}
                       </span>
                       <span
                         className={`shrink-0 text-sm font-semibold ${
@@ -508,51 +500,32 @@ export function VneidPaymentDialog({
                   );
                 })}
               </div>
-              {/* Always shown; only "Custom" can change it. */}
               <div className="rounded-xl bg-gray-50 px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium text-text-main">
-                      {t('vneid.payment.quantity')}
-                    </span>
-                    {unitPrice !== null && (
-                      <span className="block text-[11px] text-text-muted">
-                        {t('vneid.payment.unitPrice', { price: formatVnd(unitPrice) })}
-                      </span>
-                    )}
-                  </span>
-                  <div className="inline-flex items-center rounded-full border border-gray-200 bg-white">
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => Math.max(minQuantity, q - 1))}
-                      disabled={
-                        plan !== 'custom' || quantity <= minQuantity || state.kind === 'creating'
-                      }
-                      aria-label={t('vneid.payment.decrease')}
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-gray-100 disabled:opacity-40"
-                    >
-                      <Icon icon="lucide:minus" className="h-4 w-4" />
-                    </button>
-                    <span
-                      aria-live="polite"
-                      className="min-w-8 text-center font-semibold"
-                      data-testid="vneid-quantity"
-                    >
+                <dl className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-text-muted">{t('vneid.payment.quantity')}</dt>
+                    <dd className="font-semibold text-text-main" data-testid="vneid-quantity">
                       {quantity}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => Math.min(maxQuantity, q + 1))}
-                      disabled={
-                        plan !== 'custom' || quantity >= maxQuantity || state.kind === 'creating'
-                      }
-                      aria-label={t('vneid.payment.increase')}
-                      className="flex h-8 w-8 items-center justify-center rounded-full text-text-secondary hover:bg-gray-100 disabled:opacity-40"
-                    >
-                      <Icon icon="lucide:plus" className="h-4 w-4" />
-                    </button>
+                    </dd>
                   </div>
-                </div>
+                  {unitPrice !== null && (
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-text-muted">{t('vneid.payment.unitPriceLabel')}</dt>
+                      <dd className="text-text-main">
+                        {t('vneid.payment.unitPrice', { price: formatVnd(unitPrice) })}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-text-muted">{t('vneid.payment.validityLabel')}</dt>
+                    <dd
+                      className="text-right font-medium text-text-main"
+                      data-testid="vneid-validity"
+                    >
+                      {t('vneid.payment.validity', { days: CREDIT_VALIDITY_DAYS })}
+                    </dd>
+                  </div>
+                </dl>
                 {total !== null && (
                   <div className="mt-3 flex items-baseline justify-between border-t border-gray-200 pt-3">
                     <span className="text-sm text-text-secondary">{t('vneid.payment.total')}</span>

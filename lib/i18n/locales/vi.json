@@ -848,14 +848,14 @@
       "packages": "Gói lượt ký",
       "packageCount_one": "{{count}} lượt ký trên VNeID",
       "packageCount_other": "{{count}} lượt ký trên VNeID",
-      "customPackage": "Tuỳ chọn",
       "quantity": "Số lượt",
-      "decrease": "Bớt 1 lượt",
-      "increase": "Thêm 1 lượt",
       "unitPrice": "{{price}}/lượt (đã gồm VAT)",
+      "unitPriceLabel": "Đơn giá",
+      "validityLabel": "Thời hạn sử dụng",
+      "validity": "{{days}} ngày kể từ ngày mua",
       "total": "Tổng tiền",
       "noteLabel": "Lưu ý:",
-      "note": "Lượt ký sẽ được gắn với CCCD này, bạn có thể dùng lại nếu chưa ký hết.",
+      "note": "Lượt ký sẽ được gắn với CCCD này, bạn có thể dùng lại trong 90 ngày kể từ ngày mua nếu chưa ký hết.",
       "invoiceToggle": "Cần xuất hoá đơn VAT",
       "invoice": {
         "buyerName": "Họ tên người mua",
@@ -917,8 +917,7 @@
         "taxCode": "Mã số thuế phải là 10 số, 10 số kèm -3 số, hoặc 12 số.",
         "email": "Email chưa đúng định dạng.",
         "phone": "Số điện thoại phải có 8–15 chữ số."
-      },
-      "perCredit": "{{price}} / lượt"
+      }
     },
     "paymentReturn": {
       "kicker": "Thanh toán lượt ký VNeID",
