@@ -445,6 +445,13 @@ describe('error classification', () => {
   it('certificate provider unavailable is "busy"', async () => {
     const error = await fail(400, 'E_SIGN_CERT_PROVIDER_UNAVAILABLE');
     expect(provider().isProviderBusyError(error)).toBe(true);
+    expect(provider().isCertNotActivatedError(error)).toBe(false);
+  });
+
+  it('certificate not activated on VNeID is its own case, not "busy"', async () => {
+    const error = await fail(400, 'E_SIGN_VNEID_CERT_NOT_ACTIVATED');
+    expect(provider().isCertNotActivatedError(error)).toBe(true);
+    expect(provider().isProviderBusyError(error)).toBe(false);
   });
 });
 

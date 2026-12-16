@@ -79,11 +79,32 @@ describe('POST /api/sign/link/certs', () => {
     expect(res).toMatchObject({ status: 423, body: { error: 'SIGN_LINK_LOCKED' } });
   });
 
-  it('certificate not activated on VNeID → 503 VNEID_CERT_UNAVAILABLE, retry after 60s', async () => {
+  it('certificate not activated on VNeID (CAS 400) → 409 VNEID_CERT_UNAVAILABLE, retry after 60s', async () => {
     fake.lookupCertificates = vi.fn(async () => Promise.reject(casError(400, 'E_SIGN_VNEID_CERT_NOT_ACTIVATED')));
     const response = await post(certs.POST, { linkToken: TOKEN, identificationNumber: CCCD });
     expect(response.headers.get('Retry-After')).toBe('60');
-    expect(await read(response)).toMatchObject({ status: 503, body: { error: 'VNEID_CERT_UNAVAILABLE' } });
+    expect(await read(response)).toMatchObject({ status: 409, body: { error: 'VNEID_CERT_UNAVAILABLE' } });
+  });
+
+  it('CAS refusing the step on lookup (400) maps like /api/sign/link/send', async () => {
+    const lookupFails = async (errorCode: string) => {
+      fake.lookupCertificates = vi.fn(async () => Promise.reject(casError(400, errorCode)));
+      return read(await post(certs.POST, { linkToken: TOKEN, identificationNumber: CCCD }));
+    };
+    expect(await lookupFails('E_SIGN_ACTION_NOT_ALLOWED')).toMatchObject({
+      status: 409,
+      body: { error: 'ACTION_NOT_ALLOWED' },
+    });
+    expect(await lookupFails('E_SIGN_REQUEST_NOT_FOUND')).toMatchObject({
+      status: 404,
+      body: { error: 'SIGN_LINK_INVALID' },
+    });
+    expect(await lookupFails('E_SIGN_LINK_EXPIRED')).toMatchObject({ status: 410, body: { error: 'SIGN_LINK_EXPIRED' } });
+    expect(await lookupFails('E_SIGN_LINK_LOCKED')).toMatchObject({ status: 423, body: { error: 'SIGN_LINK_LOCKED' } });
+    expect(await lookupFails('E_SIGN_SIGNER_MISMATCH')).toMatchObject({
+      status: 400,
+      body: { error: 'SIGN_LINK_SIGNER_MISMATCH' },
+    });
   });
 
   it('lookup busy → 503 VNEID_PROVIDER_BUSY; other failure → 502 CAS_LOOKUP_FAILED', async () => {

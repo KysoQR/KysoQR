@@ -211,8 +211,10 @@ export function previewCreditToken(token: string): string {
   return `${value.slice(0, head)}••••`;
 }
 
-/** A lookup refused because VNeID says the certificate is invalid or not
- * activated: the server sends `Retry-After`, this is the fallback. */
+/** A lookup refused because VNeID says the certificate is not activated
+ * (409 VNEID_CERT_UNAVAILABLE): the pause before "Check again". The server
+ * sends it as `Retry-After` (lib/vneid/routeSupport.ts); the UI falls back
+ * to it when the header is missing. */
 export const CERT_UNAVAILABLE_RETRY_S = 60;
 
 /** The i18n key for a failed /api/vneid/* or /api/sign/request call. */

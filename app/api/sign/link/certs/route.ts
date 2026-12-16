@@ -1,13 +1,10 @@
 import { readSignLinkRequest, resolveSignStep, signLinkErrorResponse } from '@/lib/signLinkRoute';
-import { casErrorDetail } from '@/lib/casErrorDetail';
 import {
-  CERT_UNAVAILABLE_HEADERS,
-  CERT_UNAVAILABLE_MESSAGE,
   NO_STORE,
+  casErrorCode,
   casProviderOrResponse,
-  isCertUnavailableError,
+  certUnavailableResponse,
   jsonError,
-  logCasError,
   vneidCasErrorResponse,
 } from '@/lib/vneid/routeSupport';
 
@@ -27,6 +24,10 @@ const FAILURE = {
  * then CAS `POST /esign/certs/lookup` with the step's `signRequestId` --
  * no credit check, the business paid. The `lookupId` lives 15 minutes.
  * Rate limit shared with the other `/api/sign/link*` routes.
+ *
+ * With the step's `signRequestId` CAS answers 400 when the step can't be
+ * signed (`E_SIGN_ACTION_NOT_ALLOWED`, `E_SIGN_REQUEST_NOT_FOUND`, the
+ * link errors) -- mapped like `/api/sign/link/send` does.
  */
 export async function POST(request: Request): Promise<Response> {
   const input = await readSignLinkRequest(request);
@@ -43,18 +44,20 @@ export async function POST(request: Request): Promise<Response> {
     });
     return Response.json({ certLookup }, { headers: NO_STORE });
   } catch (error) {
-    const linkError = signLinkErrorResponse(error, provider);
-    if (linkError) return linkError;
-    if (isCertUnavailableError(error)) {
-      logCasError('sign:link:certs', error);
+    if (provider.isActionNotAllowedError(error)) {
       return jsonError(
-        503,
-        'VNEID_CERT_UNAVAILABLE',
-        CERT_UNAVAILABLE_MESSAGE,
-        { detail: casErrorDetail(error) },
-        CERT_UNAVAILABLE_HEADERS
+        409,
+        'ACTION_NOT_ALLOWED',
+        'Bước này hiện chưa ký được: chưa tới lượt, đã ký, hoặc đang có lần gửi chưa kết thúc.'
       );
     }
-    return vneidCasErrorResponse(error, provider, 'sign:link:certs', FAILURE);
+    if (casErrorCode(error) === 'E_SIGN_REQUEST_NOT_FOUND') {
+      return jsonError(404, 'SIGN_LINK_INVALID', 'Link ký không hợp lệ hoặc yêu cầu ký đã kết thúc.');
+    }
+    return (
+      signLinkErrorResponse(error, provider) ??
+      certUnavailableResponse(error, provider, 'sign:link:certs') ??
+      vneidCasErrorResponse(error, provider, 'sign:link:certs', FAILURE)
+    );
   }
 }

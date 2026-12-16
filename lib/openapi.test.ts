@@ -61,6 +61,7 @@ const routes = findRouteFiles(API_DIR)
     if (source.includes('vneidCasErrorResponse(')) {
       for (const code of VNEID_CAS_ERROR_CODES) errorCodes.add(code);
     }
+    if (source.includes('certUnavailableResponse(')) errorCodes.add('VNEID_CERT_UNAVAILABLE');
     // lib/signLinkRoute.ts helpers for the signing-page routes.
     if (source.includes('readSignLinkRequest(')) {
       for (const code of SIGN_LINK_INPUT_CODES) errorCodes.add(code);
