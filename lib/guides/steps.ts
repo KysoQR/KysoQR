@@ -5,7 +5,7 @@
  * Texts live in i18n under `guides.<key>.steps.s<N>` and `guides.<key>.phases.<phase>`.
  */
 
-export type GuideKey = 'vneidRegister' | 'vneidSign' | 'casidBusiness';
+export type GuideKey = 'vneidRegister' | 'vneidActivate' | 'vneidSign' | 'casidBusiness';
 
 /** A spot to tap, in % of the screenshot (left, top, width, height). */
 export type GuideHighlight = { x: number; y: number; w: number; h: number };
@@ -14,6 +14,9 @@ export type GuideStep = {
   highlights: GuideHighlight[];
   /** Phase (i18n key under `phases`) this step belongs to; steps of a phase are contiguous. */
   phase?: string;
+  /** Screenshot number in the guide's folder (NN.webp) when it is not the step's own
+   * (a guide that reuses another one's screenshots). */
+  image?: number;
 };
 
 export type GuideDefinition = {
@@ -46,6 +49,20 @@ export const GUIDES: Record<GuideKey, GuideDefinition> = {
       { phase: 'check', highlights: [box(2.2, 15.3, 96.0, 23.5)] },
     ],
   },
+  /** Activate a certificate already registered on VNeID: reuses the register guide's screenshots. */
+  vneidActivate: {
+    dir: 'vneid-register',
+    steps: [
+      { phase: 'open', image: 1, highlights: [box(73.3, 30.0, 23.0, 10.0)] },
+      { phase: 'open', image: 2, highlights: [box(35.0, 51.6, 29.7, 13.1)] },
+      { phase: 'open', image: 15, highlights: [box(3.5, 23.1, 93.2, 4.5)] },
+      { phase: 'pick', image: 16, highlights: [box(2.2, 15.3, 96.0, 23.5)] },
+      { phase: 'share', image: 8, highlights: [] },
+      { phase: 'share', image: 9, highlights: [box(3.5, 80.8, 93.0, 8.6), box(3.3, 92.0, 93.5, 5.2)] },
+      { phase: 'activate', image: 13, highlights: [box(3.3, 89.4, 93.5, 5.3)] },
+      { phase: 'activate', image: 14, highlights: [] },
+    ],
+  },
   vneidSign: {
     dir: 'vneid-sign',
     steps: [
@@ -74,7 +91,9 @@ export const GUIDES: Record<GuideKey, GuideDefinition> = {
 
 /** Served path of step `index` (0-based) of a guide. */
 export function guideImageSrc(guide: GuideKey, index: number): string {
-  return `/guides/${GUIDES[guide].dir}/${String(index + 1).padStart(2, '0')}.webp`;
+  const { dir, steps } = GUIDES[guide];
+  const number = steps[index]?.image ?? index + 1;
+  return `/guides/${dir}/${String(number).padStart(2, '0')}.webp`;
 }
 
 /** The guide's phases in order, each with the index of its first step. */

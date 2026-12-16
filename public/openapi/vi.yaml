@@ -872,7 +872,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
-          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE]
+          x-error-codes: [VNEID_PROVIDER_BUSY, SIGN_LINK_FILE_UNAVAILABLE, VNEID_CERT_UNAVAILABLE]
 
   /api/sign/link/send:
     post:
@@ -1629,7 +1629,12 @@ paths:
                 $ref: '#/components/schemas/ApiError'
           x-error-codes: [CAS_LOOKUP_FAILED, VNEID_NOT_PERMITTED]
         '503':
-          $ref: '#/components/responses/VneidProviderBusy'
+          description: "Nhà cung cấp chứng thư hoặc hàng đợi của CAS đang bận (`VNEID_PROVIDER_BUSY`), hoặc VNeID báo chứng thư số của người ký không hợp lệ/chưa kích hoạt (`VNEID_CERT_UNAVAILABLE` — CAS `E_SIGN_VNEID_CERT_NOT_ACTIVATED`, kèm `Retry-After: 60`). Thử lại sau."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_PROVIDER_BUSY, VNEID_CERT_UNAVAILABLE]
 
   /api/vneid/certs/lookup/{lookupId}:
     get:

@@ -6,6 +6,7 @@ import { Icon } from '@iconify/react';
 import { ButtonSpinner } from '@/components/signing/Spinners';
 import type { CertLookupResult, CreditOrder, CreditPricing } from '@/lib/cas/CasProvider';
 import {
+  CERT_UNAVAILABLE_RETRY_S,
   cccdDigits,
   formatCccd,
   formatCountdown,
@@ -54,7 +55,8 @@ type CheckState =
   | { kind: 'checking' }
   | { kind: 'noCredit' }
   | { kind: 'ready'; lookup: CertLookupResult; recheckAt: number }
-  | { kind: 'noCert'; recheckAt: number }
+  /** No usable certificate; `notActivated`: VNeID says one is registered but not activated. */
+  | { kind: 'noCert'; recheckAt: number; notActivated?: boolean }
   | { kind: 'error'; messageKey: string; retryAt?: number };
 
 /**
@@ -264,6 +266,15 @@ export function VneidSignerPanel({
   }) => {
     console.warn('[vneid] request failed', res.status, res.data);
     setPickerOpen(false);
+    if (res.data.error === 'VNEID_CERT_UNAVAILABLE') {
+      // Same screen as "no certificate", with the activation guide; CAS asks for a pause.
+      setCheck({
+        kind: 'noCert',
+        notActivated: true,
+        recheckAt: Date.now() + (res.retryAfterSeconds ?? CERT_UNAVAILABLE_RETRY_S) * 1000,
+      });
+      return;
+    }
     const messageKey = vneidErrorKey(res.data.error);
     setCheck({
       kind: 'error',
@@ -721,6 +732,7 @@ export function VneidSignerPanel({
       {check.kind === 'noCert' && (
         <VneidNoCertificate
           recheckAt={check.recheckAt}
+          notActivated={check.notActivated}
           checking={checking}
           onRecheck={() => void runCheck(canSign)}
         />

@@ -39,7 +39,9 @@ function RecheckButton({
 }
 
 /**
- * The CCCD (citizen ID) has a credit but no usable certificate on VNeID: a
+ * The CCCD (citizen ID) has a credit but no usable certificate on VNeID
+ * (`notActivated`: one is registered but not activated -- the activation guide
+ * instead, and "Check again" after CAS's Retry-After): a
  * short notice in the panel, and a popup -- opened right away -- with the
  * in-app screenshots guide to register one, plus "Check again". That is
  * held back until 5 minutes after the first lookup (`recheckAt`,
@@ -48,15 +50,18 @@ function RecheckButton({
  */
 export function VneidNoCertificate({
   recheckAt,
+  notActivated = false,
   checking,
   onRecheck,
 }: {
   /** epoch ms when "Check again" unlocks; null = now. */
   recheckAt: number | null;
+  notActivated?: boolean;
   checking: boolean;
   onRecheck: () => void;
 }) {
   const { t } = useTranslation();
+  const texts = notActivated ? 'vneid.notActivated' : 'vneid.noCert';
   const remaining = useCountdown(recheckAt);
   const waiting = remaining !== null && remaining > 0;
   const [guideOpen, setGuideOpen] = useState(true);
@@ -68,7 +73,7 @@ export function VneidNoCertificate({
     >
       <p className="flex items-center gap-1.5 font-semibold">
         <Icon icon="lucide:shield-alert" className="h-4 w-4 shrink-0" />
-        {t('vneid.noCert.title')}
+        {t(`${texts}.title`)}
       </p>
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         <button
@@ -90,6 +95,7 @@ export function VneidNoCertificate({
 
       {guideOpen && (
         <NoCertificateDialog
+          notActivated={notActivated}
           waiting={waiting}
           remaining={remaining}
           checking={checking}
@@ -104,12 +110,14 @@ export function VneidNoCertificate({
 /** Same frame as the "waiting for VNeID" popup: the notice and its buttons
  * left, the registration guide right (below it on phones), already open. */
 function NoCertificateDialog({
+  notActivated,
   waiting,
   remaining,
   checking,
   onRecheck,
   onClose,
 }: {
+  notActivated: boolean;
   waiting: boolean;
   remaining: number | null;
   checking: boolean;
@@ -117,6 +125,8 @@ function NoCertificateDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const texts = notActivated ? 'vneid.notActivated' : 'vneid.noCert';
+  const dialogTitle = t(notActivated ? 'vneid.notActivated.dialogTitle' : 'vneid.noCert.title');
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     dialogRef.current?.focus();
@@ -128,7 +138,7 @@ function NoCertificateDialog({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 outline-none"
       role="dialog"
       aria-modal="true"
-      aria-label={t('vneid.noCert.title')}
+      aria-label={dialogTitle}
       tabIndex={-1}
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
@@ -145,7 +155,7 @@ function NoCertificateDialog({
               <img src="/brand/vneid.svg" alt="" className="h-7 w-7" />
             </span>
             <h2 className="min-w-0 text-base font-semibold text-text-main">
-              {t('vneid.noCert.title')}
+              {dialogTitle}
             </h2>
           </div>
           <button
@@ -161,7 +171,7 @@ function NoCertificateDialog({
 
         <div className="flex flex-col overflow-y-auto overscroll-contain px-5 py-4 text-sm sm:grid sm:grid-cols-[260px_auto] sm:items-center sm:gap-6">
           <GuideStepperInline
-            guide="vneidRegister"
+            guide={notActivated ? 'vneidActivate' : 'vneidRegister'}
             phoneClassName="w-[clamp(180px,calc((92vh-300px)*0.45),300px)]"
             className="order-last mt-4 sm:mt-0"
           />
@@ -169,8 +179,14 @@ function NoCertificateDialog({
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-600">
               <Icon icon="lucide:shield-alert" className="h-7 w-7" />
             </span>
+            {/* The header is the guide's name here, so the problem itself goes above the hint. */}
+            {notActivated && (
+              <p className="mt-3 text-sm font-semibold leading-relaxed text-text-main">
+                {t('vneid.notActivated.title')}
+              </p>
+            )}
             <p className="mt-3 text-sm leading-relaxed text-text-secondary">
-              {t('vneid.noCert.hint')}
+              {t(`${texts}.hint`)}
             </p>
             <div className="mt-4 flex w-full flex-col gap-2">
               <RecheckButton

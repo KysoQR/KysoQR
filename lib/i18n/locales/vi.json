@@ -296,6 +296,49 @@
         }
       }
     },
+    "vneidActivate": {
+      "title": "Kích hoạt chứng thư số trên VNeID",
+      "phases": {
+        "open": "Mở danh sách chứng thư số đã đăng ký",
+        "pick": "Chọn chứng thư số đang chờ kích hoạt",
+        "share": "Chia sẻ thông tin",
+        "activate": "Xác nhận kích hoạt và quay lại KySoQR.com"
+      },
+      "steps": {
+        "s1": {
+          "title": "Mở Dịch vụ khác",
+          "body": "Mở app VNeID, tại màn hình chính bấm “Dịch vụ khác”."
+        },
+        "s2": {
+          "title": "Chọn Chứng thư chữ ký số",
+          "body": "Trong danh sách dịch vụ, chọn “Chứng thư chữ ký số”."
+        },
+        "s3": {
+          "title": "Xem chứng thư đã đăng ký",
+          "body": "Chọn “Chứng thư chữ ký số đã đăng ký”."
+        },
+        "s4": {
+          "title": "Chọn chứng thư chờ kích hoạt",
+          "body": "Bấm vào chứng thư số đang ở trạng thái “Chờ kích hoạt”."
+        },
+        "s5": {
+          "title": "Kiểm tra thông tin chia sẻ",
+          "body": "VNeID liệt kê các thông tin sẽ chia sẻ cho nhà phát hành. Kéo xuống để xem hết."
+        },
+        "s6": {
+          "title": "Xác nhận chia sẻ",
+          "body": "Tích ô “Tôi đã đọc và hiểu rõ…”, rồi bấm “Xác nhận”."
+        },
+        "s7": {
+          "title": "Kích hoạt chứng thư số",
+          "body": "Kiểm tra thông tin chứng thư số, rồi bấm “Xác nhận kích hoạt ngay”."
+        },
+        "s8": {
+          "title": "Kích hoạt thành công",
+          "body": "Chứng thư số đã được kích hoạt. Quay lại KySoQR và bấm “Kiểm tra lại”."
+        }
+      }
+    },
     "vneidSign": {
       "title": "Xác nhận ký trên app VNeID",
       "steps": {
@@ -730,6 +773,11 @@
       "recheck": "Kiểm tra lại",
       "recheckIn": "Kiểm tra lại ({{time}})"
     },
+    "notActivated": {
+      "title": "Bạn có chứng thư số chưa kích hoạt, vui lòng kích hoạt chứng thư số trên VNeID.",
+      "dialogTitle": "Hướng dẫn kích hoạt chứng thư số trên VNeID",
+      "hint": "Làm theo hướng dẫn trên ứng dụng VNeID để kích hoạt chứng thư số, sau đó bấm Kiểm tra lại."
+    },
     "submit": "Ký qua VNeID",
     "picker": {
       "title": "Chọn chứng thư số để ký",
@@ -778,6 +826,7 @@
       "ESIGN_EMBED_FAILED": "Có lỗi khi gắn chữ ký vào tài liệu. Lượt ký đã được hoàn lại, vui lòng thử lại.",
       "rateLimited": "Bạn thao tác quá nhanh. Thử lại sau {{time}}.",
       "providerBusy": "Hệ thống VNeID đang bận. Vui lòng thử lại sau ít phút.",
+      "certUnavailable": "Bạn có chứng thư số chưa kích hoạt, vui lòng kích hoạt chứng thư số trên VNeID.",
       "notPermitted": "KysoQR chưa được CAS cấp quyền ký VNeID. Vui lòng thử lại sau hoặc ký bằng Cas ID.",
       "lookupExpired": "Kết quả kiểm tra đã hết hạn. Vui lòng bấm Ký qua VNeID để kiểm tra lại.",
       "credentialInvalid": "Chứng thư số đã chọn không còn dùng được. Vui lòng kiểm tra lại.",

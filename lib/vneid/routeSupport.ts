@@ -125,6 +125,24 @@ export function casErrorCode(error: unknown): string | undefined {
   return error instanceof CasESignError ? error.errorCode : undefined;
 }
 
+/**
+ * VNeID refuses the lookup because the citizen's certificate is invalid or
+ * not activated yet (VNeID status 4030, CAS `E_SIGN_VNEID_CERT_NOT_ACTIVATED`).
+ * Retrying at once only spams VNeID, so the lookup routes answer
+ * 503 VNEID_CERT_UNAVAILABLE with `Retry-After: CERT_UNAVAILABLE_RETRY_SECONDS`.
+ */
+export function isCertUnavailableError(error: unknown): boolean {
+  return casErrorCode(error) === 'E_SIGN_VNEID_CERT_NOT_ACTIVATED';
+}
+
+export const CERT_UNAVAILABLE_RETRY_SECONDS = 60;
+
+export const CERT_UNAVAILABLE_MESSAGE =
+  'Bạn có chứng thư số chưa kích hoạt, vui lòng kích hoạt chứng thư số trên VNeID.';
+
+/** Headers for a VNEID_CERT_UNAVAILABLE answer. */
+export const CERT_UNAVAILABLE_HEADERS = { 'Retry-After': String(CERT_UNAVAILABLE_RETRY_SECONDS) };
+
 export function logCasError(tag: string, error: unknown): void {
   if (error instanceof CasESignError) {
     console.error(`[${tag}] CAS call failed`, {

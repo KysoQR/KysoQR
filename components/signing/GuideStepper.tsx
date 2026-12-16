@@ -397,13 +397,16 @@ export function GuideStepperDialog({ guide, onClose }: { guide: GuideKey; onClos
 /** Button that opens the step-by-step guide popup. */
 export function GuideStepperButton({
   guide,
+  defaultOpen = false,
   className = '',
 }: {
   guide: GuideKey;
+  /** Open the popup on mount. */
+  defaultOpen?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <>
       <button

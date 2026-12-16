@@ -79,6 +79,13 @@ describe('POST /api/sign/link/certs', () => {
     expect(res).toMatchObject({ status: 423, body: { error: 'SIGN_LINK_LOCKED' } });
   });
 
+  it('certificate not activated on VNeID → 503 VNEID_CERT_UNAVAILABLE, retry after 60s', async () => {
+    fake.lookupCertificates = vi.fn(async () => Promise.reject(casError(400, 'E_SIGN_VNEID_CERT_NOT_ACTIVATED')));
+    const response = await post(certs.POST, { linkToken: TOKEN, identificationNumber: CCCD });
+    expect(response.headers.get('Retry-After')).toBe('60');
+    expect(await read(response)).toMatchObject({ status: 503, body: { error: 'VNEID_CERT_UNAVAILABLE' } });
+  });
+
   it('lookup busy → 503 VNEID_PROVIDER_BUSY; other failure → 502 CAS_LOOKUP_FAILED', async () => {
     fake.lookupCertificates = vi.fn(async () => Promise.reject(casError(429, 'E_SIGN_VNEID_LOOKUP_BUSY')));
     expect(await read(await post(certs.POST, { linkToken: TOKEN, identificationNumber: CCCD }))).toMatchObject({

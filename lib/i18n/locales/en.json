@@ -297,6 +297,49 @@
         }
       }
     },
+    "vneidActivate": {
+      "title": "Activate your certificate on VNeID",
+      "phases": {
+        "open": "Open your registered certificates",
+        "pick": "Pick the certificate waiting for activation",
+        "share": "Share your information",
+        "activate": "Confirm activation and return to KySoQR.com"
+      },
+      "steps": {
+        "s1": {
+          "title": "Open Other services",
+          "body": "Open the VNeID app and tap “Dịch vụ khác” (Other services) on the home screen."
+        },
+        "s2": {
+          "title": "Choose Digital signature certificate",
+          "body": "In the service list, choose “Chứng thư chữ ký số”."
+        },
+        "s3": {
+          "title": "View registered certificates",
+          "body": "Choose “Chứng thư chữ ký số đã đăng ký” (Registered certificates)."
+        },
+        "s4": {
+          "title": "Pick the pending certificate",
+          "body": "Tap the certificate whose status is “Chờ kích hoạt” (Waiting for activation)."
+        },
+        "s5": {
+          "title": "Review the shared information",
+          "body": "VNeID lists the information shared with the issuer. Scroll down to see it all."
+        },
+        "s6": {
+          "title": "Confirm sharing",
+          "body": "Tick “Tôi đã đọc và hiểu rõ…” (I have read…), then tap “Xác nhận” (Confirm)."
+        },
+        "s7": {
+          "title": "Activate the certificate",
+          "body": "Check the certificate details, then tap “Xác nhận kích hoạt ngay” (Activate now)."
+        },
+        "s8": {
+          "title": "Activated",
+          "body": "The certificate is now active. Go back to KySoQR and tap “Check again”."
+        }
+      }
+    },
     "vneidSign": {
       "title": "Confirm signing in the VNeID app",
       "steps": {
@@ -732,6 +775,11 @@
       "recheck": "Check again",
       "recheckIn": "Check again ({{time}})"
     },
+    "notActivated": {
+      "title": "You have a certificate that is not activated yet. Please activate it on VNeID.",
+      "dialogTitle": "How to activate your certificate on VNeID",
+      "hint": "Follow the guide in the VNeID app to activate the certificate, then tap Check again."
+    },
     "submit": "Sign with VNeID",
     "picker": {
       "title": "Choose a certificate to sign with",
@@ -780,6 +828,7 @@
       "ESIGN_EMBED_FAILED": "The signature could not be added to the document. Your credit was refunded; please try again.",
       "rateLimited": "Too many attempts. Try again in {{time}}.",
       "providerBusy": "VNeID is busy right now. Please try again in a few minutes.",
+      "certUnavailable": "You have a certificate that is not activated yet. Please activate it on VNeID.",
       "notPermitted": "CAS has not enabled VNeID signing for KysoQR yet. Please try later or sign with Cas ID.",
       "lookupExpired": "The check result has expired. Please press Sign with VNeID to check again.",
       "credentialInvalid": "The chosen certificate can no longer be used. Please check again.",

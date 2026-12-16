@@ -20,6 +20,7 @@ import type { CertLookupResult } from '@/lib/cas/CasProvider';
 import { useInFlight } from '@/lib/useInFlight';
 import {
   certSummary,
+  CERT_UNAVAILABLE_RETRY_S,
   formatCountdown,
   NO_CERT_RECHECK_MS,
   noCertWindowStart,
@@ -157,6 +158,12 @@ export function LinkVneidSign({
     noCert && noCertSince !== null ? noCertSince + NO_CERT_RECHECK_MS : null
   );
   const recheckWaiting = recheckLeft !== null && recheckLeft > 0;
+  /** VNeID says the certificate is registered but not activated: the activation
+   * guide, and "Check again" once CAS's Retry-After is over (epoch ms). */
+  const [notActivatedUntil, setNotActivatedUntil] = useState<number | null>(null);
+  const notActivated = notActivatedUntil !== null;
+  const notActivatedLeft = useCountdown(notActivatedUntil);
+  const notActivatedWaiting = notActivatedLeft !== null && notActivatedLeft > 0;
   const [sendLimit, setSendLimit] = useState(false);
   /** Bumped to poll right away (countdown over, ACTION_NOT_ALLOWED). */
   const [pollNonce, setPollNonce] = useState(0);
@@ -326,6 +333,10 @@ export function LinkVneidSign({
         setError(t('vneid.errors.rateLimited', { time: formatCountdown(retryAfterSeconds ?? 60) }));
         return;
       }
+      if (code === 'VNEID_CERT_UNAVAILABLE') {
+        setNotActivatedUntil(Date.now() + (retryAfterSeconds ?? CERT_UNAVAILABLE_RETRY_S) * 1000);
+        return;
+      }
       setError(t(vneidErrorKey(code)));
     },
     [onLinkDead, t]
@@ -333,9 +344,10 @@ export function LinkVneidSign({
 
   const startSign = useCallback(
     async (forceRefresh = false) => {
-      if (busy || (noCert && recheckWaiting)) return;
+      if (busy || (noCert && recheckWaiting) || notActivatedWaiting) return;
       setError(null);
       setNoCert(false);
+      setNotActivatedUntil(null);
       if (!forceRefresh && lookup && lookup.expiresAtMs - Date.now() > LOOKUP_MARGIN_MS) {
         setPickerOpen(true);
         return;
@@ -379,7 +391,18 @@ export function LinkVneidSign({
         signLock.end();
       }
     },
-    [busy, cccd, handleError, linkToken, lookup, t, signLock, noCert, recheckWaiting]
+    [
+      busy,
+      cccd,
+      handleError,
+      linkToken,
+      lookup,
+      t,
+      signLock,
+      noCert,
+      recheckWaiting,
+      notActivatedWaiting,
+    ]
   );
 
   const send = useCallback(
@@ -588,9 +611,11 @@ export function LinkVneidSign({
         ? t('signLink.sign.sending')
         : phase === 'retry'
           ? t('signLink.sign.resend')
-          : noCert
-            ? recheckWaiting
-              ? t('vneid.noCert.recheckIn', { time: formatCountdown(recheckLeft) })
+          : noCert || notActivated
+            ? recheckWaiting || notActivatedWaiting
+              ? t('vneid.noCert.recheckIn', {
+                  time: formatCountdown((notActivated ? notActivatedLeft : recheckLeft) ?? 0),
+                })
               : t('vneid.noCert.recheck')
             : t('vneid.submit');
 
@@ -634,7 +659,9 @@ export function LinkVneidSign({
             <button
               type="button"
               onClick={() => void startSign()}
-              disabled={!agreed || busy !== null || (noCert && recheckWaiting)}
+              disabled={
+                !agreed || busy !== null || (noCert && recheckWaiting) || notActivatedWaiting
+              }
               className="inline-flex h-9 min-w-[150px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1"
             >
               {busy ? (
@@ -736,6 +763,14 @@ export function LinkVneidSign({
               <p role="alert" className="text-sm text-error-text">
                 {error}
               </p>
+            )}
+            {notActivated && (
+              <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                <p className="font-medium">{t('vneid.notActivated.title')}</p>
+                <p className="mt-1">{t('vneid.notActivated.hint')}</p>
+                {/* Opened right away: the guide is the way out of this state. */}
+                <GuideStepperButton guide="vneidActivate" defaultOpen className="mt-2" />
+              </div>
             )}
           </div>
         </section>

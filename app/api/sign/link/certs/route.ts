@@ -1,5 +1,15 @@
 import { readSignLinkRequest, resolveSignStep, signLinkErrorResponse } from '@/lib/signLinkRoute';
-import { NO_STORE, casProviderOrResponse, vneidCasErrorResponse } from '@/lib/vneid/routeSupport';
+import { casErrorDetail } from '@/lib/casErrorDetail';
+import {
+  CERT_UNAVAILABLE_HEADERS,
+  CERT_UNAVAILABLE_MESSAGE,
+  NO_STORE,
+  casProviderOrResponse,
+  isCertUnavailableError,
+  jsonError,
+  logCasError,
+  vneidCasErrorResponse,
+} from '@/lib/vneid/routeSupport';
 
 export const runtime = 'nodejs';
 
@@ -33,9 +43,18 @@ export async function POST(request: Request): Promise<Response> {
     });
     return Response.json({ certLookup }, { headers: NO_STORE });
   } catch (error) {
-    return (
-      signLinkErrorResponse(error, provider) ??
-      vneidCasErrorResponse(error, provider, 'sign:link:certs', FAILURE)
-    );
+    const linkError = signLinkErrorResponse(error, provider);
+    if (linkError) return linkError;
+    if (isCertUnavailableError(error)) {
+      logCasError('sign:link:certs', error);
+      return jsonError(
+        503,
+        'VNEID_CERT_UNAVAILABLE',
+        CERT_UNAVAILABLE_MESSAGE,
+        { detail: casErrorDetail(error) },
+        CERT_UNAVAILABLE_HEADERS
+      );
+    }
+    return vneidCasErrorResponse(error, provider, 'sign:link:certs', FAILURE);
   }
 }

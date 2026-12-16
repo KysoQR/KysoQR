@@ -1,8 +1,13 @@
 import { checkRateLimit, clientIpFromRequest, rateLimitedResponse } from '@/lib/rateLimit';
+import { casErrorDetail } from '@/lib/casErrorDetail';
 import {
+  CERT_UNAVAILABLE_HEADERS,
+  CERT_UNAVAILABLE_MESSAGE,
   NO_STORE,
   casProviderOrResponse,
+  isCertUnavailableError,
   jsonError,
+  logCasError,
   readCccd,
   readCreditAccessToken,
   readJsonObject,
@@ -57,6 +62,16 @@ export async function POST(request: Request): Promise<Response> {
     }
     if (provider.isCreditRequiredError(error)) {
       return jsonError(402, 'VNEID_CREDIT_REQUIRED', 'Số CCCD này chưa có lượt ký. Vui lòng mua lượt trước.');
+    }
+    if (isCertUnavailableError(error)) {
+      logCasError('vneid:lookup', error);
+      return jsonError(
+        503,
+        'VNEID_CERT_UNAVAILABLE',
+        CERT_UNAVAILABLE_MESSAGE,
+        { detail: casErrorDetail(error) },
+        CERT_UNAVAILABLE_HEADERS
+      );
     }
     return vneidCasErrorResponse(error, provider, 'vneid:lookup', {
       error: 'CAS_LOOKUP_FAILED',
