@@ -53,6 +53,8 @@
       "downloadButton": "Download",
       "downloadError": "Couldn't download this file (the download allowance may be used up). Please use a copy you already downloaded.",
       "pending": "Waiting for signature",
+      "awaitingPayment": "Awaiting payment",
+      "paidContinue": "Paid · Continue signing",
       "storedNote": "Kept in this browser for 30 minutes",
       "clearHistory": "Clear history",
       "clearConfirm": "Clear all signing history on this device?",
@@ -204,6 +206,211 @@
     "helperUploadRequest": "Start by uploading your PDF and preparing the signing request.",
     "helperScan": "Ask the signer to scan the QR code with their Cas ID app and approve the signing request.",
     "helperDone": "Open or download the signed PDF and keep it with your records."
+  },
+  "guides": {
+    "common": {
+      "open": "Step-by-step guide",
+      "showApp": "Show the in-app guide",
+      "hideApp": "Hide the guide",
+      "next": "Next",
+      "back": "Back",
+      "done": "Done",
+      "restart": "Start over",
+      "stepOf": "Step {{n}} of {{total}}",
+      "goToStep": "Go to step {{n}}",
+      "swipeHint": "Swipe or use the ← → keys to change step"
+    },
+    "vneidRegister": {
+      "title": "Register a certificate on VNeID",
+      "phases": {
+        "login": "Sign in to VNeID and choose Other services",
+        "register": "Choose Digital signature certificate and register",
+        "provider": "Choose a certificate provider",
+        "create": "Confirm your details and create the certificate",
+        "activate": "Activate the certificate",
+        "check": "Check the certificate and return to KySoQR.com"
+      },
+      "steps": {
+        "s1": {
+          "title": "Open Other services",
+          "body": "Open the VNeID app and tap “Dịch vụ khác” (Other services) on the home screen."
+        },
+        "s2": {
+          "title": "Choose Digital signature certificate",
+          "body": "In the service list, choose “Chứng thư chữ ký số”."
+        },
+        "s3": {
+          "title": "Go to registration",
+          "body": "Choose “Đăng ký chứng thư chữ ký số” (Register a certificate)."
+        },
+        "s4": {
+          "title": "Start registering",
+          "body": "Tap the “Đăng ký chứng thư chữ ký số” button."
+        },
+        "s5": {
+          "title": "Choose a provider",
+          "body": "Choose a certificate provider, for example Viettel MySign."
+        },
+        "s6": {
+          "title": "Accept the terms",
+          "body": "Review the free 12-month plan, then tick the box to accept the terms."
+        },
+        "s7": {
+          "title": "Continue",
+          "body": "Tap “Tiếp tục” (Continue) to go on to sharing your details."
+        },
+        "s8": {
+          "title": "Review shared details",
+          "body": "VNeID lists the details shared with the provider. Scroll to see them all."
+        },
+        "s9": {
+          "title": "Confirm sharing",
+          "body": "Tick “Tôi đã đọc và hiểu rõ…” (I have read…), then tap “Xác nhận” (Confirm)."
+        },
+        "s10": {
+          "title": "Enter your passcode",
+          "body": "Enter your VNeID passcode to verify."
+        },
+        "s11": {
+          "title": "Request created",
+          "body": "Tap “Điều hướng ngay” to move on to the central signing portal."
+        },
+        "s12": {
+          "title": "Wait for the certificate",
+          "body": "The certificate is being created; this usually takes a few seconds."
+        },
+        "s13": {
+          "title": "Activate the certificate",
+          "body": "Check the certificate details, then tap “Xác nhận kích hoạt ngay” (Activate now)."
+        },
+        "s14": {
+          "title": "Activated",
+          "body": "The certificate is now active."
+        },
+        "s15": {
+          "title": "See registered certificates",
+          "body": "Go to “Chứng thư chữ ký số” → “Chứng thư chữ ký số đã đăng ký”."
+        },
+        "s16": {
+          "title": "Certificate is active",
+          "body": "Status “Hoạt động” (Active) means it can sign. Back on KySoQR, tap “Check again”."
+        }
+      }
+    },
+    "vneidActivate": {
+      "title": "Activate your certificate on VNeID",
+      "phases": {
+        "open": "Open your registered certificates",
+        "pick": "Pick the certificate waiting for activation",
+        "share": "Share your information",
+        "activate": "Confirm activation and return to KySoQR.com"
+      },
+      "steps": {
+        "s1": {
+          "title": "Open Other services",
+          "body": "Open the VNeID app and tap “Dịch vụ khác” (Other services) on the home screen."
+        },
+        "s2": {
+          "title": "Choose Digital signature certificate",
+          "body": "In the service list, choose “Chứng thư chữ ký số”."
+        },
+        "s3": {
+          "title": "View registered certificates",
+          "body": "Choose “Chứng thư chữ ký số đã đăng ký” (Registered certificates)."
+        },
+        "s4": {
+          "title": "Pick the pending certificate",
+          "body": "Tap the certificate whose status is “Chờ kích hoạt” (Waiting for activation)."
+        },
+        "s5": {
+          "title": "Review the shared information",
+          "body": "VNeID lists the information shared with the issuer. Scroll down to see it all."
+        },
+        "s6": {
+          "title": "Confirm sharing",
+          "body": "Tick “Tôi đã đọc và hiểu rõ…” (I have read…), then tap “Xác nhận” (Confirm)."
+        },
+        "s7": {
+          "title": "Activate the certificate",
+          "body": "Check the certificate details, then tap “Xác nhận kích hoạt ngay” (Activate now)."
+        },
+        "s8": {
+          "title": "Activated",
+          "body": "The certificate is now active. Go back to KySoQR and tap “Check again”."
+        }
+      }
+    },
+    "vneidSign": {
+      "title": "Confirm signing in the VNeID app",
+      "steps": {
+        "s1": {
+          "title": "Open Notifications",
+          "body": "Open the VNeID app and go to the “Thông báo” (Notifications) tab."
+        },
+        "s2": {
+          "title": "Open the sign request",
+          "body": "Tap the latest “Xác nhận yêu cầu ký số” (Confirm sign request) notification."
+        },
+        "s3": {
+          "title": "Agree to share",
+          "body": "Check the details and tick “Tôi đã đọc và hiểu rõ…” (I have read…)."
+        },
+        "s4": {
+          "title": "Confirm",
+          "body": "Tap “Xác nhận chia sẻ” (Confirm sharing) to sign the document."
+        },
+        "s5": {
+          "title": "Signed",
+          "body": "Back on KySoQR, the signed document appears in a moment."
+        }
+      }
+    },
+    "casidBusiness": {
+      "title": "Confirm a submission in Cas ID",
+      "phases": {
+        "scan": "Scan the QR code",
+        "confirm": "Choose the business and confirm",
+        "track": "Follow the signing order"
+      },
+      "steps": {
+        "s1": {
+          "title": "Open the scanner",
+          "body": "Open Cas ID with the business account and tap the “Cấp quyền” tab."
+        },
+        "s2": {
+          "title": "Scan the QR code",
+          "body": "Point the camera at the submission QR code shown on KySoQR."
+        },
+        "s3": {
+          "title": "Choose the business",
+          "body": "Choose the submitting business. Out of credits? Tap “Mua thêm lượt” to buy more."
+        },
+        "s4": {
+          "title": "Confirm the submission",
+          "body": "Choose a business with credits left, then tap “Xác nhận” (Confirm)."
+        },
+        "s5": {
+          "title": "Enter your PIN",
+          "body": "Enter your Cas ID login PIN and tap “Xác nhận”."
+        },
+        "s6": {
+          "title": "Sent to signers",
+          "body": "The document starts going out to the signers. Each VNeID signer uses 1 credit."
+        },
+        "s7": {
+          "title": "Track requests",
+          "body": "In the request list, choose a request to see its details."
+        },
+        "s8": {
+          "title": "See the status",
+          "body": "See the current step and who it is waiting for."
+        },
+        "s9": {
+          "title": "Follow the order",
+          "body": "Signed steps get a green tick; the next step shows “đang chờ ký” (waiting)."
+        }
+      }
+    }
   },
   "common": {
     "upload": "Upload",
@@ -526,6 +733,9 @@
       "currentCasId": "Signing with Cas ID",
       "dialogSubtitle": "Pick what fits; you can still change it before signing.",
       "feeLabel": "Fee",
+      "providersVneid": "Certificates on VNeID",
+      "providersEmployee": "Certificates on VNeID",
+      "providersBusiness": "Certificates on Cas ID",
       "choose": "Choose this",
       "options": {
         "vneid": {
@@ -547,12 +757,14 @@
     "cccdLabel": "Signer's citizen ID (CCCD)",
     "cccdPlaceholder": "Enter 12-digit CCCD",
     "cccdIncomplete": "The citizen ID must have 12 digits.",
+    "noField": "No signature position yet",
     "result": {
       "certCount_one": "{{count}} certificate on VNeID",
       "certCount_other": "{{count}} certificates on VNeID"
     },
     "noCert": {
       "title": "You don't have a certificate on VNeID yet.",
+      "hint": "Follow the in-app guide to register a certificate on VNeID, then press Check again.",
       "body": "How to register a certificate on VNeID:",
       "stepLabel": "Step {{n}}:",
       "step1": "Open the VNeID app",
@@ -562,6 +774,11 @@
       "step5": "Activate the digital signature certificate",
       "recheck": "Check again",
       "recheckIn": "Check again ({{time}})"
+    },
+    "notActivated": {
+      "title": "You have a certificate that is not activated yet. Please activate it on VNeID.",
+      "dialogTitle": "How to activate your certificate on VNeID",
+      "hint": "Follow the guide in the VNeID app to activate the certificate, then tap Check again."
     },
     "submit": "Sign with VNeID",
     "picker": {
@@ -587,8 +804,7 @@
       "step3": "Confirm and enter the digital signature PIN.",
       "sending": "Sending to VNeID…",
       "processing": "Confirmed, finishing the signature…",
-      "remaining": "left",
-      "sendCount": "Send {{count}}/{{max}}"
+      "remaining": "left"
     },
     "expired": {
       "title": "Confirmation time is over",
@@ -612,6 +828,7 @@
       "ESIGN_EMBED_FAILED": "The signature could not be added to the document. Your credit was refunded; please try again.",
       "rateLimited": "Too many attempts. Try again in {{time}}.",
       "providerBusy": "VNeID is busy right now. Please try again in a few minutes.",
+      "certUnavailable": "You have a certificate that is not activated yet. Please activate it on VNeID.",
       "notPermitted": "CAS has not enabled VNeID signing for KysoQR yet. Please try later or sign with Cas ID.",
       "lookupExpired": "The check result has expired. Please press Sign with VNeID to check again.",
       "credentialInvalid": "The chosen certificate can no longer be used. Please check again.",
@@ -633,14 +850,14 @@
       "packages": "Credit packages",
       "packageCount_one": "{{count}} VNeID signing credit",
       "packageCount_other": "{{count}} VNeID signing credits",
-      "customPackage": "Custom",
       "quantity": "Credits",
-      "decrease": "One fewer credit",
-      "increase": "One more credit",
       "unitPrice": "{{price}} per credit (VAT included)",
+      "unitPriceLabel": "Unit price",
+      "validityLabel": "Valid for",
+      "validity": "{{days}} days from purchase",
       "total": "Total",
       "noteLabel": "Note:",
-      "note": "Credits are tied to this citizen ID; unused ones stay available for later.",
+      "note": "Credits are tied to this citizen ID; unused ones stay available for {{days}} days from purchase.",
       "invoiceToggle": "I need a VAT invoice",
       "invoice": {
         "buyerName": "Buyer's full name",
@@ -671,6 +888,8 @@
       "waiting": "Waiting for payment…",
       "processing": "Payment received, adding credits…",
       "checkNow": "I have paid",
+      "pendingNotice": "You have a credit order waiting for payment.",
+      "reopen": "Reopen",
       "paidTitle": "Payment successful",
       "paidBody_one": "{{count}} credit was added to this citizen ID.",
       "paidBody_other": "{{count}} credits were added to this citizen ID.",
@@ -679,6 +898,7 @@
       "copiedToken": "Copied",
       "downloadToken": "Download .txt",
       "tokenWarning": "Save this token in a safe place and do not share it. This browser only remembers it for 3 days. You will need it to use remaining credits or credits held after a failed signing attempt.",
+      "tokenSavedConfirm": "Confirm that you have saved your signing credit token",
       "fetchingToken": "Fetching your credit token…",
       "retryToken": "Try again",
       "tokenFetchError": "Could not fetch the credit token. Please try again.",
@@ -699,8 +919,7 @@
         "taxCode": "The tax code must be 10 digits, 10 digits + -3 digits, or 12 digits.",
         "email": "The email address is not valid.",
         "phone": "The phone number must have 8–15 digits."
-      },
-      "perCredit": "{{price}} / credit"
+      }
     },
     "paymentReturn": {
       "kicker": "VNeID signing credit payment",
@@ -794,7 +1013,7 @@
       "expiresIn": "Code expires in {{time}}",
       "expired": "The QR code has expired.",
       "refresh": "Refresh QR code",
-      "credits": "Credits needed: {{count}} · charged to the business's Cas ID",
+      "credits": "Credits needed: {{count}}",
       "waiting": "Waiting for the business to confirm…"
     },
     "workflowStatus": {

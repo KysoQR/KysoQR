@@ -2,6 +2,7 @@ import { checkRateLimit, clientIpFromRequest, rateLimitedResponse } from '@/lib/
 import {
   NO_STORE,
   casProviderOrResponse,
+  certUnavailableResponse,
   jsonError,
   readCccd,
   readCreditAccessToken,
@@ -58,9 +59,12 @@ export async function POST(request: Request): Promise<Response> {
     if (provider.isCreditRequiredError(error)) {
       return jsonError(402, 'VNEID_CREDIT_REQUIRED', 'Số CCCD này chưa có lượt ký. Vui lòng mua lượt trước.');
     }
-    return vneidCasErrorResponse(error, provider, 'vneid:lookup', {
-      error: 'CAS_LOOKUP_FAILED',
-      message: 'Không tra cứu được chứng thư số. Vui lòng thử lại sau.',
-    });
+    return (
+      certUnavailableResponse(error, provider, 'vneid:lookup') ??
+      vneidCasErrorResponse(error, provider, 'vneid:lookup', {
+        error: 'CAS_LOOKUP_FAILED',
+        message: 'Không tra cứu được chứng thư số. Vui lòng thử lại sau.',
+      })
+    );
   }
 }

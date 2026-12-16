@@ -620,6 +620,9 @@ export interface CasProvider {
   /** Certificate provider down (`E_SIGN_CERT_PROVIDER_UNAVAILABLE`) or the
    * lookup/action queue busy (`E_SIGN_VNEID_LOOKUP_BUSY`, `E_SIGN_QUEUE_UNAVAILABLE`). */
   isProviderBusyError(error: unknown): boolean;
+  /** HTTP 400 `E_SIGN_VNEID_CERT_NOT_ACTIVATED` (VNeID status 4030): the
+   * CCCD has a certificate, not activated yet in the VNeID app. */
+  isCertNotActivatedError(error: unknown): boolean;
   /** `E_SIGN_WORKFLOW_STEPS_INVALID`: CAS refused the `steps` list. */
   isWorkflowStepsInvalidError(error: unknown): boolean;
   /** `E_SIGN_REVIEW_TOKEN_INVALID`: review token unknown or expired. */

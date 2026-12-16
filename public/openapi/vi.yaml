@@ -835,12 +835,19 @@ paths:
                 $ref: '#/components/schemas/ApiError'
           x-error-codes: [SIGN_LINK_INVALID]
         '409':
-          description: "Link không ở chế độ ký (`mode = DOWNLOAD`): bước đã ký hoặc quy trình đã xong."
+          description: |
+            Bước này hiện không ký được:
+            - `SIGN_LINK_NOT_SIGNABLE`: link không ở chế độ ký (`mode = DOWNLOAD`), bước đã ký hoặc quy trình đã xong;
+            - `ACTION_NOT_ALLOWED`: CAS từ chối tra cứu cho bước này (`E_SIGN_ACTION_NOT_ALLOWED`): chưa tới lượt người ký, đã ký, hoặc đang có lần gửi chưa kết thúc;
+            - `VNEID_CERT_UNAVAILABLE`: người ký có chứng thư số trên VNeID nhưng chưa kích hoạt (CAS `E_SIGN_VNEID_CERT_NOT_ACTIVATED`). Kích hoạt trên ứng dụng VNeID rồi thử lại sau `Retry-After` (60 giây).
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
-          x-error-codes: [SIGN_LINK_NOT_SIGNABLE]
+          x-error-codes: [SIGN_LINK_NOT_SIGNABLE, ACTION_NOT_ALLOWED, VNEID_CERT_UNAVAILABLE]
         '410':
           description: "Link đã hết hạn."
           content:
@@ -1617,6 +1624,16 @@ paths:
           $ref: '#/components/responses/VneidCreditAccessDenied'
         '402':
           $ref: '#/components/responses/VneidCreditRequired'
+        '409':
+          description: "CCCD có chứng thư số trên VNeID nhưng chưa kích hoạt (CAS `E_SIGN_VNEID_CERT_NOT_ACTIVATED`). Kích hoạt trên ứng dụng VNeID rồi thử lại sau `Retry-After` (60 giây): thử sớm hơn vẫn nhận cùng câu trả lời."
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_CERT_UNAVAILABLE]
         '429':
           $ref: '#/components/responses/TooManyRequestsCas'
         '500':

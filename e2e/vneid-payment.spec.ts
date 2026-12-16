@@ -28,31 +28,26 @@ async function openPayment(page: Page) {
   // No credit: "Sign via VNeID" opens the payment dialog by itself.
   await checkCccd(page, CCCD_WITH_CERT);
   await expect(paymentDialog(page)).toBeVisible();
-  await expect(paymentDialog(page)).toContainText('Lưu ý: Lượt ký sẽ được gắn với CCCD này, bạn có thể dùng lại nếu chưa ký hết.');
+  await expect(paymentDialog(page)).toContainText('Lưu ý: Lượt ký sẽ được gắn với CCCD này, bạn có thể dùng lại trong 90 ngày kể từ ngày mua nếu chưa ký hết.');
   return paymentDialog(page);
 }
 
 test('order form: quantity, total, optional VAT invoice checked before sending', async ({ page }) => {
   const dialog = await openPayment(page);
   await expect(dialog.getByText('Cho CCCD 079******678')).toBeVisible();
-  // Packages: 1 / 5 / 10 credits at the CAS unit price (no discount), or custom.
+  // Packages: 3 / 5 / 10 credits at the CAS unit price (no discount), no custom quantity.
   const packages = dialog.getByRole('radio');
   await expect(packages).toHaveText([
-    /1 lượt ký trên VNeID\s*10\.000đ/,
+    /3 lượt ký trên VNeID\s*30\.000đ/,
     /5 lượt ký trên VNeID\s*50\.000đ/,
     /10 lượt ký trên VNeID\s*100\.000đ/,
-    /Tuỳ chọn\s*10\.000đ \/ lượt/,
   ]);
   await expect(packages.nth(0)).toHaveAttribute('aria-checked', 'true');
-  await dialog.getByRole('radio', { name: /Tuỳ chọn/ }).click();
-  await expect(dialog.getByTestId('vneid-quantity')).toHaveText('2');
-  await dialog.getByRole('button', { name: 'Thêm 1 lượt' }).click();
   await expect(dialog.getByTestId('vneid-quantity')).toHaveText('3');
-  await expect(dialog.getByText('30.000đ')).toBeVisible();
+  await expect(dialog.getByTestId('vneid-validity')).toHaveText('90 ngày kể từ ngày mua');
   await dialog.getByRole('radio', { name: /^5 lượt/ }).click();
-  // The quantity row stays, read-only outside the custom package.
   await expect(dialog.getByTestId('vneid-quantity')).toHaveText('5');
-  await expect(dialog.getByRole('button', { name: 'Thêm 1 lượt' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Thêm 1 lượt' })).toHaveCount(0);
 
   await dialog.getByLabel('Cần xuất hoá đơn VAT').check();
   await dialog.getByLabel('Mã số thuế').fill('123');
@@ -116,9 +111,13 @@ test('paid (via the payOS return page in another tab): shows token, copy, downlo
   ]);
   expect(download.suggestedFilename()).toBe('kysoqr-vneid-ma-luot-ky-0678.txt');
 
+  // "Continue signing" waits for "I have saved my token".
+  await expect(dialog.getByRole('button', { name: 'Tiếp tục ký' })).toBeDisabled();
+  await dialog.getByTestId('vneid-token-saved-confirm').check();
   await dialog.getByRole('button', { name: 'Tiếp tục ký' }).click();
   await expect(page.getByText('Có 2 chứng thư số trên VNeID')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByTestId('vneid-credits-left')).toHaveText('Số lượt ký còn lại: 1 lượt');
+  // The first package is 3 credits now (3 / 5 / 10).
+  await expect(page.getByTestId('vneid-credits-left')).toHaveText('Số lượt ký còn lại: 3 lượt');
   await expect(paymentDialog(page)).toHaveCount(0);
   await expect(signButton(page)).toBeEnabled();
   expect(await page.evaluate(() => localStorage.getItem('kysoqr.vneidPendingOrder'))).toBeNull();
@@ -145,15 +144,19 @@ test('if signing tab was closed before PAID, entering the CCCD later recovers th
     'ord-1'
   );
 
-  // Return to signing page, load PDF, enter the CCCD -> recovers token popup automatically.
-  await page.goto('/');
-  await page.setInputFiles('#home-file-input', SAMPLE_PDF);
-  await page
+  // The signing tab is really closed now (its sessionStorage -- the draft --
+  // goes with it): a new tab, load PDF, enter the CCCD -> recovers the token popup.
+  await page.close();
+  const signingTab = await context.newPage();
+  await cas.install(signingTab);
+  await signingTab.goto('/');
+  await signingTab.setInputFiles('#home-file-input', SAMPLE_PDF);
+  await signingTab
     .getByRole('dialog', { name: 'Bạn muốn ký tài liệu này thế nào?' })
     .getByRole('button', { name: /Tự ký qua VNeID/ })
     .click();
-  await page.locator('#vneid-cccd').fill(CCCD_WITH_CERT);
-  const recoveredDialog = paymentDialog(page);
+  await signingTab.locator('#vneid-cccd').fill(CCCD_WITH_CERT);
+  const recoveredDialog = paymentDialog(signingTab);
   await expect(recoveredDialog.locator('#vneid-paid-token')).toHaveValue('tok-ord-1', {
     timeout: 15_000,
   });
@@ -196,20 +199,108 @@ test('reopening or reloading never creates a second order', async ({ page }) => 
   await signButton(page).click();
   await expect(paymentDialog(page).getByText('VQRQE2ETEST')).toBeVisible();
 
-  // F5 (the document is gone after a reload: load it again, same CCCD).
+  // F5: the round comes back from its payment draft (document, box, CCCD)
+  // and the dialog reopens on the same order -- nothing to load again.
   await page.reload();
-  await page.setInputFiles('#home-file-input', SAMPLE_PDF);
-  await page.getByRole('dialog', { name: 'Bạn muốn ký tài liệu này thế nào?' }).getByRole('button', { name: /Tự ký qua VNeID/ }).click();
-  await page.getByTestId('toolbar-add-field').click();
-  await checkCccd(page, CCCD_WITH_CERT);
   dialog = paymentDialog(page);
   await expect(dialog.getByText('VQRQE2ETEST')).toBeVisible();
+  await expect(page.locator('#vneid-cccd')).toHaveValue('0790 9900 0678');
+  await expect(page.getByText('Chữ ký #1').first()).toBeVisible();
   expect(cas.calls.orderCreates).toHaveLength(1);
 
   // A different CCCD does not reuse it.
   await dialog.getByRole('button', { name: 'Đóng' }).first().click();
   await checkCccd(page, '079099001111');
   await expect(paymentDialog(page).getByRole('button', { name: 'Tạo mã thanh toán' })).toBeVisible();
+});
+
+test('back to home keeps the round as "Chờ thanh toán": a reload stays home, the chip resumes it', async ({
+  page,
+}) => {
+  const dialog = await openPayment(page);
+  await dialog.getByRole('button', { name: 'Tạo mã thanh toán' }).click();
+  await expect(dialog.getByText('VQRQE2ETEST')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  await expect(paymentDialog(page)).toHaveCount(0);
+
+  // Logo → home: the round waiting for its payment is offered first.
+  await page
+    .getByRole('link', { name: /KysoQR/ })
+    .first()
+    .click();
+  await expect(page.getByTestId('home-payment-draft')).toContainText('Chờ thanh toán');
+
+  // F5 on the home page stays there: the draft is parked, not resumed.
+  await page.reload();
+  await expect(page.locator('#home-file-input')).toBeAttached();
+  await expect(page.getByTestId('home-payment-draft')).toContainText('Chờ thanh toán');
+
+  // The chip brings the document, its box and the CCCD back, order still waiting.
+  await page.getByTestId('home-payment-draft').click();
+  await expect(page.locator('#vneid-cccd')).toHaveValue('0790 9900 0678');
+  await expect(page.getByText('Chữ ký #1').first()).toBeVisible();
+  await expect(page.getByTestId('vneid-pending-order')).toBeVisible();
+  expect(cas.calls.orderCreates).toHaveLength(1);
+});
+
+/** Would leaving the tab now prompt? A cancelable `beforeunload` comes back
+ * default-prevented only when a listener asks the browser to confirm. */
+function leaveArmed(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+}
+
+test('asks before leaving while the order is unpaid or its token not saved', async ({
+  page,
+  context,
+}) => {
+  const dialog = await openPayment(page);
+  await expect.poll(() => leaveArmed(page)).toBe(false);
+  await dialog.getByRole('button', { name: 'Tạo mã thanh toán' }).click();
+  await expect(dialog.getByText('VQRQE2ETEST')).toBeVisible();
+  await expect.poll(() => leaveArmed(page)).toBe(true);
+
+  // Dialog closed, order still waiting: closing the tab would lose the draft
+  // and the CCCD, so the browser still asks (a real prompt, dismissed = stay).
+  await dialog.getByRole('button', { name: 'Đóng' }).first().click();
+  await expect(page.getByTestId('vneid-pending-order')).toBeVisible();
+  await expect.poll(() => leaveArmed(page)).toBe(true);
+  const prompt = new Promise<string>((resolve) => {
+    page.once('dialog', (d) => {
+      resolve(d.type());
+      void d.dismiss();
+    });
+  });
+  await page.close({ runBeforeUnload: true });
+  expect(await prompt).toBe('beforeunload');
+  expect(page.isClosed()).toBe(false);
+  await expect(page.locator('#vneid-cccd')).toHaveValue('0790 9900 0678');
+
+  // Paid: the token is on screen, but leaving is only quiet once it is ticked as saved.
+  await page.getByTestId('vneid-pending-order').getByRole('button', { name: 'Mở lại' }).click();
+  await expect(dialog.getByText('VQRQE2ETEST')).toBeVisible();
+  cas.setOrderStatus('ord-1', 'PAID');
+  const returnTab = await context.newPage();
+  await cas.install(returnTab);
+  await returnTab.goto('/vneid/payment-return/?code=00&status=PAID&orderCode=123');
+  await expect(dialog.locator('#vneid-paid-token')).toHaveValue('tok-ord-1', { timeout: 20_000 });
+  await expect.poll(() => leaveArmed(page)).toBe(true);
+
+  const saved = dialog.getByTestId('vneid-token-saved-confirm');
+  await saved.check();
+  await expect.poll(() => leaveArmed(page)).toBe(false);
+  await saved.uncheck();
+  await expect.poll(() => leaveArmed(page)).toBe(true);
+  await saved.check();
+  await expect.poll(() => leaveArmed(page)).toBe(false);
+
+  await dialog.getByRole('button', { name: 'Tiếp tục ký' }).click();
+  await expect(paymentDialog(page)).toHaveCount(0);
+  await expect(page.getByTestId('vneid-pending-order')).toHaveCount(0);
+  await expect.poll(() => leaveArmed(page)).toBe(false);
 });
 
 test('payOS cancel page without a stored order explains what to do', async ({ page }) => {

@@ -6,7 +6,12 @@ import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { ButtonSpinner, InlineSpinner } from '@/components/signing/Spinners';
 import { VneidCertificatePicker } from '@/components/signing/vneid/VneidCertificatePicker';
-import { SignerInfoCard, WaitingGuideDialog } from '@/components/signing/vneid/VneidWaitingPane';
+import {
+  SignerInfoCard,
+  VneidWaitingCard,
+  WaitingGuideDialog,
+} from '@/components/signing/vneid/VneidWaitingPane';
+import { GuideStepperButton } from '@/components/signing/GuideStepper';
 import { LinkRejectDialog } from './LinkRejectDialog';
 import { PollStatusNotice } from '@/components/signing/PollStatusNotice';
 import { usePollBudget } from '@/lib/polling';
@@ -15,6 +20,7 @@ import type { CertLookupResult } from '@/lib/cas/CasProvider';
 import { useInFlight } from '@/lib/useInFlight';
 import {
   certSummary,
+  CERT_UNAVAILABLE_RETRY_S,
   formatCountdown,
   NO_CERT_RECHECK_MS,
   noCertWindowStart,
@@ -148,8 +154,16 @@ export function LinkVneidSign({
   const [noCert, setNoCert] = useState(false);
   /** Start of the 5-minute no-certificate window (NO_CERT_RECHECK_MS): "Check again" waits for its end. */
   const [noCertSince, setNoCertSince] = useState<number | null>(null);
-  const recheckLeft = useCountdown(noCert && noCertSince !== null ? noCertSince + NO_CERT_RECHECK_MS : null);
+  const recheckLeft = useCountdown(
+    noCert && noCertSince !== null ? noCertSince + NO_CERT_RECHECK_MS : null
+  );
   const recheckWaiting = recheckLeft !== null && recheckLeft > 0;
+  /** VNeID says the certificate is registered but not activated: the activation
+   * guide, and "Check again" once CAS's Retry-After is over (epoch ms). */
+  const [notActivatedUntil, setNotActivatedUntil] = useState<number | null>(null);
+  const notActivated = notActivatedUntil !== null;
+  const notActivatedLeft = useCountdown(notActivatedUntil);
+  const notActivatedWaiting = notActivatedLeft !== null && notActivatedLeft > 0;
   const [sendLimit, setSendLimit] = useState(false);
   /** Bumped to poll right away (countdown over, ACTION_NOT_ALLOWED). */
   const [pollNonce, setPollNonce] = useState(0);
@@ -319,6 +333,10 @@ export function LinkVneidSign({
         setError(t('vneid.errors.rateLimited', { time: formatCountdown(retryAfterSeconds ?? 60) }));
         return;
       }
+      if (code === 'VNEID_CERT_UNAVAILABLE') {
+        setNotActivatedUntil(Date.now() + (retryAfterSeconds ?? CERT_UNAVAILABLE_RETRY_S) * 1000);
+        return;
+      }
       setError(t(vneidErrorKey(code)));
     },
     [onLinkDead, t]
@@ -326,9 +344,10 @@ export function LinkVneidSign({
 
   const startSign = useCallback(
     async (forceRefresh = false) => {
-      if (busy || (noCert && recheckWaiting)) return;
+      if (busy || (noCert && recheckWaiting) || notActivatedWaiting) return;
       setError(null);
       setNoCert(false);
+      setNotActivatedUntil(null);
       if (!forceRefresh && lookup && lookup.expiresAtMs - Date.now() > LOOKUP_MARGIN_MS) {
         setPickerOpen(true);
         return;
@@ -372,7 +391,18 @@ export function LinkVneidSign({
         signLock.end();
       }
     },
-    [busy, cccd, handleError, linkToken, lookup, t, signLock, noCert, recheckWaiting]
+    [
+      busy,
+      cccd,
+      handleError,
+      linkToken,
+      lookup,
+      t,
+      signLock,
+      noCert,
+      recheckWaiting,
+      notActivatedWaiting,
+    ]
   );
 
   const send = useCallback(
@@ -422,7 +452,19 @@ export function LinkVneidSign({
         signLock.end();
       }
     },
-    [busy, cccd, handleError, linkToken, lookup, pollNow, readSignerView, setChosenCert, stepId, t, signLock]
+    [
+      busy,
+      cccd,
+      handleError,
+      linkToken,
+      lookup,
+      pollNow,
+      readSignerView,
+      setChosenCert,
+      stepId,
+      t,
+      signLock,
+    ]
   );
 
   /** Decline the step (confirmed in LinkRejectDialog): stops the whole workflow. */
@@ -497,7 +539,9 @@ export function LinkVneidSign({
       >
         <Icon icon="lucide:octagon-x" className="mt-0.5 h-6 w-6 shrink-0 text-error-text" />
         <div>
-          <h2 className="text-base font-semibold text-text-main">{t('signLink.reject.doneTitle')}</h2>
+          <h2 className="text-base font-semibold text-text-main">
+            {t('signLink.reject.doneTitle')}
+          </h2>
           <p className="mt-1 text-sm text-text-secondary">{t('signLink.reject.doneBody')}</p>
         </div>
       </section>
@@ -517,7 +561,9 @@ export function LinkVneidSign({
         ) : (
           <Icon icon="lucide:circle-check" className="h-5 w-5 shrink-0 text-green-600" />
         )}
-        <span>{awaitingKey ? t('signLink.sign.fetchingSigned') : t('signLink.sign.signedLine')}</span>
+        <span>
+          {awaitingKey ? t('signLink.sign.fetchingSigned') : t('signLink.sign.signedLine')}
+        </span>
       </div>,
       actionsSlot
     );
@@ -531,9 +577,7 @@ export function LinkVneidSign({
         data-testid="sign-link-vneid"
         className={`flex items-start gap-3 border ${
           embedded ? 'rounded-xl p-3' : 'mt-4 rounded-2xl p-5 shadow-sm'
-        } ${
-          signed ? 'border-green-200 bg-green-50' : 'border-border-subtle bg-white'
-        }`}
+        } ${signed ? 'border-green-200 bg-green-50' : 'border-border-subtle bg-white'}`}
       >
         <Icon
           icon={signed ? 'lucide:circle-check' : 'lucide:circle-slash'}
@@ -558,10 +602,6 @@ export function LinkVneidSign({
   }
 
   const canStart = !sendLimit && (phase === 'idle' || phase === 'retry');
-  const sendCount =
-    remote?.sendCount && remote.maxSends
-      ? t('vneid.waiting.sendCount', { count: remote.sendCount, max: remote.maxSends })
-      : null;
 
   const canReject = REJECTABLE_PHASES.has(phase);
   const signLabel =
@@ -571,9 +611,11 @@ export function LinkVneidSign({
         ? t('signLink.sign.sending')
         : phase === 'retry'
           ? t('signLink.sign.resend')
-          : noCert
-            ? recheckWaiting
-              ? t('vneid.noCert.recheckIn', { time: formatCountdown(recheckLeft) })
+          : noCert || notActivated
+            ? recheckWaiting || notActivatedWaiting
+              ? t('vneid.noCert.recheckIn', {
+                  time: formatCountdown((notActivated ? notActivatedLeft : recheckLeft) ?? 0),
+                })
               : t('vneid.noCert.recheck')
             : t('vneid.submit');
 
@@ -617,13 +659,18 @@ export function LinkVneidSign({
             <button
               type="button"
               onClick={() => void startSign()}
-              disabled={!agreed || busy !== null || (noCert && recheckWaiting)}
+              disabled={
+                !agreed || busy !== null || (noCert && recheckWaiting) || notActivatedWaiting
+              }
               className="inline-flex h-9 min-w-[150px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1"
             >
               {busy ? (
                 <ButtonSpinner />
               ) : (
-                <Icon icon={phase === 'retry' ? 'lucide:rotate-cw' : 'lucide:pen-line'} className="h-4 w-4" />
+                <Icon
+                  icon={phase === 'retry' ? 'lucide:rotate-cw' : 'lucide:pen-line'}
+                  className="h-4 w-4"
+                />
               )}
               {signLabel}
             </button>
@@ -634,63 +681,22 @@ export function LinkVneidSign({
 
   return (
     <div className={`flex flex-col gap-3 ${embedded ? '' : 'mt-4'}`} data-testid="sign-link-vneid">
-    <section
-      className={
-        embedded
-          ? 'rounded-xl border border-border-subtle bg-surface-soft p-3'
-          : 'rounded-2xl border border-border-subtle bg-white p-5 shadow-sm'
-      }
-    >
-      <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/vneid.svg" alt="" className="h-7 w-7" />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold text-text-main">
-            {polling ? t('vneid.waiting.title') : t('signLink.sign.title')}
-          </h2>
-          {sendCount && <p className="text-xs text-text-muted">{sendCount}</p>}
-        </div>
-      </div>
-
       {polling ? (
-        <div className="mt-4" aria-live="polite">
-          {phase === 'waiting' ? (
-            <>
-              <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-sm text-text-secondary">
-                <li>{t('vneid.waiting.step1')}</li>
-                <li>{t('vneid.waiting.step2')}</li>
-                <li>{t('vneid.waiting.step3')}</li>
-              </ol>
-              {secondsLeft !== null && (
-                <p className="mt-3 text-sm text-text-secondary">
-                  <span className="font-mono text-lg font-semibold text-text-main" data-testid="sign-link-countdown">
-                    {formatCountdown(secondsLeft)}
-                  </span>{' '}
-                  {t('vneid.waiting.remaining')}
-                </p>
-              )}
-              {!guideOpen && (
-                <button
-                  type="button"
-                  onClick={() => setGuideOpen(true)}
-                  className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary-strong hover:underline"
-                >
-                  <Icon icon="lucide:book-open" className="h-3.5 w-3.5" />
-                  {t('vneid.waiting.showGuide')}
-                </button>
-              )}
-            </>
-          ) : (
-            <p role="status" className="flex items-center gap-2 text-sm text-text-secondary">
-              <InlineSpinner />
-              {phase === 'processing' ? t('vneid.waiting.processing') : t('vneid.waiting.sending')}
-            </p>
-          )}
+        // Sent: the same compact card as signing yourself (the guide is its popup).
+        <div aria-live="polite" className="flex flex-col gap-2">
+          <VneidWaitingCard
+            remaining={phase === 'waiting' ? secondsLeft : null}
+            statusText={
+              phase === 'processing'
+                ? t('vneid.waiting.processing')
+                : phase === 'sending'
+                  ? t('vneid.waiting.sending')
+                  : t('signStatus.pending')
+            }
+            onShowGuide={guideOpen || !inFlight ? null : () => setGuideOpen(true)}
+          />
           {pollBudget.exhausted && (
             <PollStatusNotice
-              className="mt-3"
               refreshing={refreshing}
               onRefresh={() => {
                 setRefreshing(true);
@@ -700,50 +706,75 @@ export function LinkVneidSign({
           )}
         </div>
       ) : (
-        <div className="mt-3 flex flex-col gap-3">
-          {phase === 'retry' || phase === 'ended' ? (
-            <p role="alert" className="text-sm text-error-text">
-              {(() => {
-                const { key, values } = linkStepError(remote);
-                return t(key, values);
-              })()}
-            </p>
-          ) : (
-            <p className="text-sm text-text-secondary">{t('signLink.sign.intro')}</p>
-          )}
-          {phase === 'ended' && !sendLimit && (
-            <p role="alert" className="text-sm text-text-secondary">
-              {t(linkStepEndedKey(remote))}
-            </p>
-          )}
-          {sendLimit && (
-            // CAS answered VNEID_SEND_LIMIT to this send.
-            <p role="alert" className="text-sm text-text-secondary">
-              {t('signLink.sign.ended')}
-            </p>
-          )}
-          {noCert && (
-            <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              <p className="font-medium">{t('vneid.noCert.title')}</p>
-              <p className="mt-1">{t('vneid.noCert.body')}</p>
-              <ol className="mt-1 flex flex-col gap-0.5">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <li key={n}>
-                    {t('vneid.noCert.stepLabel', { n })} {t(`vneid.noCert.step${n}`)}
-                  </li>
-                ))}
-              </ol>
+        <section
+          className={
+            embedded
+              ? 'rounded-xl border border-border-subtle bg-surface-soft p-3'
+              : 'rounded-2xl border border-border-subtle bg-white p-5 shadow-sm'
+          }
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/vneid.svg" alt="" className="h-7 w-7" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-text-main">{t('signLink.sign.title')}</h2>
             </div>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-error-text">
-              {error}
-            </p>
-          )}
-        </div>
-      )}
+          </div>
 
-    </section>
+          <div className="mt-3 flex flex-col gap-3">
+            {phase === 'retry' || phase === 'ended' ? (
+              <p role="alert" className="text-sm text-error-text">
+                {(() => {
+                  const { key, values } = linkStepError(remote);
+                  return t(key, values);
+                })()}
+              </p>
+            ) : (
+              <p className="text-sm text-text-secondary">{t('signLink.sign.intro')}</p>
+            )}
+            {phase === 'ended' && !sendLimit && (
+              <p role="alert" className="text-sm text-text-secondary">
+                {t(linkStepEndedKey(remote))}
+              </p>
+            )}
+            {sendLimit && (
+              // CAS answered VNEID_SEND_LIMIT to this send.
+              <p role="alert" className="text-sm text-text-secondary">
+                {t('signLink.sign.ended')}
+              </p>
+            )}
+            {noCert && (
+              <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                <p className="font-medium">{t('vneid.noCert.title')}</p>
+                <p className="mt-1">{t('vneid.noCert.body')}</p>
+                <ol className="mt-1 flex flex-col gap-0.5">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <li key={n}>
+                      {t('vneid.noCert.stepLabel', { n })} {t(`vneid.noCert.step${n}`)}
+                    </li>
+                  ))}
+                </ol>
+                <GuideStepperButton guide="vneidRegister" className="mt-2" />
+              </div>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-error-text">
+                {error}
+              </p>
+            )}
+            {notActivated && (
+              <div role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                <p className="font-medium">{t('vneid.notActivated.title')}</p>
+                <p className="mt-1">{t('vneid.notActivated.hint')}</p>
+                {/* Opened right away: the guide is the way out of this state. */}
+                <GuideStepperButton guide="vneidActivate" defaultOpen className="mt-2" />
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {polling && <SignerInfoCard maskedCccd={maskCccd(cccd)} certificate={chosenCert} />}
 
@@ -752,7 +783,6 @@ export function LinkVneidSign({
       {guideOpen && inFlight && (
         <WaitingGuideDialog
           maskedCccd={maskCccd(cccd)}
-          remoteSign={{ sendCount: remote?.sendCount ?? null, maxSends: remote?.maxSends ?? null }}
           remaining={phase === 'waiting' ? secondsLeft : null}
           statusText={
             phase === 'processing'

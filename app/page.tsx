@@ -8,6 +8,7 @@ import type { RecentSignature } from '@/lib/recentSignatures';
 import { getActiveSession } from '@/lib/activeSession';
 import { SESSION_KEYS, getSessionItem } from '@/lib/signingSessionStorage';
 import { cleanupBrowserStorage } from '@/lib/browserHistory';
+import { getPaymentDraft } from '@/lib/signingDraft';
 
 /**
  * `/` — matches x-sign-web's real routing: a marketing landing page
@@ -47,7 +48,14 @@ export default function Page() {
     // mismatch on hydration, so a mount effect is the correct pattern here.
     // Also reopen a session whose result was on screen (signed / failed),
     // see lib/activeSession.ts -- the wizard restores it itself.
-    if ((savedId && savedStatus && !TERMINAL_STATUSES.has(savedStatus)) || getActiveSession()) {
+    // ...and a VNeID round whose signer was buying credits (lib/signingDraft.ts),
+    // unless it was left via "back to home" (parked): the home page offers it.
+    const draft = getPaymentDraft();
+    if (
+      (savedId && savedStatus && !TERMINAL_STATUSES.has(savedStatus)) ||
+      getActiveSession() ||
+      (draft && !draft.parked)
+    ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setView('wizard');
     }

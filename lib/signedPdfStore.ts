@@ -13,6 +13,8 @@
  * null and writes are skipped, and callers fall back to the old behaviour.
  */
 
+import { isLiveDraftPdfCode } from './signingDraft';
+
 const DB_NAME = 'kysoqr';
 const DB_VERSION = 1;
 const STORE = 'signedPdfs';
@@ -83,18 +85,25 @@ export async function getSignedPdf(code: string): Promise<Blob | null> {
 /** Deletes every stored PDF whose code is not in `keepCodes` (the recent
  * list plus the session currently on screen), so storage never grows past
  * that. A pending round's original file is stored the same way, under its
- * `pending:<signRequestId>` code. */
+ * `pending:<signRequestId>` code. A VNeID payment draft's file
+ * (lib/signingDraft.ts) is kept until its TTL, whichever tab it belongs to. */
 export async function pruneSignedPdfs(keepCodes: string[]): Promise<void> {
   const keep = new Set(keepCodes);
+  const now = Date.now();
   await withStore('readwrite', (store) => {
     const cursorRequest = store.openKeyCursor();
     cursorRequest.onsuccess = () => {
       const cursor = cursorRequest.result;
       if (!cursor) return;
-      if (!keep.has(String(cursor.key))) store.delete(cursor.key);
+      const code = String(cursor.key);
+      if (!keep.has(code) && !isLiveDraftPdfCode(code, now)) store.delete(cursor.key);
       cursor.continue();
     };
   });
+}
+
+export async function deleteSignedPdf(code: string): Promise<void> {
+  await withStore('readwrite', (store) => store.delete(code));
 }
 
 /** Deletes every stored PDF ("Xoá lịch sử trên máy này"). */

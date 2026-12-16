@@ -211,6 +211,12 @@ export function previewCreditToken(token: string): string {
   return `${value.slice(0, head)}••••`;
 }
 
+/** A lookup refused because VNeID says the certificate is not activated
+ * (409 VNEID_CERT_UNAVAILABLE): the pause before "Check again". The server
+ * sends it as `Retry-After` (lib/vneid/routeSupport.ts); the UI falls back
+ * to it when the header is missing. */
+export const CERT_UNAVAILABLE_RETRY_S = 60;
+
 /** The i18n key for a failed /api/vneid/* or /api/sign/request call. */
 export function vneidErrorKey(error: string | undefined): string {
   switch (error) {
@@ -219,6 +225,8 @@ export function vneidErrorKey(error: string | undefined): string {
       return 'vneid.errors.rateLimited';
     case 'VNEID_PROVIDER_BUSY':
       return 'vneid.errors.providerBusy';
+    case 'VNEID_CERT_UNAVAILABLE':
+      return 'vneid.errors.certUnavailable';
     case 'VNEID_NOT_PERMITTED':
       return 'vneid.errors.notPermitted';
     case 'VNEID_LOOKUP_EXPIRED':

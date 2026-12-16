@@ -82,27 +82,35 @@ export function BusinessComposePanel({
     <div className="flex flex-col gap-3" data-testid="business-compose">
       <label className="flex flex-col gap-1 text-xs font-medium text-text-main">
         {t('business.compose.templateLabel')}
-        <select
-          value={draft.templateKey}
-          disabled={submitting}
-          onChange={(e) => {
-            const key = e.target.value;
-            if (key === draft.templateKey) return;
-            const losesWork =
-              draft.signers.some((s) => s.cccd || s.email.trim()) || fields.length > 0;
-            if (losesWork && !window.confirm(t('business.compose.switchConfirm'))) return;
-            setTouched(new Set());
-            setAttempted(false);
-            onTemplateChange(key);
-          }}
-          className="rounded-lg border border-border-subtle bg-white px-3 py-1.5 text-sm text-text-main shadow-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/30"
-        >
-          {WORKFLOW_TEMPLATES.map((tpl) => (
-            <option key={tpl.key} value={tpl.key}>
-              {t(`business.templates.${tpl.key}`)}
-            </option>
-          ))}
-        </select>
+        {/* Own chevron: the native arrow ignores padding and sits on the edge. */}
+        <span className="relative">
+          <select
+            value={draft.templateKey}
+            disabled={submitting}
+            onChange={(e) => {
+              const key = e.target.value;
+              if (key === draft.templateKey) return;
+              const losesWork =
+                draft.signers.some((s) => s.cccd || s.email.trim()) || fields.length > 0;
+              if (losesWork && !window.confirm(t('business.compose.switchConfirm'))) return;
+              setTouched(new Set());
+              setAttempted(false);
+              onTemplateChange(key);
+            }}
+            className="w-full appearance-none rounded-lg border border-border-subtle bg-white py-1.5 pl-3 pr-9 text-sm text-text-main shadow-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
+          >
+            {WORKFLOW_TEMPLATES.map((tpl) => (
+              <option key={tpl.key} value={tpl.key}>
+                {t(`business.templates.${tpl.key}`)}
+              </option>
+            ))}
+          </select>
+          <Icon
+            icon="lucide:chevron-down"
+            aria-hidden="true"
+            className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted"
+          />
+        </span>
       </label>
 
       <div>

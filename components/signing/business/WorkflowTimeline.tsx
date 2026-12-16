@@ -140,192 +140,198 @@ export function WorkflowTimeline({
 
   return (
     <div className="flex flex-col gap-3">
-      <ol className="flex flex-col">
-        {steps.map((step, index) => {
-          const channel = step.notifyChannel ?? null;
-          const viaCasId = channel === 'CAS_ID';
-          const baseLook = STEP_LOOK[step.status] ?? {
-            icon: '',
-            className: 'bg-gray-100 text-text-muted',
-          };
-          // Waiting in the Cas ID app, not on an emailed link.
-          const look = hideStepStatus
-            ? { icon: '', className: 'bg-gray-100 text-text-muted' }
-            : step.status === 'ACTIVE' && viaCasId
-              ? { ...baseLook, icon: 'lucide:smartphone' }
-              : baseLook;
-          const channelLook = channel ? CHANNEL_LOOK[channel] : undefined;
-          const isCurrent = workflow
-            ? step.order === current && workflow.status === 'RUNNING'
-            : false;
-          const color = colors?.[index];
-          const linkOut =
-            step.status === 'ACTIVE' || step.status === 'LOCKED' || step.status === 'SENT';
-          const tone = STEP_TONE[step.status] ?? 'bg-gray-100 text-text-muted';
-          const method = toStepMethod(step.method);
-          const meta: { icon: string; text: string; key: string }[] = [];
-          if (step.signer) {
-            meta.push({
-              key: 'cccd',
-              icon: 'lucide:id-card',
-              text: t('business.status.signer', { cccd: step.signer }),
-            });
-          }
-          if (linkOut && viaCasId) {
-            meta.push({
-              key: 'casid',
-              icon: 'lucide:smartphone',
-              text: t('business.status.notifiedCasId'),
-            });
-          }
-          if (linkOut && !viaCasId && step.email) {
-            meta.push({
-              key: 'email',
-              icon: 'lucide:mail',
-              text:
-                channel === 'EMAIL'
-                  ? t('business.status.linkSentTo', { email: step.email })
-                  : t('business.status.emailSent', { email: step.email }),
-            });
-          }
-          if (step.signedAt) {
-            meta.push({
-              key: 'signedAt',
-              icon: 'lucide:calendar-check',
-              text: t('business.status.signedAt', {
-                time: formatDateTime(step.signedAt, i18n.language),
-              }),
-            });
-          }
-          return (
-            <li
-              key={step.order}
-              data-step={step.order}
-              className="relative flex gap-3 pb-4 last:pb-0"
-            >
-              {index < steps.length - 1 && (
-                <span
-                  className="absolute bottom-1 left-[13px] top-8 w-px bg-border-subtle"
-                  aria-hidden="true"
-                />
-              )}
-              <span
-                className={`relative z-[1] flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${look.className}`}
-                style={!look.icon && color ? { backgroundColor: color, color: 'white' } : undefined}
+      {steps.length > 0 && (
+        <ol className="flex flex-col">
+          {steps.map((step, index) => {
+            const channel = step.notifyChannel ?? null;
+            const viaCasId = channel === 'CAS_ID';
+            const baseLook = STEP_LOOK[step.status] ?? {
+              icon: '',
+              className: 'bg-gray-100 text-text-muted',
+            };
+            // Waiting in the Cas ID app, not on an emailed link.
+            const look = hideStepStatus
+              ? { icon: '', className: 'bg-gray-100 text-text-muted' }
+              : step.status === 'ACTIVE' && viaCasId
+                ? { ...baseLook, icon: 'lucide:smartphone' }
+                : baseLook;
+            const channelLook = channel ? CHANNEL_LOOK[channel] : undefined;
+            const isCurrent = workflow
+              ? step.order === current && workflow.status === 'RUNNING'
+              : false;
+            const color = colors?.[index];
+            const linkOut =
+              step.status === 'ACTIVE' || step.status === 'LOCKED' || step.status === 'SENT';
+            const tone = STEP_TONE[step.status] ?? 'bg-gray-100 text-text-muted';
+            const method = toStepMethod(step.method);
+            const meta: { icon: string; text: string; key: string }[] = [];
+            if (step.signer) {
+              meta.push({
+                key: 'cccd',
+                icon: 'lucide:id-card',
+                text: t('business.status.signer', { cccd: step.signer }),
+              });
+            }
+            if (linkOut && viaCasId) {
+              meta.push({
+                key: 'casid',
+                icon: 'lucide:smartphone',
+                text: t('business.status.notifiedCasId'),
+              });
+            }
+            if (linkOut && !viaCasId && step.email) {
+              meta.push({
+                key: 'email',
+                icon: 'lucide:mail',
+                text:
+                  channel === 'EMAIL'
+                    ? t('business.status.linkSentTo', { email: step.email })
+                    : t('business.status.emailSent', { email: step.email }),
+              });
+            }
+            if (step.signedAt) {
+              meta.push({
+                key: 'signedAt',
+                icon: 'lucide:calendar-check',
+                text: t('business.status.signedAt', {
+                  time: formatDateTime(step.signedAt, i18n.language),
+                }),
+              });
+            }
+            return (
+              <li
+                key={step.order}
+                data-step={step.order}
+                className="relative flex gap-3 pb-4 last:pb-0"
               >
-                {look.icon ? <Icon icon={look.icon} className="h-4 w-4" /> : step.order}
-              </span>
-              <div className={`min-w-0 flex-1 pt-0.5 text-xs ${isCurrent ? 'font-medium' : ''}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold text-text-main">
-                    {color && (
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: color }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="truncate">
-                      {step.role || t('business.compose.stepBadge', { n: step.order })}
-                    </span>
-                  </span>
-                  {!hideStepStatus && (
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}
-                    >
-                      {t(stepStatusKey(step.status, channel))}
-                    </span>
-                  )}
-                </div>
-
-                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-text-secondary">
-                  <SignerMethodLogo method={method} className="h-3.5 w-3.5" />
-                  {t(`business.method.${method}`)}
-                  {channelLook && (
-                    <span
-                      data-channel={channel}
-                      className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[10.5px] font-semibold ${
-                        viaCasId ? 'bg-surface-soft text-primary-strong' : 'bg-sky-50 text-sky-700'
-                      }`}
-                    >
-                      <Icon icon={channelLook.icon} className="h-3 w-3" aria-hidden="true" />
-                      {t(channelLook.label)}
-                    </span>
-                  )}
-                </p>
-
-                {meta.length > 0 && (
-                  <ul className="mt-1.5 flex flex-col gap-1 text-[11px] text-text-secondary">
-                    {meta.map((item) => (
-                      <li key={item.key} className="flex items-center gap-1.5">
-                        <Icon
-                          icon={item.icon}
-                          className="h-3.5 w-3.5 shrink-0 text-text-muted"
+                {index < steps.length - 1 && (
+                  <span
+                    className="absolute bottom-1 left-[13px] top-8 w-px bg-border-subtle"
+                    aria-hidden="true"
+                  />
+                )}
+                <span
+                  className={`relative z-[1] flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${look.className}`}
+                  style={
+                    !look.icon && color ? { backgroundColor: color, color: 'white' } : undefined
+                  }
+                >
+                  {look.icon ? <Icon icon={look.icon} className="h-4 w-4" /> : step.order}
+                </span>
+                <div className={`min-w-0 flex-1 pt-0.5 text-xs ${isCurrent ? 'font-medium' : ''}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold text-text-main">
+                      {color && (
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: color }}
                           aria-hidden="true"
                         />
-                        <span className="min-w-0 break-words">{item.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                      )}
+                      <span className="truncate">
+                        {step.role || t('business.compose.stepBadge', { n: step.order })}
+                      </span>
+                    </span>
+                    {!hideStepStatus && (
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}
+                      >
+                        {t(stepStatusKey(step.status, channel))}
+                      </span>
+                    )}
+                  </div>
 
-                {step.rejectReason && (
-                  <p className="mt-2 rounded-lg bg-error-bg px-2.5 py-1.5 text-[11px] text-error-text">
-                    {t('business.status.rejectReason', { reason: step.rejectReason })}
+                  <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-text-secondary">
+                    <SignerMethodLogo method={method} className="h-3.5 w-3.5" />
+                    {t(`business.method.${method}`)}
+                    {channelLook && (
+                      <span
+                        data-channel={channel}
+                        className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[10.5px] font-semibold ${
+                          viaCasId
+                            ? 'bg-surface-soft text-primary-strong'
+                            : 'bg-sky-50 text-sky-700'
+                        }`}
+                      >
+                        <Icon icon={channelLook.icon} className="h-3 w-3" aria-hidden="true" />
+                        {t(channelLook.label)}
+                      </span>
+                    )}
                   </p>
-                )}
-                {isCurrent && step.status === 'LOCKED' && (
-                  <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-error-bg px-2.5 py-1.5 text-[11px] text-error-text">
-                    <Icon
-                      icon="lucide:shield-alert"
-                      className="mt-px h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    {t('business.status.lockedHint')}
-                  </p>
-                )}
-                {isCurrent &&
-                  onAction &&
-                  !viaCasId &&
-                  (workflow?.canUnlockLink || workflow?.canNewLink) && (
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      {workflow?.canUnlockLink && (
-                        <button
-                          type="button"
-                          disabled={busy !== null}
-                          onClick={() => onAction('UNLOCK_LINK')}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-primary/90 disabled:opacity-60"
-                        >
-                          {busy === 'UNLOCK_LINK' ? (
-                            <ButtonSpinner />
-                          ) : (
-                            <Icon icon="lucide:lock-open" className="h-3.5 w-3.5" />
-                          )}
-                          {t('business.status.unlock')}
-                        </button>
-                      )}
-                      {workflow?.canNewLink && (
-                        <button
-                          type="button"
-                          disabled={busy !== null}
-                          onClick={() => onAction('NEW_LINK')}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-white px-3.5 py-1.5 text-xs font-semibold text-primary-strong hover:bg-surface-soft disabled:opacity-60"
-                        >
-                          {busy === 'NEW_LINK' ? (
-                            <ButtonSpinner />
-                          ) : (
-                            <Icon icon="lucide:send" className="h-3.5 w-3.5" />
-                          )}
-                          {t('business.status.newLink')}
-                        </button>
-                      )}
-                    </div>
+
+                  {meta.length > 0 && (
+                    <ul className="mt-1.5 flex flex-col gap-1 text-[11px] text-text-secondary">
+                      {meta.map((item) => (
+                        <li key={item.key} className="flex items-center gap-1.5">
+                          <Icon
+                            icon={item.icon}
+                            className="h-3.5 w-3.5 shrink-0 text-text-muted"
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 break-words">{item.text}</span>
+                        </li>
+                      ))}
+                    </ul>
                   )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
+
+                  {step.rejectReason && (
+                    <p className="mt-2 rounded-lg bg-error-bg px-2.5 py-1.5 text-[11px] text-error-text">
+                      {t('business.status.rejectReason', { reason: step.rejectReason })}
+                    </p>
+                  )}
+                  {isCurrent && step.status === 'LOCKED' && (
+                    <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-error-bg px-2.5 py-1.5 text-[11px] text-error-text">
+                      <Icon
+                        icon="lucide:shield-alert"
+                        className="mt-px h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      {t('business.status.lockedHint')}
+                    </p>
+                  )}
+                  {isCurrent &&
+                    onAction &&
+                    !viaCasId &&
+                    (workflow?.canUnlockLink || workflow?.canNewLink) && (
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {workflow?.canUnlockLink && (
+                          <button
+                            type="button"
+                            disabled={busy !== null}
+                            onClick={() => onAction('UNLOCK_LINK')}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-primary/90 disabled:opacity-60"
+                          >
+                            {busy === 'UNLOCK_LINK' ? (
+                              <ButtonSpinner />
+                            ) : (
+                              <Icon icon="lucide:lock-open" className="h-3.5 w-3.5" />
+                            )}
+                            {t('business.status.unlock')}
+                          </button>
+                        )}
+                        {workflow?.canNewLink && (
+                          <button
+                            type="button"
+                            disabled={busy !== null}
+                            onClick={() => onAction('NEW_LINK')}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-primary bg-white px-3.5 py-1.5 text-xs font-semibold text-primary-strong hover:bg-surface-soft disabled:opacity-60"
+                          >
+                            {busy === 'NEW_LINK' ? (
+                              <ButtonSpinner />
+                            ) : (
+                              <Icon icon="lucide:send" className="h-3.5 w-3.5" />
+                            )}
+                            {t('business.status.newLink')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
       {/* "A new link was emailed." etc. only while the workflow still runs: once it
           ended (signed, declined, cancelled, expired) it no longer applies. */}

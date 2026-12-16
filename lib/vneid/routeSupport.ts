@@ -3,6 +3,7 @@ import type { CasProvider } from '../cas/CasProvider';
 import { getCasProvider } from '../cas/getCasProvider';
 import { casErrorDetail } from '../casErrorDetail';
 import { isTimeoutError } from '../fetchWithTimeout';
+import { CERT_UNAVAILABLE_RETRY_S } from './client';
 
 /**
  * Shared plumbing for the VNeID routes (`app/api/vneid/**`, `/api/sign/action`,
@@ -125,9 +126,38 @@ export function casErrorCode(error: unknown): string | undefined {
   return error instanceof CasESignError ? error.errorCode : undefined;
 }
 
-export function logCasError(tag: string, error: unknown): void {
+/**
+ * For the certificate lookup routes: VNeID refused the lookup because the
+ * citizen's certificate is not activated yet (CAS answers 400
+ * `E_SIGN_VNEID_CERT_NOT_ACTIVATED`, VNeID status 4030) → 409
+ * VNEID_CERT_UNAVAILABLE with `Retry-After: CERT_UNAVAILABLE_RETRY_S`:
+ * the user's state, not an outage, and retrying at once only spams VNeID.
+ * null for any other error.
+ *
+ * lib/openapi.test.ts counts a route calling `certUnavailableResponse(` as
+ * able to return VNEID_CERT_UNAVAILABLE.
+ */
+export function certUnavailableResponse(
+  error: unknown,
+  provider: CasProvider,
+  tag: string
+): Response | null {
+  if (!provider.isCertNotActivatedError(error)) return null;
+  logCasError(tag, error, 'warn');
+  return jsonError(
+    409,
+    'VNEID_CERT_UNAVAILABLE',
+    'Bạn có chứng thư số chưa kích hoạt, vui lòng kích hoạt chứng thư số trên VNeID.',
+    { detail: casErrorDetail(error) },
+    { 'Retry-After': String(CERT_UNAVAILABLE_RETRY_S) }
+  );
+}
+
+/** Logs a failed CAS call; `warn` for an expected user-side state. */
+export function logCasError(tag: string, error: unknown, level: 'error' | 'warn' = 'error'): void {
+  const log = level === 'warn' ? console.warn : console.error;
   if (error instanceof CasESignError) {
-    console.error(`[${tag}] CAS call failed`, {
+    log(`[${tag}] CAS call failed`, {
       status: error.status,
       errorCode: error.errorCode,
       errorType: error.errorType,
@@ -136,10 +166,7 @@ export function logCasError(tag: string, error: unknown): void {
     });
     return;
   }
-  console.error(
-    `[${tag}] CAS call failed`,
-    sanitizeLogText(error instanceof Error ? error.message : String(error))
-  );
+  log(`[${tag}] CAS call failed`, sanitizeLogText(error instanceof Error ? error.message : String(error)));
 }
 
 /**

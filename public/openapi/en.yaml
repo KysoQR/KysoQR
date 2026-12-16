@@ -838,12 +838,19 @@ paths:
                 $ref: '#/components/schemas/ApiError'
           x-error-codes: [SIGN_LINK_INVALID]
         '409':
-          description: "The link isn't in signing mode (`mode = DOWNLOAD`): the step is signed or the workflow is done."
+          description: |
+            The step can't be signed now:
+            - `SIGN_LINK_NOT_SIGNABLE`: the link isn't in signing mode (`mode = DOWNLOAD`), the step is signed or the workflow is done;
+            - `ACTION_NOT_ALLOWED`: CAS refused the lookup for this step (`E_SIGN_ACTION_NOT_ALLOWED`): not this signer's turn yet, already signed, or a send still in progress;
+            - `VNEID_CERT_UNAVAILABLE`: the signer has a VNeID certificate that isn't activated yet (CAS `E_SIGN_VNEID_CERT_NOT_ACTIVATED`). Activate it in the VNeID app, then retry after `Retry-After` (60 s).
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
-          x-error-codes: [SIGN_LINK_NOT_SIGNABLE]
+          x-error-codes: [SIGN_LINK_NOT_SIGNABLE, ACTION_NOT_ALLOWED, VNEID_CERT_UNAVAILABLE]
         '410':
           description: "The link has expired."
           content:
@@ -1621,6 +1628,16 @@ paths:
           $ref: '#/components/responses/VneidCreditAccessDenied'
         '402':
           $ref: '#/components/responses/VneidCreditRequired'
+        '409':
+          description: "The CCCD has a VNeID certificate that isn't activated yet (CAS `E_SIGN_VNEID_CERT_NOT_ACTIVATED`). Activate it in the VNeID app, then retry after `Retry-After` (60 s): retrying sooner only gets the same answer."
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+          x-error-codes: [VNEID_CERT_UNAVAILABLE]
         '429':
           $ref: '#/components/responses/TooManyRequestsCas'
         '500':
