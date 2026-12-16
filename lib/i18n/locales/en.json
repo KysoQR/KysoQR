@@ -857,7 +857,7 @@
       "validity": "{{days}} days from purchase",
       "total": "Total",
       "noteLabel": "Note:",
-      "note": "Credits are tied to this citizen ID; unused ones stay available for 90 days from purchase.",
+      "note": "Credits are tied to this citizen ID; unused ones stay available for {{days}} days from purchase.",
       "invoiceToggle": "I need a VAT invoice",
       "invoice": {
         "buyerName": "Buyer's full name",

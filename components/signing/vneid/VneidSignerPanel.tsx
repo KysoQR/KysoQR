@@ -116,9 +116,10 @@ export function VneidSignerPanel({
     };
   }, []);
   const copySavedToken = async () => {
-    if (!cachedToken) return;
+    // No Clipboard API (plain HTTP, some in-app browsers): don't claim "Copied".
+    if (!cachedToken || !navigator.clipboard) return;
     try {
-      await navigator.clipboard?.writeText(cachedToken);
+      await navigator.clipboard.writeText(cachedToken);
       setTokenCopied(true);
       if (tokenCopiedTimerRef.current !== null) window.clearTimeout(tokenCopiedTimerRef.current);
       tokenCopiedTimerRef.current = window.setTimeout(() => setTokenCopied(false), 2000);
@@ -151,6 +152,27 @@ export function VneidSignerPanel({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage read
     setPendingOrderWaiting(isCompleteCccd(cccd) && !paymentOpen && getPendingOrderFor(cccd) !== null);
   }, [cccd, paymentOpen]);
+  /** The open payment dialog says leaving now would lose something
+   * (VneidPaymentDialog's `onLeaveGuardChange`). */
+  const [dialogGuard, setDialogGuard] = useState(false);
+  // An unpaid order (dialog open or closed), or a paid one whose token the
+  // dialog shows but is not ticked as saved: the browser asks before the tab
+  // is closed or left. A reload comes back (lib/signingDraft.ts); a closed
+  // tab loses this tab's draft and the CCCD the order was made for.
+  const leaveGuard = paymentOpen ? dialogGuard : pendingOrderWaiting;
+  useEffect(() => {
+    if (!leaveGuard) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      // Dialog closed: `pendingOrderWaiting` is only re-read on CCCD / dialog
+      // changes, so drop a stale prompt if the order is gone meanwhile
+      // ("Clear history" in another tab, past its deadline).
+      if (!paymentOpen && getPendingOrderFor(cccdRef.current) === null) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [leaveGuard, paymentOpen]);
   const onDraftChangeRef = useRef(onDraftChange);
   useEffect(() => {
     onDraftChangeRef.current = onDraftChange;
@@ -287,8 +309,9 @@ export function VneidSignerPanel({
   };
 
   /** Credits check + certificate lookup; `openNext` then opens what comes
-   * next (payment dialog or certificate picker). `keepReady` keeps the current
-   * ready card/picker mounted while refreshing the list. */
+   * next (payment dialog or certificate picker). `keepReady` keeps what is
+   * on screen (ready card/picker, or the no-certificate notice and its popup)
+   * mounted while refreshing. */
   const runCheck = async (openNext = true, explicitToken?: string, keepReady = false) => {
     if (!complete || checking || refreshingCerts || !checkLock.start()) return;
     try {
@@ -730,11 +753,13 @@ export function VneidSignerPanel({
       )}
 
       {check.kind === 'noCert' && (
+        // keepReady: the check stays `noCert` while it runs, so this stays
+        // mounted -- its popup and the guide's step survive "Check again".
         <VneidNoCertificate
           recheckAt={check.recheckAt}
           notActivated={check.notActivated}
-          checking={checking}
-          onRecheck={() => void runCheck(canSign)}
+          checking={refreshingCerts}
+          onRecheck={() => void runCheck(canSign, undefined, true)}
         />
       )}
 
@@ -750,7 +775,8 @@ export function VneidSignerPanel({
       {/* From the start, not only after a failed press: the box is easy to miss. */}
       {!canSign && (
         <p
-          role="alert"
+          // status, not alert: shown from the start, before the user did anything.
+          role="status"
           data-testid="vneid-no-field"
           className="flex items-start gap-1.5 rounded-md border border-error-border bg-error-bg px-3 py-2 text-xs text-error-text"
         >
@@ -778,6 +804,7 @@ export function VneidSignerPanel({
           pricing={pricing}
           initialPaid={recoveredPaid}
           onPaid={handlePaid}
+          onLeaveGuardChange={setDialogGuard}
           onClose={() => {
             setPaymentOpen(false);
             setRecoveredPaid(null);

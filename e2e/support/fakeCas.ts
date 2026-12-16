@@ -558,6 +558,11 @@ export function paymentDialog(page: Page) {
   return page.getByRole('dialog', { name: 'Mua lượt ký VNeID' });
 }
 
+/** The "no certificate on VNeID" popup, with the registration guide. */
+export function noCertDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'Bạn chưa có chứng thư số trên VNeID.' });
+}
+
 /** From a checked CCCD with a certificate: pick the default one and send.
  * The picker opens by itself once the check finds a credit + certificate. */
 export async function sendToVneid(page: Page) {

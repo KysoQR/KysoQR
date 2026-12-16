@@ -58,7 +58,11 @@ export const GUIDES: Record<GuideKey, GuideDefinition> = {
       { phase: 'open', image: 15, highlights: [box(3.5, 23.1, 93.2, 4.5)] },
       { phase: 'pick', image: 16, highlights: [box(2.2, 15.3, 96.0, 23.5)] },
       { phase: 'share', image: 8, highlights: [] },
-      { phase: 'share', image: 9, highlights: [box(3.5, 80.8, 93.0, 8.6), box(3.3, 92.0, 93.5, 5.2)] },
+      {
+        phase: 'share',
+        image: 9,
+        highlights: [box(3.5, 80.8, 93.0, 8.6), box(3.3, 92.0, 93.5, 5.2)],
+      },
       { phase: 'activate', image: 13, highlights: [box(3.3, 89.4, 93.5, 5.3)] },
       { phase: 'activate', image: 14, highlights: [] },
     ],

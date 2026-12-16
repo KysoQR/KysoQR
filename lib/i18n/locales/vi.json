@@ -855,7 +855,7 @@
       "validity": "{{days}} ngày kể từ ngày mua",
       "total": "Tổng tiền",
       "noteLabel": "Lưu ý:",
-      "note": "Lượt ký sẽ được gắn với CCCD này, bạn có thể dùng lại trong 90 ngày kể từ ngày mua nếu chưa ký hết.",
+      "note": "Lượt ký sẽ được gắn với CCCD này, bạn có thể dùng lại trong {{days}} ngày kể từ ngày mua nếu chưa ký hết.",
       "invoiceToggle": "Cần xuất hoá đơn VAT",
       "invoice": {
         "buyerName": "Họ tên người mua",

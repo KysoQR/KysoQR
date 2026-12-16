@@ -16,7 +16,13 @@ const CCCD = '001234567890';
 const inMin = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
 
 const respond = (status: number, body: unknown) =>
-  vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+  vi.fn(
+    async () =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      })
+  );
 
 beforeEach(() => {
   (globalThis as { window?: unknown }).window = {
@@ -52,7 +58,10 @@ describe('checkDraftOrder', () => {
     savePendingOrder({ orderId: 'ord-1', expiredAt: inMin(5) }, CCCD);
     vi.stubGlobal('fetch', respond(200, { order: { orderId: 'ord-1', status: 'PENDING' } }));
     expect(await checkDraftOrder(CCCD)).toBe('waiting');
-    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new Error('offline'))));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Promise.reject(new Error('offline')))
+    );
     expect(await checkDraftOrder(CCCD)).toBe('waiting');
     expect(getPendingOrder()?.orderId).toBe('ord-1');
   });

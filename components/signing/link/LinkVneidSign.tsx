@@ -693,7 +693,7 @@ export function LinkVneidSign({
                   ? t('vneid.waiting.sending')
                   : t('signStatus.pending')
             }
-              onShowGuide={guideOpen || !inFlight ? null : () => setGuideOpen(true)}
+            onShowGuide={guideOpen || !inFlight ? null : () => setGuideOpen(true)}
           />
           {pollBudget.exhausted && (
             <PollStatusNotice

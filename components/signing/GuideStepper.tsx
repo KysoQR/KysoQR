@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { GUIDES, guideImageSrc, guidePhases, type GuideKey } from '@/lib/guides/steps';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 
 /** Horizontal finger travel (px) that counts as a swipe. */
 const SWIPE_PX = 40;
@@ -220,9 +221,7 @@ export function GuideStepperDialog({ guide, onClose }: { guide: GuideKey; onClos
   const { t } = useTranslation();
   const { index, total, go, swipe, onArrowKey } = useGuideSteps(guide);
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
+  const trapTab = useDialogFocus(dialogRef);
 
   const steps = GUIDES[guide].steps;
   const phases = guidePhases(guide);
@@ -244,6 +243,7 @@ export function GuideStepperDialog({ guide, onClose }: { guide: GuideKey; onClos
           onClose();
           return;
         }
+        trapTab(e);
         onArrowKey(e);
       }}
       onClick={(e) => {

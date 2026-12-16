@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { formatCountdown } from '@/lib/vneid/client';
 import { useCountdown } from './useCountdown';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import { GuideStepperInline } from '../GuideStepper';
 
 /** "Check again" -- with its countdown until it unlocks. */
@@ -128,9 +129,7 @@ function NoCertificateDialog({
   const texts = notActivated ? 'vneid.notActivated' : 'vneid.noCert';
   const dialogTitle = t(notActivated ? 'vneid.notActivated.dialogTitle' : 'vneid.noCert.title');
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
+  const trapTab = useDialogFocus(dialogRef);
 
   return createPortal(
     <div
@@ -142,6 +141,7 @@ function NoCertificateDialog({
       tabIndex={-1}
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
+        else trapTab(e);
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -170,7 +170,9 @@ function NoCertificateDialog({
         </div>
 
         <div className="flex flex-col overflow-y-auto overscroll-contain px-5 py-4 text-sm sm:grid sm:grid-cols-[260px_auto] sm:items-center sm:gap-6">
+          {/* key: the two guides differ in length, so switching starts at step 1. */}
           <GuideStepperInline
+            key={notActivated ? 'vneidActivate' : 'vneidRegister'}
             guide={notActivated ? 'vneidActivate' : 'vneidRegister'}
             phoneClassName="w-[clamp(180px,calc((92vh-300px)*0.45),300px)]"
             className="order-last mt-4 sm:mt-0"

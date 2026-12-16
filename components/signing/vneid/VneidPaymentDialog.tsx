@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import QR from '@/components/QR';
+import TextField from '@/components/TextField';
 import { QRErrorBoundary } from '@/components/signing/QRErrorBoundary';
 import { ButtonSpinner, InlineSpinner } from '@/components/signing/Spinners';
 import type { CreditOrder, CreditOrderInvoice, CreditPricing } from '@/lib/cas/CasProvider';
@@ -86,7 +87,9 @@ type State =
 /** The only packages on sale; no custom quantity. */
 const PRESET_QUANTITIES = [3, 5, 10] as const;
 
-/** Credits can be used for this long after the purchase (shown to the buyer). */
+/** Credits can be used for this long after the purchase (shown to the buyer:
+ * the summary row and the note both read it). CAS's pricing carries no
+ * validity, so this is the one place to change it. */
 const CREDIT_VALIDITY_DAYS = 90;
 
 type TokenState =
@@ -110,6 +113,11 @@ type TokenState =
  * The order is remembered (lib/vneid/pendingOrder.ts), so closing this or
  * reloading and pressing the Buy credits button again for the same CCCD reopens it
  * instead of creating a second one.
+ *
+ * `onLeaveGuardChange` tells the parent whether leaving the tab now would
+ * lose something (an unpaid order, or a paid one whose token is not saved
+ * yet); the parent owns the `beforeunload` prompt, so it also covers the
+ * dialog being closed.
  */
 export function VneidPaymentDialog({
   cccd,
@@ -117,12 +125,14 @@ export function VneidPaymentDialog({
   initialPaid = null,
   onPaid,
   onClose,
+  onLeaveGuardChange,
 }: {
   cccd: string;
   pricing: CreditPricing | null;
   initialPaid?: { order: CreditOrder; token: string } | null;
   onPaid: (token: string) => void;
   onClose: () => void;
+  onLeaveGuardChange?: (guard: boolean) => void;
 }) {
   const { t } = useTranslation();
   const minQuantity = Math.max(1, pricing?.minQuantity ?? 1);
@@ -274,20 +284,27 @@ export function VneidPaymentDialog({
     };
   }, [orderId, settled, pollOnce, takePoll]);
 
-  // Waiting for the payment, or paid but its token not saved yet: the
-  // browser asks before the tab is closed or left. A reload comes back here
-  // anyway (lib/signingDraft.ts), but a closed tab loses this tab's draft
-  // and the CCCD the order was made for.
-  const paidTokenPending = order?.status === 'PAID' && tokenState.kind !== 'ready';
+  /** "I have saved my token" ticked, for this order only: a new order starts unticked. */
+  const [tokenSavedFor, setTokenSavedFor] = useState<string | null>(null);
+  const tokenSaved = orderId !== null && tokenSavedFor === orderId;
+
+  // Waiting for the payment, or paid but its token not on screen and ticked
+  // as saved yet: the parent (VneidSignerPanel) has the browser ask before
+  // the tab is closed or left. A reload comes back here anyway
+  // (lib/signingDraft.ts), but a closed tab loses this tab's draft and the
+  // CCCD the order was made for. EXPIRED / CANCELLED / UNDERPAID: nothing to lose.
+  const leaveGuard =
+    state.kind === 'resuming' ||
+    (order !== null &&
+      (!settled || (order.status === 'PAID' && !(tokenState.kind === 'ready' && tokenSaved))));
+  const onLeaveGuardChangeRef = useRef(onLeaveGuardChange);
   useEffect(() => {
-    if (!orderId || (settled && !paidTokenPending)) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [orderId, settled, paidTokenPending]);
+    onLeaveGuardChangeRef.current = onLeaveGuardChange;
+  });
+  useEffect(() => {
+    onLeaveGuardChangeRef.current?.(leaveGuard);
+    return () => onLeaveGuardChangeRef.current?.(false);
+  }, [leaveGuard]);
 
   // Paid: fetch the creditAccessToken for this CCCD and cache it for 3 days.
   const paidOrderId = order?.status === 'PAID' ? order.orderId : null;
@@ -541,7 +558,7 @@ export function VneidPaymentDialog({
                   <span className="font-semibold text-text-main">
                     {t('vneid.payment.noteLabel')}
                   </span>{' '}
-                  {t('vneid.payment.note')}
+                  {t('vneid.payment.note', { days: CREDIT_VALIDITY_DAYS })}
                 </span>
               </p>
 
@@ -557,46 +574,27 @@ export function VneidPaymentDialog({
               </label>
               {invoiceOpen && (
                 <div className="grid grid-cols-1 gap-x-2 gap-y-2 rounded-xl border border-border-subtle bg-gray-50 p-3 sm:grid-cols-2">
-                  {INVOICE_LAYOUT.map(({ key, wide }) => {
-                    const id = `vneid-invoice-${key}`;
-                    const error = errors[key] ? t(errors[key]) : null;
-                    return (
-                      <div key={key} className={wide ? 'sm:col-span-2' : ''}>
-                        <label htmlFor={id} className="mb-0.5 block text-[11px] font-medium text-text-secondary">
-                          {t(`vneid.payment.invoice.${key}`)}
-                        </label>
-                        <input
-                          id={id}
-                          value={invoice[key]}
-                          onChange={(e) => {
-                            const next = e.target.value;
-                            setInvoice((current) => ({ ...current, [key]: next }));
-                          }}
-                          placeholder={t(`vneid.payment.invoice.placeholders.${key}`)}
-                          inputMode={
-                            key === 'buyerTaxCode' || key === 'buyerPhone'
-                              ? 'numeric'
-                              : key === 'buyerEmail'
-                                ? 'email'
-                                : undefined
-                          }
-                          disabled={state.kind === 'creating'}
-                          aria-invalid={error ? true : undefined}
-                          aria-describedby={error ? `${id}-error` : undefined}
-                          className={`h-8 w-full rounded-md border bg-white px-2.5 text-xs text-text-main outline-none focus:ring-2 disabled:bg-gray-50 ${
-                            error
-                              ? 'border-error-border focus:border-error-text focus:ring-error-text/30'
-                              : 'border-border-subtle focus:border-primary focus:ring-primary/30'
-                          }`}
-                        />
-                        {error && (
-                          <p id={`${id}-error`} className="mt-0.5 text-[11px] text-error-text">
-                            {error}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
+                  {INVOICE_LAYOUT.map(({ key, wide }) => (
+                    <div key={key} className={wide ? 'sm:col-span-2' : ''}>
+                      <TextField
+                        compact
+                        id={`vneid-invoice-${key}`}
+                        label={t(`vneid.payment.invoice.${key}`)}
+                        placeholder={t(`vneid.payment.invoice.placeholders.${key}`)}
+                        value={invoice[key]}
+                        onChange={(next) => setInvoice((current) => ({ ...current, [key]: next }))}
+                        inputMode={
+                          key === 'buyerTaxCode' || key === 'buyerPhone'
+                            ? 'numeric'
+                            : key === 'buyerEmail'
+                              ? 'email'
+                              : undefined
+                        }
+                        disabled={state.kind === 'creating'}
+                        error={errors[key] ? t(errors[key]) : null}
+                      />
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -716,6 +714,8 @@ export function VneidPaymentDialog({
               order={order}
               cccd={cccd}
               tokenState={tokenState}
+              tokenSaved={tokenSaved}
+              onTokenSavedChange={(saved) => setTokenSavedFor(saved ? order.orderId : null)}
               onRetryToken={() => {
                 setTokenState({ kind: 'idle' });
                 setTokenFetchNonce((n) => n + 1);
@@ -736,6 +736,8 @@ function SettledOrder({
   order,
   cccd,
   tokenState,
+  tokenSaved,
+  onTokenSavedChange,
   onRetryToken,
   onContinue,
   onStartOver,
@@ -744,6 +746,9 @@ function SettledOrder({
   order: CreditOrder;
   cccd: string;
   tokenState: TokenState;
+  /** "I have saved my token" ticked: only then "Continue signing" (and leaving without a prompt). */
+  tokenSaved: boolean;
+  onTokenSavedChange: (saved: boolean) => void;
   onRetryToken: () => void;
   onContinue: (token: string) => void;
   onStartOver: () => void;
@@ -751,8 +756,6 @@ function SettledOrder({
 }) {
   const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState(false);
-  /** "I have saved my token" ticked: only then "Continue signing". */
-  const [tokenSavedConfirmed, setTokenSavedConfirmed] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   useEffect(() => {
     return () => {
@@ -766,9 +769,10 @@ function SettledOrder({
       : null;
 
   const copyToken = async () => {
-    if (!readyToken) return;
+    // No Clipboard API (plain HTTP, some in-app browsers): don't claim "Copied".
+    if (!readyToken || !navigator.clipboard) return;
     try {
-      await navigator.clipboard?.writeText(readyToken);
+      await navigator.clipboard.writeText(readyToken);
       setCopied(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
@@ -892,8 +896,8 @@ function SettledOrder({
                 <input
                   type="checkbox"
                   data-testid="vneid-token-saved-confirm"
-                  checked={tokenSavedConfirmed}
-                  onChange={(e) => setTokenSavedConfirmed(e.target.checked)}
+                  checked={tokenSaved}
+                  onChange={(e) => onTokenSavedChange(e.target.checked)}
                   className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-primary"
                 />
                 <span>{t('vneid.payment.tokenSavedConfirm')}</span>
@@ -924,9 +928,9 @@ function SettledOrder({
         {order.status === 'PAID' ? (
           <button
             type="button"
-            disabled={!readyToken || !tokenSavedConfirmed}
+            disabled={!readyToken || !tokenSaved}
             onClick={() => {
-              if (readyToken && tokenSavedConfirmed) onContinue(readyToken);
+              if (readyToken && tokenSaved) onContinue(readyToken);
             }}
             className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
