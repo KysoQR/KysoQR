@@ -604,8 +604,11 @@ export function SigningWizard({
 
     // Reload while buying VNeID credits (no signing request yet): the
     // document, its boxes and the CCCD come back, and the payment dialog
-    // reopens on the order still waiting (lib/signingDraft.ts).
-    const draft = initialFile || initialReview ? null : getPaymentDraft();
+    // reopens on the order still waiting (lib/signingDraft.ts). A parked
+    // draft ("back to home") waits for its chip on the home page, which
+    // unparks it before opening the wizard.
+    const stored = initialFile || initialReview ? null : getPaymentDraft();
+    const draft = stored && !stored.parked ? stored : null;
     if (draft) {
       void getSignedPdf(draft.pdfCode).then((blob) => {
         draftRestoringRef.current = false;
@@ -1623,8 +1626,9 @@ export function SigningWizard({
   const resetFlow = () => {
     // A waiting round stays on the home page's recent list (resumable from
     // there); only the on-screen session is forgotten.
-    // A VNeID payment draft (lib/signingDraft.ts) is kept: the home page
-    // offers it back ("Awaiting payment").
+    // A VNeID payment draft (lib/signingDraft.ts) is kept, parked: the home
+    // page offers it back ("Awaiting payment") and a reload stays there.
+    updatePaymentDraft({ parked: true });
     clearPersistedSession();
     clearActiveSession();
     setFailedNoticeOpen(false);

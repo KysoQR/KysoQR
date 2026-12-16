@@ -14,8 +14,9 @@ import { SESSION_KEYS } from './signingSessionStorage';
  *   DRAFT_TTL_MS from then (`pruneSignedPdfs` keeps it that long) -- long
  *   enough for a 15-minute payment code.
  *
- * Dropped once the round is sent, or the file / method changes, or on
- * "back to home". Every helper is best-effort and never throws.
+ * Dropped once the round is sent, or the file / method changes. "Back to
+ * home" parks it: the home page offers it, only a click resumes it. Every
+ * helper is best-effort and never throws.
  */
 
 export const DRAFT_PDF_PREFIX = 'draft:';
@@ -31,6 +32,9 @@ export interface PaymentDraft {
   cccd: string;
   /** The payment dialog was open: reopen it on restore. */
   paymentOpen: boolean;
+  /** Left via "back to home": the home page offers it (chip) and a reload
+   * there stays on the home page; only a click on the chip resumes it. */
+  parked?: boolean;
 }
 
 function session(): Storage | null {
@@ -42,7 +46,9 @@ function session(): Storage | null {
 }
 
 export function newDraftPdfCode(now = Date.now()): string {
-  return `${DRAFT_PDF_PREFIX}${now}-${Math.random().toString(36).slice(2, 10)}`;
+  // padEnd: Math.random() can stringify short ("0.5" → "i", 0 → ""), and an
+  // empty suffix would fail isLiveDraftPdfCode.
+  return `${DRAFT_PDF_PREFIX}${now}-${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`;
 }
 
 /** A draft PDF code still within its TTL (another tab's draft included). */
@@ -76,6 +82,7 @@ export function getPaymentDraft(now = Date.now()): PaymentDraft | null {
       signatureFields: Array.isArray(v.signatureFields) ? v.signatureFields : [],
       cccd: v.cccd,
       paymentOpen: v.paymentOpen === true,
+      parked: v.parked === true,
     };
   } catch {
     return null;
@@ -90,9 +97,10 @@ export function savePaymentDraft(draft: PaymentDraft): void {
   }
 }
 
-/** Updates the stored draft, if any (the boxes moved, the dialog closed...). */
+/** Updates the stored draft, if any (the boxes moved, the dialog closed,
+ * parked on "back to home"...). */
 export function updatePaymentDraft(
-  patch: Partial<Pick<PaymentDraft, 'signatureFields' | 'cccd' | 'paymentOpen'>>,
+  patch: Partial<Pick<PaymentDraft, 'signatureFields' | 'cccd' | 'paymentOpen' | 'parked'>>,
   now = Date.now()
 ): void {
   const current = getPaymentDraft(now);

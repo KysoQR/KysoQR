@@ -48,11 +48,13 @@ export default function Page() {
     // mismatch on hydration, so a mount effect is the correct pattern here.
     // Also reopen a session whose result was on screen (signed / failed),
     // see lib/activeSession.ts -- the wizard restores it itself.
-    // ...and a VNeID round whose signer was buying credits (lib/signingDraft.ts).
+    // ...and a VNeID round whose signer was buying credits (lib/signingDraft.ts),
+    // unless it was left via "back to home" (parked): the home page offers it.
+    const draft = getPaymentDraft();
     if (
       (savedId && savedStatus && !TERMINAL_STATUSES.has(savedStatus)) ||
       getActiveSession() ||
-      getPaymentDraft()
+      (draft && !draft.parked)
     ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setView('wizard');

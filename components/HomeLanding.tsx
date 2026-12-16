@@ -27,7 +27,7 @@ import { getSignedPdf, saveSignedPdf } from '@/lib/signedPdfStore';
 import { cleanupBrowserStorage, clearBrowserHistory } from '@/lib/browserHistory';
 import { SESSION_KEYS, removeSessionItem, setSessionItem } from '@/lib/signingSessionStorage';
 import { useInFlight } from '@/lib/useInFlight';
-import { getPaymentDraft } from '@/lib/signingDraft';
+import { getPaymentDraft, updatePaymentDraft } from '@/lib/signingDraft';
 import { checkDraftOrder } from '@/lib/vneid/draftOrderStatus';
 
 const SUPPORTED_FILE_FORMATS = ['PDF'];
@@ -309,7 +309,11 @@ export function HomeLanding({
                       <button
                         type="button"
                         data-testid="home-payment-draft"
-                        onClick={onResumePending}
+                        onClick={() => {
+                          // Parked by "back to home": resuming it is this click's job.
+                          updatePaymentDraft({ parked: false });
+                          onResumePending();
+                        }}
                         disabled={openingCode !== null}
                         title={`${paymentDraft.name} · ${t(
                           paymentDraft.paid
