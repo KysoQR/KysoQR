@@ -511,7 +511,7 @@
     "rotatedPages": "Trang bị xoay: {{pages}}.",
     "removeField": "Xoá ô này",
     "removeFieldShort": "Xoá",
-    "dragToMove": "Kéo để di chuyển",
+    "dragToMove": "Giữ để di chuyển",
     "fieldLabel": "Chữ ký #{{n}}",
     "fieldSubLabel": "Người ký duyệt trên Cas ID",
     "checkingSignatures": "Đang xác minh chữ ký…",
@@ -523,7 +523,10 @@
       "pdfPreview": "Xem trước trang PDF"
     },
     "placeFieldFirstHint": "Bấm \"Thêm vị trí ký\" để đặt ô ký trên PDF, sau đó điền thông tin người ký tại đây.",
-    "goToSignerPane": "Tới phần ký"
+    "goToSignerPane": "Ký ngay",
+    "placedCount_other": "{{count}} vị trí ký",
+    "existingCount_other": "{{count}} chữ ký số",
+    "collapseSignerSheet": "Thu gọn"
   },
   "done": {
     "title": "Tài liệu đã ký",

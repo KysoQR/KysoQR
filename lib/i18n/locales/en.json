@@ -525,7 +525,12 @@
       "pdfPreview": "PDF page preview"
     },
     "placeFieldFirstHint": "Click \"Add signature position\" to place a signature box on the PDF, then fill in the signer details here.",
-    "goToSignerPane": "Go to signing"
+    "goToSignerPane": "Sign now",
+    "placedCount_one": "{{count}} signature position",
+    "placedCount_other": "{{count}} signature positions",
+    "existingCount_one": "{{count}} digital signature",
+    "existingCount_other": "{{count}} digital signatures",
+    "collapseSignerSheet": "Collapse"
   },
   "done": {
     "title": "Signed Document",

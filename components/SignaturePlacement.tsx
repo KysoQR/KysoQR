@@ -154,6 +154,10 @@ const RENDER_ROOT_MARGIN = '800px 0px';
 export const ZOOM_MIN = 0.5;
 export const ZOOM_MAX = 2.5;
 const ZOOM_STEP = 0.25;
+/** Dragging a box this close to the top/bottom of the visible PDF area
+ * scrolls it, up to AUTO_SCROLL_MAX_PX per frame (faster nearer the edge). */
+const AUTO_SCROLL_EDGE_PX = 56;
+const AUTO_SCROLL_MAX_PX = 14;
 /** 100% = the page fits the stage's inner width (see renderPage). */
 const DEFAULT_ZOOM = 1;
 /**
@@ -747,26 +751,85 @@ function SignaturePlacementInner(
             }
           : { x: 0, y: 0 };
 
+      /** The page under `clientY` (its overlay and size), else the box's
+       * current page -- so a box dragged past a page's edge lands on the next. */
+      let currentPage = field.page;
+      const pageAt = (clientY: number) => {
+        for (const [pageNumber, el] of overlayRefs.current) {
+          const size = pageMetrics[pageNumber];
+          if (!size) continue;
+          const rect = el.getBoundingClientRect();
+          if (clientY >= rect.top && clientY <= rect.bottom) {
+            return { pageNumber, el, size };
+          }
+        }
+        const el = overlayRefs.current.get(currentPage);
+        const size = pageMetrics[currentPage];
+        return el && size ? { pageNumber: currentPage, el, size } : null;
+      };
+
+      const moveTo = (clientX: number, clientY: number) => {
+        const target = pageAt(clientY);
+        if (!target) return;
+        currentPage = target.pageNumber;
+        const live = target.el.getBoundingClientRect();
+        updateField(index, {
+          ...field,
+          page: target.pageNumber,
+          xRatio: clamp(
+            (clientX - live.left - grab.x) / target.size.widthPx,
+            0,
+            Math.max(1 - field.widthRatio, 0)
+          ),
+          yRatio: clamp(
+            (clientY - live.top - grab.y) / target.size.heightPx,
+            0,
+            Math.max(1 - field.heightRatio, 0)
+          ),
+        });
+      };
+
+      // Holding a box blocks touch scrolling (`touch-none`), so near the top
+      // or bottom edge of the PDF's scroller the view scrolls by itself and
+      // the box follows -- that is how it reaches the next page on a phone.
+      let lastPointer: { x: number; y: number } | null = null;
+      let autoScrollFrame = 0;
+      const autoScrollStep = () => {
+        autoScrollFrame = 0;
+        if (!lastPointer) return;
+        const root = scrollRootRef.current;
+        const rootRect = root?.getBoundingClientRect();
+        // Without a scroller the page scrolls; its sticky toolbar covers `topInset`.
+        const top = rootRect ? rootRect.top : topInset;
+        const bottom = rootRect ? rootRect.bottom : window.innerHeight;
+        const zone = AUTO_SCROLL_EDGE_PX;
+        let delta = 0;
+        if (lastPointer.y < top + zone)
+          delta = -Math.ceil(((top + zone - lastPointer.y) / zone) * AUTO_SCROLL_MAX_PX);
+        else if (lastPointer.y > bottom - zone)
+          delta = Math.ceil(((lastPointer.y - (bottom - zone)) / zone) * AUTO_SCROLL_MAX_PX);
+        // Only while there is more PDF to reveal: never scroll past the
+        // last (or first) page into the rest of the screen.
+        const stageRect = stageRef.current?.getBoundingClientRect();
+        if (stageRect && delta > 0 && stageRect.bottom <= bottom) delta = 0;
+        if (stageRect && delta < 0 && stageRect.top >= top) delta = 0;
+        if (delta === 0) return;
+        if (root) root.scrollTop += delta;
+        else window.scrollBy(0, delta);
+        moveTo(lastPointer.x, lastPointer.y);
+        autoScrollFrame = window.requestAnimationFrame(autoScrollStep);
+      };
+
       const handleMove = (moveEvent: PointerEvent) => {
         if (moveEvent.pointerId !== pointerId) return;
         moveEvent.preventDefault();
-        const live = overlay.getBoundingClientRect();
         if (mode === 'move') {
-          updateField(index, {
-            ...field,
-            xRatio: clamp(
-              (moveEvent.clientX - live.left - grab.x) / metrics.widthPx,
-              0,
-              Math.max(1 - field.widthRatio, 0)
-            ),
-            yRatio: clamp(
-              (moveEvent.clientY - live.top - grab.y) / metrics.heightPx,
-              0,
-              Math.max(1 - field.heightRatio, 0)
-            ),
-          });
+          lastPointer = { x: moveEvent.clientX, y: moveEvent.clientY };
+          moveTo(moveEvent.clientX, moveEvent.clientY);
+          if (!autoScrollFrame) autoScrollFrame = window.requestAnimationFrame(autoScrollStep);
           return;
         }
+        const live = overlay.getBoundingClientRect();
         updateField(index, {
           ...field,
           widthRatio: clamp(
@@ -785,6 +848,9 @@ function SignaturePlacementInner(
       const endGesture = (endEvent?: Event) => {
         if (endEvent instanceof PointerEvent && endEvent.pointerId !== pointerId) return;
         setIsDragging(false);
+        lastPointer = null;
+        if (autoScrollFrame) window.cancelAnimationFrame(autoScrollFrame);
+        autoScrollFrame = 0;
         suppressClickUntilRef.current = Date.now() + 250;
         window.removeEventListener('pointermove', handleMove);
         window.removeEventListener('pointerup', endGesture);
@@ -799,7 +865,7 @@ function SignaturePlacementInner(
       window.addEventListener('pointercancel', endGesture);
       window.addEventListener('blur', endGesture);
     },
-    [disabled, fields, pageMetrics, updateField]
+    [disabled, fields, pageMetrics, topInset, updateField]
   );
 
   useEffect(() => () => endGestureRef.current?.(), []);
