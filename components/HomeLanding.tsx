@@ -514,7 +514,7 @@ export function HomeLanding({
               </div>
             )}
             {VNEID_SIGNING_ENABLED && (
-              <p className="mt-3 text-center text-sm">
+              <p className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-center text-sm">
                 <Link
                   href="/requests/"
                   className="inline-flex items-center gap-1.5 font-semibold text-primary-strong hover:underline"
@@ -522,6 +522,17 @@ export function HomeLanding({
                   <Icon icon="lucide:building-2" className="h-4 w-4" />
                   {t('business.review.homeLink')}
                 </Link>
+                {/* The user guide opens in a new tab so the page being worked on stays put. */}
+                <a
+                  href="/userguide/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-semibold text-primary-strong hover:underline"
+                >
+                  <Icon icon="lucide:book-open" className="h-4 w-4" />
+                  {t('userGuidePage.link')}
+                  <Icon icon="lucide:external-link" className="h-3.5 w-3.5" />
+                </a>
               </p>
             )}
           </div>

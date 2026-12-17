@@ -100,7 +100,22 @@ export function SignMethodDialog({
             <h2 className="text-lg font-semibold text-text-main">
               {t('vneid.method.dialogTitle')}
             </h2>
-            <p className="mt-0.5 text-sm text-text-muted">{t('vneid.method.dialogSubtitle')}</p>
+            <p className="mt-0.5 text-sm text-text-muted">
+              {t('vneid.method.dialogSubtitle')}{' '}
+              {/* New tab: closing this dialog would lose the uploaded file's place. */}
+              <span className="whitespace-nowrap">
+                {t('userGuidePage.hint')}{' '}
+                <a
+                  href="/userguide/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-primary-strong hover:underline"
+                >
+                  {t('userGuidePage.link')}
+                  <Icon icon="lucide:external-link" className="h-3.5 w-3.5" />
+                </a>
+              </span>
+            </p>
           </div>
           <button
             type="button"

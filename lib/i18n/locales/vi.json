@@ -189,6 +189,204 @@
     "appBody": "Trong tài khoản vendor, tạo một App. Lấy client id và api key rồi thay hai dòng này trong .env (giữ nguyên CAS_ESIGN_BASE_URL):",
     "appWorker": "Nếu app đang chạy trên Cloudflare, sửa hai biến này ở Runtime rồi deploy lại."
   },
+  "userGuidePage": {
+    "kicker": "Hướng dẫn",
+    "link": "Hướng dẫn sử dụng",
+    "hint": "Chưa rõ cách ký?",
+    "title": "Hướng dẫn sử dụng",
+    "lead": "Ký PDF ngay trên trình duyệt, xác nhận trên điện thoại. Không cần tài khoản. Mỗi bước dưới đây có ảnh minh hoạ, bấm vào ảnh để phóng to.",
+    "tocLabel": "Mục lục",
+    "toc": {
+      "prepare": "Cần chuẩn bị",
+      "personal": "Tự ký qua VNeID",
+      "noCert": "Chưa có chứng thư số trên VNeID",
+      "business": "Doanh nghiệp trình ký",
+      "glossary": "Cần biết"
+    },
+    "zoom": "Phóng to ảnh: {{name}}",
+    "zoomTitle": "Ảnh phóng to",
+    "prepare": {
+      "pdf": "Tệp PDF cần ký, tối đa 10 MB.",
+      "vneid": "App VNeID (tải trên App Store hoặc CH Play) và số CCCD 12 số của người ký.",
+      "casid": "App Cas ID nếu là doanh nghiệp trình ký."
+    },
+    "personalIntro": "Phí 10.000đ/lượt ký. Mất khoảng 5 phút.",
+    "noCertIntro": "KysoQR sẽ báo như hình dưới. Lượt ký đã mua và tài liệu vẫn được giữ. Đăng ký trên VNeID mất khoảng 3–5 phút, rồi quay lại ký tiếp.",
+    "noCertAlt": "KysoQR báo chưa có chứng thư số",
+    "businessIntro": "Nhân viên và giám đốc ký bằng VNeID qua link trong email. Công ty ký sau cùng bằng Cas ID. Mỗi người ký bằng VNeID dùng 1 lượt trình ký của doanh nghiệp.",
+    "groups": {
+      "nguoi-soan": "Người soạn, trên web",
+      "nguoi-dai-dien": "Người đại diện, trên Cas ID",
+      "nguoi-ky": "Người ký, mở link trong email",
+      "cong-ty-ky": "Công ty, trên Cas ID"
+    },
+    "steps": {
+      "p1": {
+        "title": "Tải PDF lên.",
+        "body": "Vào kysoqr.com, kéo thả tệp PDF vào khung."
+      },
+      "p2": {
+        "title": "Chọn \"Tự ký qua VNeID\".",
+        "body": "Bấm \"Chọn cách này\" trên thẻ đầu tiên."
+      },
+      "p3": {
+        "title": "Đặt ô ký.",
+        "body": "Bấm \"Thêm vị trí ký\", rồi kéo ô tới chỗ cần ký."
+      },
+      "p4": {
+        "title": "Nhập CCCD, bấm \"Ký qua VNeID\".",
+        "body": "Đã mua lượt trước thì dán mã lượt ký vào ô bên dưới."
+      },
+      "p5": {
+        "title": "Mua lượt ký",
+        "body": "(chỉ khi CCCD chưa có lượt). Chọn gói 3 / 5 / 10 lượt, dùng trong 90 ngày, rồi bấm \"Tạo mã thanh toán\"."
+      },
+      "p6": {
+        "title": "Quét mã bằng app ngân hàng.",
+        "body": "Mở app ngân hàng → Quét QR → xác nhận chuyển khoản. Mã hết hạn sau 15 phút. Trang tự nhận khi tiền về."
+      },
+      "p7": {
+        "title": "Lưu mã lượt ký.",
+        "body": "Bấm \"Tải file .txt\", tích ô đã lưu, rồi bấm \"Tiếp tục ký\". Giữ kín mã này: cần nó để dùng các lượt còn lại."
+      },
+      "p8": {
+        "title": "Chọn chứng thư số.",
+        "body": "Chọn một chứng thư còn hạn, rồi bấm \"Gửi yêu cầu ký\"."
+      },
+      "p9": {
+        "title": "Xác nhận trên VNeID trong 5 phút.",
+        "body": "Giữ trang này mở và cầm điện thoại lên."
+      },
+      "p10": {
+        "title": "Trên app VNeID:",
+        "body": "vào Thông báo → Xác nhận yêu cầu ký số → tích \"Tôi đã đọc và hiểu rõ\" → Xác nhận chia sẻ."
+      },
+      "p11": {
+        "title": "Tải PDF đã ký.",
+        "body": "Quay lại trình duyệt, bấm \"Tải file PDF đã ký\". Hãy tải về ngay, vì tệp tự xoá sau 24 giờ."
+      },
+      "n1": {
+        "title": "Mở VNeID → Dịch vụ khác → Chứng thư chữ ký số → Đăng ký.",
+        "body": "Chọn một nhà phát hành; nhiều nơi miễn phí 12 tháng."
+      },
+      "n2": {
+        "title": "Xác nhận, nhập passcode, rồi bấm \"Xác nhận kích hoạt ngay\".",
+        "body": "Khi trạng thái hiện \"Hoạt động\" là dùng được."
+      },
+      "n3": {
+        "title": "Quay lại KysoQR, bấm \"Kiểm tra lại\".",
+        "body": "Nút mở sau 5 phút kể từ lần tra cứu đầu. Chứng thư mới hiện ra, làm tiếp từ bước 8 của phần Tự ký."
+      },
+      "b1": {
+        "title": "Tải PDF, chọn \"Trình ký qua VNeID\".",
+        "body": ""
+      },
+      "b2": {
+        "title": "Chọn mẫu quy trình,",
+        "body": "ví dụ Nhân viên ký - Giám đốc ký - Công ty ký."
+      },
+      "b3": {
+        "title": "Với từng người ký:",
+        "body": "nhập CCCD và email, bấm \"+ Ô ký\", rồi kéo ô tới chỗ ký."
+      },
+      "b4": {
+        "title": "Công ty: chỉ đặt ô ký,",
+        "body": "rồi bấm \"Trình ký ngay\"."
+      },
+      "b5": {
+        "title": "Mã QR hiện ra.",
+        "body": "Quét bằng app Cas ID, không dùng camera thường. Mã hết hạn sau 3 phút."
+      },
+      "b6": {
+        "title": "Quét mã → chọn doanh nghiệp → Xác nhận → nhập mã PIN.",
+        "body": "Hết lượt thì bấm \"+ Mua thêm lượt\"."
+      },
+      "b7": {
+        "title": "Theo dõi tiến độ trên web.",
+        "body": "Người ký đầu tiên nhận email ngay. Người nào không thấy email thì bấm \"Tạo link mới\"."
+      },
+      "b8": {
+        "title": "Nhập CCCD của mình để mở tài liệu.",
+        "body": "Nhập sai 3 lần thì link bị khoá."
+      },
+      "b9": {
+        "title": "Đọc tài liệu, tích đồng ý, bấm \"Ký qua VNeID\".",
+        "body": "Sau đó chọn chứng thư và xác nhận trên VNeID như bước 8–10 của phần Tự ký. Người ký không tốn tiền."
+      },
+      "b10": {
+        "title": "Xong phần của mình.",
+        "body": "Link tự chuyển sang người ký tiếp theo."
+      },
+      "b11": {
+        "title": "Mở thông báo \"Yêu cầu ký tài liệu\"",
+        "body": "(hoặc vào Yêu cầu ký số → Danh sách ký số). Bấm \"Chạm để ký\" → \"Ký số\" → chọn chứng thư số doanh nghiệp → chờ đến khi hiện \"Đã ký xong\"."
+      },
+      "b12": {
+        "title": "Tải PDF hoàn chỉnh trên web.",
+        "body": "Ai cũng đã ký: bấm \"Tải file PDF đã ký\"."
+      }
+    },
+    "termsHead": {
+      "term": "Thuật ngữ",
+      "meaning": "Nghĩa là"
+    },
+    "terms": {
+      "cert": {
+        "term": "Chứng thư số",
+        "meaning": "\"Căn cước\" điện tử dùng để ký số. Đăng ký ngay trong VNeID (nhiều nơi miễn phí 12 tháng), phải ở trạng thái Hoạt động mới ký được."
+      },
+      "credit": {
+        "term": "Lượt ký",
+        "meaning": "10.000đ cho mỗi lần ký bằng VNeID. Mua theo gói 3/5/10 lượt, gắn với CCCD, dùng trong 90 ngày."
+      },
+      "token": {
+        "term": "Mã lượt ký (token)",
+        "meaning": "Mã nhận được sau khi thanh toán, giống mã thẻ cào. Cần mã này để dùng các lượt còn lại khi ký trên máy khác hoặc sau 3 ngày. Giữ kín."
+      },
+      "codes": {
+        "term": "Passcode / mã PIN",
+        "meaning": "Passcode dùng để mở VNeID. Mã PIN chữ ký số VNeID chỉ hỏi khi cần. Mã PIN Cas ID dùng khi xác nhận trình ký. Không chia sẻ cho ai."
+      },
+      "qr": {
+        "term": "Quét QR bằng gì",
+        "meaning": "Mã thanh toán: app ngân hàng. Mã trình ký và xem lại yêu cầu: app Cas ID. Ký bằng VNeID: không cần quét."
+      },
+      "verify": {
+        "term": "Xác minh tài liệu",
+        "meaning": "Vào kysoqr.com → Xác minh, nhập mã in trên tệp hoặc tải PDF lên để kiểm tra chữ ký."
+      }
+    },
+    "errorsHead": {
+      "issue": "Gặp lỗi",
+      "fix": "Làm gì"
+    },
+    "errors": {
+      "timeout": {
+        "issue": "Hết thời gian chờ xác nhận",
+        "fix": "Bấm Gửi lại, rồi xác nhận trên VNeID trong 5 phút."
+      },
+      "payExpired": {
+        "issue": "Mã thanh toán hết hạn",
+        "fix": "Chưa bị trừ tiền. Bấm Tạo mã thanh toán mới."
+      },
+      "tabClosed": {
+        "issue": "Đã chuyển tiền nhưng lỡ đóng trang",
+        "fix": "Mở lại kysoqr.com, nhập lại CCCD: lượt đã được cộng."
+      },
+      "badToken": {
+        "issue": "Mã lượt ký không đúng",
+        "fix": "Dán đủ cả chuỗi, đúng mã của CCCD đó."
+      },
+      "linkLocked": {
+        "issue": "Link ký bị khoá hoặc hết hạn",
+        "fix": "Nhờ bên gửi bấm Mở khoá hoặc Tạo link mới."
+      },
+      "qrExpired": {
+        "issue": "Mã QR trình ký hết hạn",
+        "fix": "Bấm Làm mới mã QR."
+      }
+    }
+  },
   "footer": {
     "title1": "Bảo mật chuẩn quốc tế",
     "title2": "Ký nhanh trong giây lát",
