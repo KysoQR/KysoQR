@@ -151,18 +151,34 @@ export function GuideStepperInline({
   guide,
   phoneClassName = 'w-[clamp(180px,calc((92vh-390px)*0.45),250px)]',
   className = '',
+  revealOnMount = false,
 }: {
   guide: GuideKey;
   /** Width of the phone; by default it follows the screen height (200-250px). */
   phoneClassName?: string;
   className?: string;
+  /** Opened by a button ("See the guide in the app"): scroll the popup so the
+   * guide is in sight -- on phones it opens below the fold. */
+  revealOnMount?: boolean;
 }) {
   const { t } = useTranslation();
   const { index, total, go, swipe, onArrowKey } = useGuideSteps(guide);
   const last = index === total - 1;
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!revealOnMount) return;
+    // Next frame: the popup has laid out the guide's height by then.
+    const frame = requestAnimationFrame(() =>
+      sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    );
+    return () => cancelAnimationFrame(frame);
+    // Once, when it opens -- not on every step change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <section
+      ref={sectionRef}
       aria-label={t(`guides.${guide}.title`)}
       tabIndex={0}
       onKeyDown={onArrowKey}

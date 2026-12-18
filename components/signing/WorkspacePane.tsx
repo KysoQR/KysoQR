@@ -23,6 +23,7 @@ export function WorkspacePane({
   bodyClassName,
   paneRef,
   bodyRef,
+  bare = false,
   children,
 }: {
   title: ReactNode;
@@ -35,29 +36,36 @@ export function WorkspacePane({
   /** The scrolling element (wide screens) -- e.g. the PDF pane hands it to
    * `SignaturePlacement` as its `scrollRoot`. */
   bodyRef?: Ref<HTMLDivElement>;
+  /** No frame and no title bar: just the body (e.g. inside a phone bottom
+   * sheet, which is already its own container). */
+  bare?: boolean;
   children: ReactNode;
 }) {
   return (
     <section
       ref={paneRef}
       className={[
-        'flex min-w-0 flex-col overflow-hidden rounded-xl border border-border-subtle bg-white lg:min-h-0',
+        bare
+          ? 'flex min-w-0 flex-col'
+          : 'flex min-w-0 flex-col overflow-hidden rounded-xl border border-border-subtle bg-white lg:min-h-0',
         className,
       ]
         .filter(Boolean)
         .join(' ')}
     >
-      <header className="flex shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-soft px-3 py-2">
-        <Icon icon={icon} className="h-4 w-4 shrink-0 text-primary-strong" />
-        <h3 className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wide text-text-strong">
-          {title}
-        </h3>
-        {actions}
-      </header>
+      {!bare && (
+        <header className="flex shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-soft px-3 py-2">
+          <Icon icon={icon} className="h-4 w-4 shrink-0 text-primary-strong" />
+          <h3 className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wide text-text-strong">
+            {title}
+          </h3>
+          {actions}
+        </header>
+      )}
       <div
         ref={bodyRef}
         className={[
-          'p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain',
+          bare ? '' : 'p-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain',
           bodyClassName,
         ]
           .filter(Boolean)

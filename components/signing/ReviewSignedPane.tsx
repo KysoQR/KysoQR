@@ -41,6 +41,7 @@ export function ReviewSignedPane({
   onViewDetails,
   onViewStepDetails,
   onDownload,
+  hideDownload = false,
   onContinueSigning,
   onRemoveFile,
   onSignNewDocument,
@@ -56,6 +57,8 @@ export function ReviewSignedPane({
   /** Business workflow: look up one step's signing round by its orgIdSigned. */
   onViewStepDetails: (orgIdSigned: string) => void;
   onDownload: () => void;
+  /** Phones show the download button in their bottom bar instead. */
+  hideDownload?: boolean;
   onContinueSigning: () => void;
   /** X on the file row: leave review mode, back to an empty upload area. */
   onRemoveFile: () => void;
@@ -168,6 +171,7 @@ export function ReviewSignedPane({
       )}
 
       <div className="flex flex-col gap-2">
+        {!hideDownload && (
         <button
           type="button"
           onClick={onDownload}
@@ -176,6 +180,7 @@ export function ReviewSignedPane({
           <Icon icon="lucide:download" className="h-4 w-4" />
           {t('review.download')}
         </button>
+        )}
         <button
           type="button"
           onClick={onContinueSigning}

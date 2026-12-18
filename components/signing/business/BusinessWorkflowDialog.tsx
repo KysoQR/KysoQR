@@ -226,6 +226,7 @@ export function BusinessWorkflowDialog({
               {appGuideOpen && (
                 <GuideStepperInline
                   guide="casidBusiness"
+                  revealOnMount
                   phoneClassName="w-[clamp(180px,calc((92vh-300px)*0.45),300px)]"
                 />
               )}

@@ -192,7 +192,11 @@ export function VneidCertificatePicker({
             type="button"
             onClick={close}
             disabled={submitting}
-            className="flex-1 rounded-full border border-border-subtle bg-white px-4 py-2 text-sm font-semibold text-text-secondary transition hover:border-primary disabled:opacity-50"
+            // Phones, while sending: out of the way, so "Send request" with
+            // its spinner gets the whole row (no wrap).
+            className={`flex-1 rounded-full border border-border-subtle bg-white px-4 py-2 text-sm font-semibold text-text-secondary transition hover:border-primary disabled:opacity-50 ${
+              submitting ? 'max-sm:hidden' : ''
+            }`}
           >
             {t('vneid.picker.cancel')}
           </button>
@@ -200,10 +204,10 @@ export function VneidCertificatePicker({
             type="button"
             onClick={() => selected && onSubmit(selected)}
             disabled={!selected || submitting}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting && <ButtonSpinner />}
-            {t('vneid.picker.send')}
+            <span className="min-w-0 truncate">{t('vneid.picker.send')}</span>
           </button>
         </div>
       </div>

@@ -174,6 +174,7 @@ function NoCertificateDialog({
           <GuideStepperInline
             key={notActivated ? 'vneidActivate' : 'vneidRegister'}
             guide={notActivated ? 'vneidActivate' : 'vneidRegister'}
+            revealOnMount
             phoneClassName="w-[clamp(180px,calc((92vh-300px)*0.45),300px)]"
             className="order-last mt-4 sm:mt-0"
           />
