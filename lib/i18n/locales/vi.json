@@ -99,7 +99,9 @@
     "verifyLabel": "Tài liệu ký",
     "comingSoon": "Sắp có",
     "requestsKicker": "Doanh nghiệp",
-    "requestsLabel": "Yêu cầu đã trình ký"
+    "requestsLabel": "Yêu cầu đã trình ký",
+    "userguideKicker": "Tài liệu",
+    "userguideLabel": "HDSD"
   },
   "verifyPage": {
     "title": "Xác minh tài liệu ký",

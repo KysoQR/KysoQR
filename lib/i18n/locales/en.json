@@ -100,7 +100,9 @@
     "verifyLabel": "Signed documents",
     "comingSoon": "Coming soon",
     "requestsKicker": "Business",
-    "requestsLabel": "Submitted requests"
+    "requestsLabel": "Submitted requests",
+    "userguideKicker": "Docs",
+    "userguideLabel": "User guide"
   },
   "verifyPage": {
     "title": "Verify a signed document",
