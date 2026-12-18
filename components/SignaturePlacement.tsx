@@ -87,6 +87,9 @@ type SignaturePlacementProps = {
    * pages (the wizard's header + toolbar). Excluded when deciding which page
    * is "visible", and used as the offset when jumping to a page. */
   topInset?: number;
+  /** A toolbar floats over the stage's top edge (wide screens): extra room
+   * above page 1 so it starts clear of it; scrolls away with the pages. */
+  toolbarOverlay?: boolean;
   /** The element the pages scroll inside (the wizard's own PDF pane on
    * wide screens). `null`/omitted: the window scrolls, as on phones --
    * `topInset` then applies. With a scroll root, the visible area and
@@ -179,6 +182,7 @@ function SignaturePlacementInner(
     onZoomFactorChange,
     onCanAddFieldChange,
     topInset = 0,
+    toolbarOverlay = false,
     scrollRoot = null,
     fieldSubLabel,
     fieldAppearance,
@@ -994,7 +998,9 @@ function SignaturePlacementInner(
         // page (phones) does the vertical scrolling. `overflow-x-auto`:
         // zoomed past 100% a page is wider than the stage; scroll it
         // sideways here instead of letting it spill over the signer pane.
-        className="relative mx-auto w-full max-w-none overflow-x-auto rounded-xl [overflow-anchor:none] border border-border-subtle bg-gray-100 p-2 pt-5"
+        className={`relative mx-auto w-full max-w-none overflow-x-auto rounded-xl [overflow-anchor:none] border border-border-subtle bg-gray-100 p-2 ${
+          toolbarOverlay ? 'pt-14' : 'pt-5'
+        }`}
       >
         <div ref={pagesRef} className="space-y-4">
           {pageNumbers.map((pageNumber) => (

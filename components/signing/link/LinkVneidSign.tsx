@@ -666,7 +666,8 @@ export function LinkVneidSign({
             </button>
           </div>
         )}
-        {canStart && (
+        {/* Gone once ticked: the user has agreed, the row only takes room. */}
+        {canStart && !agreed && (
           <label className="flex w-full cursor-pointer items-start gap-2.5 bg-gray-500/85 px-4 py-2 text-sm text-white backdrop-blur">
             <input
               type="checkbox"

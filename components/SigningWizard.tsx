@@ -2026,7 +2026,7 @@ export function SigningWizard({
                     -- just the PDF, whose gray stage is the visual). Still its
                     own scroll container at lg+, handed to SignaturePlacement
                     as `scrollRoot`. */}
-                <div className="flex min-w-0 flex-col gap-2 lg:order-2 lg:min-h-0">
+                <div className="flex min-w-0 flex-col gap-2 lg:relative lg:order-2 lg:min-h-0">
                   {/* PDF toolbar (page nav, zoom, "Add signature position", field
                       counter), right above the PDF -- moved down from the
                       header row, so the controls sit next to what they act
@@ -2118,9 +2118,12 @@ export function SigningWizard({
                       </div>
                     </div>
                   )}
+                  {/* lg+: floats over the PDF's top edge (out of the scroll
+                      container, so it stays put while the PDF scrolls) --
+                      no toolbar row eating height above the PDF. */}
                   {showToolbarControls && !mobileCompact && (
                     <div
-                      className="flex shrink-0 flex-wrap items-center justify-between gap-2 overflow-x-clip py-1 max-lg:sticky max-lg:z-20 max-lg:bg-white/95 max-lg:backdrop-blur"
+                      className="flex shrink-0 flex-wrap items-center justify-between gap-2 overflow-x-clip py-1 max-lg:sticky max-lg:z-20 max-lg:bg-white/95 max-lg:backdrop-blur lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-20 lg:overflow-visible lg:px-3 lg:py-2.5 lg:[&>*]:pointer-events-auto lg:[&>*]:shadow-md"
                       style={isLgUp ? undefined : { top: stickyOffset }}
                     >
                     <PdfViewerToolbar
@@ -2167,6 +2170,7 @@ export function SigningWizard({
                       onZoomFactorChange={setPlacementZoomFactor}
                       onCanAddFieldChange={setPlacementCanAddField}
                       topInset={stickyOffset}
+                      toolbarOverlay={isLgUp && showToolbarControls && !mobileCompact}
                       scrollRoot={isLgUp ? pdfScrollEl : null}
                       disabled={locked}
                     />

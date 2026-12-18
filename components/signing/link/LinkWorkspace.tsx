@@ -324,7 +324,7 @@ export function LinkWorkspace({
           />
         </WorkspacePane>
 
-        <div className="flex min-w-0 flex-col gap-2 max-lg:order-1 lg:min-h-0">
+        <div className="flex min-w-0 flex-col gap-2 max-lg:order-1 lg:relative lg:min-h-0">
           {/* Phones: the document and its details first, then what is in it
               (count chips, each opening its list), then the PDF. */}
           {mobile && (
@@ -403,7 +403,9 @@ export function LinkWorkspace({
               </div>
             </div>
           ) : (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 py-1">
+            // lg+: floats over the PDF's top edge, out of its scroll
+            // container, so it stays put while the PDF scrolls.
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 py-1 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-20 lg:px-3 lg:py-2.5 lg:[&>*]:pointer-events-auto">
               <PdfViewerToolbar
                 page={visiblePage}
                 pageCount={pageCount}
@@ -412,7 +414,7 @@ export function LinkWorkspace({
                 onZoomIn={() => placementRef.current?.zoomIn()}
                 onZoomOut={() => placementRef.current?.zoomOut()}
               />
-              <span className="text-xs font-medium text-text-secondary">{fileTitle}</span>
+              <span className="min-w-0 truncate text-xs font-medium text-text-secondary lg:rounded-full lg:border lg:border-border-subtle lg:bg-white/95 lg:px-3 lg:py-1.5 lg:shadow-md">{fileTitle}</span>
             </div>
           )}
           <div className="relative flex min-w-0 flex-col lg:min-h-0 lg:flex-1">
@@ -432,6 +434,7 @@ export function LinkWorkspace({
                   onVisiblePageChange={setVisiblePage}
                   onPageCountChange={setPageCount}
                   onZoomFactorChange={setZoom}
+                  toolbarOverlay={isLgUp}
                   scrollRoot={isLgUp ? pdfScrollEl : null}
                   disabled
                 />
