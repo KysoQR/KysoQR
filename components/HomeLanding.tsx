@@ -22,7 +22,11 @@ import {
   isPendingSignature,
   type RecentSignature,
 } from '@/lib/recentSignatures';
-import { downloadSignedPdfBlob, signedFileName, triggerBlobDownload } from '@/lib/downloadSignedPdf';
+import {
+  downloadSignedPdfBlob,
+  signedFileName,
+  triggerBlobDownload,
+} from '@/lib/downloadSignedPdf';
 import { getSignedPdf, saveSignedPdf } from '@/lib/signedPdfStore';
 import { cleanupBrowserStorage, clearBrowserHistory } from '@/lib/browserHistory';
 import { SESSION_KEYS, removeSessionItem, setSessionItem } from '@/lib/signingSessionStorage';
@@ -238,9 +242,11 @@ export function HomeLanding({
             to sit between them is gone (the wizard's header already shows
             the steps), and the bottom padding keeps the floating ScrollCue
             ("Xem các phương thức ký") clear of the upload card. */}
-        <div className="mx-auto flex max-w-6xl flex-col items-center gap-8 px-4 pb-16 pt-4 sm:px-6 sm:pt-6">
+        {/* Phones: hero -> upload card -> recent sessions (the upload is
+            what the page is for); sm+: hero -> recent -> upload card. */}
+        <div className="mx-auto flex max-w-6xl flex-col items-center gap-6 px-4 pb-10 pt-4 sm:gap-8 sm:px-6 sm:pb-16 sm:pt-6">
           <section className="w-full text-center">
-            <h1 className="text-4xl font-semibold tracking-tight text-text-strong sm:text-5xl">
+            <h1 className="text-balance text-[28px] font-semibold leading-tight tracking-tight text-text-strong sm:text-5xl sm:leading-none">
               {t('home.title')}
             </h1>
 
@@ -249,187 +255,20 @@ export function HomeLanding({
             <div className="mt-4 flex justify-center">
               <HeaderSteps steps={homeSteps} currentStepIndex={0} allLabelsFrom="md" />
             </div>
-
-            {(recentSignatures.length > 0 || paymentDraft !== null) && (
-              <div className="mt-7">
-                {/* Label, then (same row, wrapping below it on phones) where
-                    these are kept and the way to clear them. */}
-                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-                    {t('home.recentSignatures.title')}
-                  </div>
-                  <span aria-hidden="true" className="hidden text-[11px] text-text-muted sm:inline">·</span>
-                  {/* Where these live, for how long, and a way to wipe them
-                      (shared computers) -- lib/browserHistory.ts. */}
-                  <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-[11px] text-text-muted">
-                    {confirmingClear ? (
-                      <>
-                        <span>{t('home.recentSignatures.clearConfirm')}</span>
-                        <button
-                          type="button"
-                          onClick={() => void handleClearHistory()}
-                          className="font-semibold text-error-text hover:underline"
-                        >
-                          {t('home.recentSignatures.clearConfirmYes')}
-                        </button>
-                        <span aria-hidden="true">·</span>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmingClear(false)}
-                          className="hover:text-text-main hover:underline"
-                        >
-                          {t('home.recentSignatures.clearConfirmNo')}
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <Icon icon="lucide:hard-drive" className="h-3 w-3" />
-                        <span>{t('home.recentSignatures.storedNote')}</span>
-                        <span aria-hidden="true">·</span>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmingClear(true)}
-                          className="font-medium text-text-secondary hover:text-error-text hover:underline"
-                        >
-                          {t('home.recentSignatures.clearHistory')}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-                {/* Phones: one swipeable row instead of 5 stacked chips
-                    pushing the upload card down; wraps centred from sm up. */}
-                <div className="-mx-4 mt-2.5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 sm:pb-0">
-                  {paymentDraft !== null && (
-                    <div
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-white py-1.5 pl-3.5 pr-3.5 text-xs font-medium text-text-secondary shadow-sm ${
-                        paymentDraft.paid ? 'border-emerald-200' : 'border-amber-200'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        data-testid="home-payment-draft"
-                        onClick={() => {
-                          // Parked by "back to home": resuming it is this click's job.
-                          updatePaymentDraft({ parked: false });
-                          onResumePending();
-                        }}
-                        disabled={openingCode !== null}
-                        title={`${paymentDraft.name} · ${t(
-                          paymentDraft.paid
-                            ? 'home.recentSignatures.paidContinue'
-                            : 'home.recentSignatures.awaitingPayment'
-                        )}`}
-                        className="inline-flex items-center gap-1.5 text-primary-strong hover:underline disabled:cursor-wait"
-                      >
-                        <Icon
-                          icon={paymentDraft.paid ? 'lucide:circle-check' : 'lucide:hourglass'}
-                          className={`h-3.5 w-3.5 shrink-0 ${paymentDraft.paid ? 'text-emerald-600' : 'text-amber-600'}`}
-                        />
-                        <span className="max-w-[130px] truncate">{paymentDraft.name}</span>
-                        <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-px text-[10px] font-semibold text-red-600">
-                          {t('vneid.recentBadge')}
-                        </span>
-                        <span
-                          className={`shrink-0 whitespace-nowrap text-[11px] font-semibold ${
-                            paymentDraft.paid ? 'text-emerald-700' : 'text-amber-700'
-                          }`}
-                        >
-                          {t(
-                            paymentDraft.paid
-                              ? 'home.recentSignatures.paidContinue'
-                              : 'home.recentSignatures.awaitingPayment'
-                          )}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                  {recentSignatures.map((entry) => {
-                    // A round still waiting for the signer: clock + "Đang chờ
-                    // ký", no download (nothing signed yet). Click resumes it.
-                    const pending = isPendingSignature(entry);
-                    return (
-                    <div
-                      key={entry.code}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-white py-1.5 pl-3.5 text-xs font-medium text-text-secondary shadow-sm ${
-                        pending ? 'border-amber-200 pr-3.5' : 'border-border-subtle pr-1.5'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => void handleViewRecent(entry)}
-                        disabled={openingCode !== null}
-                        aria-busy={openingCode === entry.code}
-                        title={pending ? `${entry.name} · ${t('home.recentSignatures.pending')}` : entry.name}
-                        className="inline-flex items-center gap-1.5 text-primary-strong hover:underline disabled:cursor-wait"
-                      >
-                        {openingCode === entry.code ? (
-                          <ButtonSpinner />
-                        ) : (
-                          <Icon
-                            icon={pending ? 'lucide:clock' : 'lucide:history'}
-                            className={`h-3.5 w-3.5 shrink-0 ${pending ? 'text-amber-600' : ''}`}
-                          />
-                        )}
-                        <span className="max-w-[130px] truncate">{entry.name}</span>
-                        {entry.provider === 'VNEID' && (
-                          <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-px text-[10px] font-semibold text-red-600">
-                            {t('vneid.recentBadge')}
-                          </span>
-                        )}
-                        {entry.provider === 'BUSINESS' && (
-                          <span className="shrink-0 rounded-full bg-surface-soft-strong px-1.5 py-px text-[10px] font-semibold text-primary-strong">
-                            {t('business.recentBadge')}
-                          </span>
-                        )}
-                        {pending && (
-                          <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-amber-700">
-                            {t('home.recentSignatures.pending')}
-                          </span>
-                        )}
-                      </button>
-                      {!pending && (
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadRecent(entry)}
-                        disabled={downloadingCode === entry.code}
-                        aria-label={t('home.recentSignatures.downloadButton')}
-                        title={t('home.recentSignatures.downloadButton')}
-                        className="rounded-full p-1 text-text-muted hover:bg-surface-soft hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {downloadingCode === entry.code ? (
-                          <ButtonSpinner />
-                        ) : (
-                          <Icon icon="lucide:download" className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      )}
-                    </div>
-                    );
-                  })}
-                </div>
-                {recentDownloadError && (
-                  <p className="mt-1.5 text-[11px] text-error-text">{recentDownloadError}</p>
-                )}
-              </div>
-            )}
           </section>
 
-          <div
-            ref={signCardRef}
-            className="w-full max-w-5xl"
-          >
-            <div className="flex items-center justify-center gap-3 px-4 pb-3">
-              <div className="text-lg font-semibold text-text-strong">
+          <div ref={signCardRef} className="order-2 w-full max-w-5xl sm:order-3">
+            <div className="flex flex-col items-center justify-center gap-1.5 px-2 pb-3 sm:flex-row sm:gap-3 sm:px-4">
+              <div className="text-center text-base font-semibold text-text-strong sm:text-lg">
                 {t('home.signCard.title')}
               </div>
-              <span className="shrink-0 whitespace-nowrap font-mono text-xs text-text-muted">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-surface-soft px-2.5 py-0.5 font-mono text-[11px] text-text-muted sm:bg-transparent sm:px-0 sm:py-0 sm:text-xs">
                 {t('home.signCard.badge')}
               </span>
             </div>
 
             <div
-              className={`flex min-h-[220px] flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed px-6 py-8 text-center transition ${
+              className={`flex flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed px-5 py-6 text-center transition sm:min-h-[220px] sm:px-6 sm:py-8 ${
                 validating
                   ? 'cursor-not-allowed border-border-subtle bg-surface-soft opacity-60'
                   : dragCounter > 0
@@ -461,10 +300,14 @@ export function HomeLanding({
               <span className="flex text-primary-strong">
                 <Icon icon="lucide:file-check-2" className="h-8 w-8" />
               </span>
-              <div className="text-xl font-semibold text-text-strong">
+              {/* Phones can't drag a file in: just "choose a PDF". */}
+              <div className="text-lg font-semibold text-text-strong sm:hidden">
+                {t('home.signCard.dropzoneTitleMobile')}
+              </div>
+              <div className="hidden text-xl font-semibold text-text-strong sm:block">
                 {t('home.signCard.dropzoneTitle')}
               </div>
-              <div className="max-w-[320px] text-sm text-text-secondary">
+              <div className="hidden max-w-[320px] text-sm text-text-secondary sm:block">
                 {t('home.signCard.dropzoneSubtitle')}
               </div>
 
@@ -473,7 +316,7 @@ export function HomeLanding({
                   type="button"
                   disabled={validating}
                   onClick={() => document.getElementById('home-file-input')?.click()}
-                  className="inline-flex items-center gap-2 rounded-full bg-primary px-6 py-2 text-sm font-semibold text-white shadow-sm shadow-primary/40 transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-full bg-primary px-8 py-2.5 text-base font-semibold text-white shadow-sm shadow-primary/40 sm:px-6 sm:py-2 sm:text-sm transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {validating && <ButtonSpinner />}
                   {validating ? t('common.uploading') : t('common.upload')}
@@ -498,8 +341,8 @@ export function HomeLanding({
                   formats: SUPPORTED_FILE_FORMATS.join(', '),
                 })}
               </div>
-              <p className="inline-flex items-center justify-center gap-1.5 text-center text-[12px] leading-snug text-text-secondary sm:whitespace-nowrap">
-                <Icon icon="lucide:info" className="h-3.5 w-3.5 shrink-0" />
+              <p className="inline-flex max-w-[300px] items-start justify-center gap-1.5 text-left text-[12px] leading-snug text-text-secondary sm:max-w-none sm:items-center sm:whitespace-nowrap sm:text-center">
+                <Icon icon="lucide:info" className="mt-px h-3.5 w-3.5 shrink-0 sm:mt-0" />
                 <span>
                   {VNEID_SIGNING_ENABLED
                     ? t('home.supportedSignatures.sign.summaryWithVneid')
@@ -515,16 +358,193 @@ export function HomeLanding({
             )}
             {VNEID_SIGNING_ENABLED && (
               <p className="mt-3 text-center text-sm">
+                {/* Phones: a full-width row; sm+: an inline link. */}
                 <Link
                   href="/requests/"
-                  className="inline-flex items-center gap-1.5 font-semibold text-primary-strong hover:underline"
+                  className="flex w-full items-center gap-3 rounded-xl border border-border-subtle bg-white px-4 py-3 text-left font-semibold text-primary-strong hover:bg-surface-soft sm:inline-flex sm:w-auto sm:gap-1.5 sm:border-0 sm:bg-transparent sm:p-0 sm:hover:bg-transparent sm:hover:underline"
                 >
-                  <Icon icon="lucide:building-2" className="h-4 w-4" />
-                  {t('business.review.homeLink')}
+                  <Icon icon="lucide:building-2" className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
+                  <span className="min-w-0 flex-1 sm:flex-none">
+                    {t('business.review.homeLink')}
+                  </span>
+                  <Icon
+                    icon="lucide:chevron-right"
+                    className="h-4 w-4 shrink-0 text-text-muted sm:hidden"
+                  />
                 </Link>
               </p>
             )}
           </div>
+
+          {(recentSignatures.length > 0 || paymentDraft !== null) && (
+            <section className="order-3 w-full rounded-2xl border border-border-subtle bg-white p-3 sm:order-2 sm:-mt-4 sm:border-0 sm:bg-transparent sm:p-0 sm:text-center">
+              {/* Label, then (same row, wrapping below it on phones) where
+                    these are kept and the way to clear them. */}
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 sm:justify-center">
+                <div className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                  {t('home.recentSignatures.title')}
+                </div>
+                <span aria-hidden="true" className="hidden text-[11px] text-text-muted sm:inline">
+                  ·
+                </span>
+                {/* Where these live, for how long, and a way to wipe them
+                      (shared computers) -- lib/browserHistory.ts. */}
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-text-muted sm:justify-center">
+                  {confirmingClear ? (
+                    <>
+                      <span>{t('home.recentSignatures.clearConfirm')}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleClearHistory()}
+                        className="font-semibold text-error-text hover:underline"
+                      >
+                        {t('home.recentSignatures.clearConfirmYes')}
+                      </button>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingClear(false)}
+                        className="hover:text-text-main hover:underline"
+                      >
+                        {t('home.recentSignatures.clearConfirmNo')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <Icon icon="lucide:hard-drive" className="h-3 w-3" />
+                      <span>{t('home.recentSignatures.storedNote')}</span>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingClear(true)}
+                        className="font-medium text-text-secondary hover:text-error-text hover:underline"
+                      >
+                        {t('home.recentSignatures.clearHistory')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              {/* Phones: one swipeable row instead of 5 stacked chips
+                    pushing the upload card down; wraps centred from sm up. */}
+              <div className="-mx-3 mt-2.5 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-0 sm:pb-0">
+                {paymentDraft !== null && (
+                  <div
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-white py-1.5 pl-3.5 pr-3.5 text-xs font-medium text-text-secondary shadow-sm ${
+                      paymentDraft.paid ? 'border-emerald-200' : 'border-amber-200'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      data-testid="home-payment-draft"
+                      onClick={() => {
+                        // Parked by "back to home": resuming it is this click's job.
+                        updatePaymentDraft({ parked: false });
+                        onResumePending();
+                      }}
+                      disabled={openingCode !== null}
+                      title={`${paymentDraft.name} · ${t(
+                        paymentDraft.paid
+                          ? 'home.recentSignatures.paidContinue'
+                          : 'home.recentSignatures.awaitingPayment'
+                      )}`}
+                      className="inline-flex items-center gap-1.5 text-primary-strong hover:underline disabled:cursor-wait"
+                    >
+                      <Icon
+                        icon={paymentDraft.paid ? 'lucide:circle-check' : 'lucide:hourglass'}
+                        className={`h-3.5 w-3.5 shrink-0 ${paymentDraft.paid ? 'text-emerald-600' : 'text-amber-600'}`}
+                      />
+                      <span className="max-w-[130px] truncate">{paymentDraft.name}</span>
+                      <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-px text-[10px] font-semibold text-red-600">
+                        {t('vneid.recentBadge')}
+                      </span>
+                      <span
+                        className={`shrink-0 whitespace-nowrap text-[11px] font-semibold ${
+                          paymentDraft.paid ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {t(
+                          paymentDraft.paid
+                            ? 'home.recentSignatures.paidContinue'
+                            : 'home.recentSignatures.awaitingPayment'
+                        )}
+                      </span>
+                    </button>
+                  </div>
+                )}
+                {recentSignatures.map((entry) => {
+                  // A round still waiting for the signer: clock + "Đang chờ
+                  // ký", no download (nothing signed yet). Click resumes it.
+                  const pending = isPendingSignature(entry);
+                  return (
+                    <div
+                      key={entry.code}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-white py-1.5 pl-3.5 text-xs font-medium text-text-secondary shadow-sm ${
+                        pending ? 'border-amber-200 pr-3.5' : 'border-border-subtle pr-1.5'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleViewRecent(entry)}
+                        disabled={openingCode !== null}
+                        aria-busy={openingCode === entry.code}
+                        title={
+                          pending
+                            ? `${entry.name} · ${t('home.recentSignatures.pending')}`
+                            : entry.name
+                        }
+                        className="inline-flex items-center gap-1.5 text-primary-strong hover:underline disabled:cursor-wait"
+                      >
+                        {openingCode === entry.code ? (
+                          <ButtonSpinner />
+                        ) : (
+                          <Icon
+                            icon={pending ? 'lucide:clock' : 'lucide:history'}
+                            className={`h-3.5 w-3.5 shrink-0 ${pending ? 'text-amber-600' : ''}`}
+                          />
+                        )}
+                        <span className="max-w-[130px] truncate">{entry.name}</span>
+                        {entry.provider === 'VNEID' && (
+                          <span className="shrink-0 rounded-full bg-red-50 px-1.5 py-px text-[10px] font-semibold text-red-600">
+                            {t('vneid.recentBadge')}
+                          </span>
+                        )}
+                        {entry.provider === 'BUSINESS' && (
+                          <span className="shrink-0 rounded-full bg-surface-soft-strong px-1.5 py-px text-[10px] font-semibold text-primary-strong">
+                            {t('business.recentBadge')}
+                          </span>
+                        )}
+                        {pending && (
+                          <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-amber-700">
+                            {t('home.recentSignatures.pending')}
+                          </span>
+                        )}
+                      </button>
+                      {!pending && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadRecent(entry)}
+                          disabled={downloadingCode === entry.code}
+                          aria-label={t('home.recentSignatures.downloadButton')}
+                          title={t('home.recentSignatures.downloadButton')}
+                          className="rounded-full p-1 text-text-muted hover:bg-surface-soft hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {downloadingCode === entry.code ? (
+                            <ButtonSpinner />
+                          ) : (
+                            <Icon icon="lucide:download" className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {recentDownloadError && (
+                <p className="mt-1.5 text-[11px] text-error-text">{recentDownloadError}</p>
+              )}
+            </section>
+          )}
         </div>
       </main>
 
