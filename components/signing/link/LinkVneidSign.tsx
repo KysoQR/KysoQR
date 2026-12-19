@@ -13,6 +13,7 @@ import {
 } from '@/components/signing/vneid/VneidWaitingPane';
 import { GuideStepperButton } from '@/components/signing/GuideStepper';
 import { LinkRejectDialog } from './LinkRejectDialog';
+import { useLinkMobile } from './LinkWorkspace';
 import { PollStatusNotice } from '@/components/signing/PollStatusNotice';
 import { usePollBudget } from '@/lib/polling';
 import { useCountdown } from '@/components/signing/vneid/useCountdown';
@@ -143,6 +144,8 @@ export function LinkVneidSign({
   actionsSlot?: HTMLElement | null;
 }) {
   const { t } = useTranslation();
+  /** Phones: the side pane is a bottom sheet; this block draws the bottom buttons. */
+  const { mobile, infoOpen, openInfo } = useLinkMobile();
   const [remote, setRemote] = useState<LinkRemoteSign | null>(initialRemoteSign);
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -554,7 +557,9 @@ export function LinkVneidSign({
       <div
         role="status"
         data-testid="sign-link-vneid"
-        className="flex items-center justify-center gap-2 rounded-b-xl border-t border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]"
+        className={`flex items-center justify-center gap-2 rounded-b-xl border-t border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-800 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] ${
+          mobile && !awaitingKey ? 'hidden' : ''
+        }`}
       >
         {awaitingKey ? (
           <InlineSpinner />
@@ -619,6 +624,24 @@ export function LinkVneidSign({
               : t('vneid.noCert.recheck')
             : t('vneid.submit');
 
+  /** Phones: what the side pane is warning about, as one line over the buttons
+   * ("View details" opens the sheet with the full text and its guide). */
+  const mobileAlert = !mobile
+    ? null
+    : error ||
+      (noCert
+        ? t('vneid.noCert.title')
+        : notActivated
+          ? t('vneid.notActivated.title')
+          : sendLimit
+            ? t('signLink.sign.ended')
+            : phase === 'retry' || phase === 'ended'
+              ? (() => {
+                  const { key, values } = linkStepError(remote);
+                  return t(key, values);
+                })()
+              : null);
+
   /** The agree checkbox + "Decline to sign" · "Sign with VNeID": drawn under the PDF
    * (the page's `actionsSlot`) when given one, else right here. */
   const actionBar =
@@ -627,7 +650,24 @@ export function LinkVneidSign({
         className="flex flex-col overflow-hidden rounded-b-xl shadow-[0_-4px_12px_rgba(0,0,0,0.08)]"
         data-testid="sign-link-actions"
       >
-        {canStart && (
+        {mobile && mobileAlert && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 border-b border-error-border bg-error-bg px-4 py-2 text-xs text-error-text"
+          >
+            <Icon icon="lucide:triangle-alert" className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 flex-1 line-clamp-2">{mobileAlert}</span>
+            <button
+              type="button"
+              onClick={openInfo}
+              className="shrink-0 font-semibold text-primary-strong underline-offset-2 hover:underline"
+            >
+              {t('review.viewInfo')}
+            </button>
+          </div>
+        )}
+        {/* Gone once ticked: the user has agreed, the row only takes room. */}
+        {canStart && !agreed && (
           <label className="flex w-full cursor-pointer items-start gap-2.5 bg-gray-500/85 px-4 py-2 text-sm text-white backdrop-blur">
             <input
               type="checkbox"
@@ -649,7 +689,11 @@ export function LinkVneidSign({
                 setRejectOpen(true);
               }}
               disabled={busy !== null}
-              className="inline-flex h-9 min-w-[140px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-red-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1"
+              // Phones, while checking / sending: out of the way, so the longer
+              // label ("Checking your certificate…") gets the whole row.
+              className={`inline-flex h-9 min-w-[140px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-red-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1 ${
+                busy ? 'max-sm:hidden' : ''
+              }`}
             >
               <Icon icon="lucide:octagon-x" className="h-4 w-4" />
               {t('signLink.reject.button')}
@@ -662,7 +706,7 @@ export function LinkVneidSign({
               disabled={
                 !agreed || busy !== null || (noCert && recheckWaiting) || notActivatedWaiting
               }
-              className="inline-flex h-9 min-w-[150px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1"
+              className="inline-flex h-9 min-w-[150px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-w-0 max-sm:flex-1"
             >
               {busy ? (
                 <ButtonSpinner />
@@ -672,7 +716,7 @@ export function LinkVneidSign({
                   className="h-4 w-4"
                 />
               )}
-              {signLabel}
+              <span className="min-w-0 truncate">{signLabel}</span>
             </button>
           )}
         </div>
@@ -779,6 +823,44 @@ export function LinkVneidSign({
       {polling && <SignerInfoCard maskedCccd={maskCccd(cccd)} certificate={chosenCert} />}
 
       {actionBar && (actionsSlot ? createPortal(actionBar, actionsSlot) : actionBar)}
+
+      {/* Phones, sent: the countdown pill reopens the guide popup; "View
+          details" opens the sheet (waiting card, signer, certificate). On
+          <body>: the sheet around this block is transformed. */}
+      {mobile &&
+        polling &&
+        !infoOpen &&
+        !(guideOpen && inFlight) &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden">
+            {inFlight && (
+              <button
+                type="button"
+                onClick={() => setGuideOpen(true)}
+                data-testid="sign-link-wait-pill"
+                className="animate-ky-ripple pointer-events-auto inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-primary/30 transition-colors hover:bg-primary-strong"
+              >
+                {t('sign.waitConfirm')}
+                {phase === 'waiting' && secondsLeft !== null && (
+                  <span className="font-mono tabular-nums">{formatCountdown(secondsLeft)}</span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openInfo}
+              data-testid="sign-link-wait-info"
+              className="pointer-events-auto inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/30 bg-white py-2 pl-4 pr-2 text-sm font-semibold text-primary-strong shadow-lg shadow-black/10 transition-colors hover:bg-surface-soft"
+            >
+              <span>{t('review.viewInfo')}</span>
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10">
+                <Icon icon="lucide:chevrons-up" className="animate-scroll-cue h-4 w-4" />
+              </span>
+            </button>
+          </div>,
+          document.body
+        )}
 
       {guideOpen && inFlight && (
         <WaitingGuideDialog

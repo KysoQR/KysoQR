@@ -29,6 +29,7 @@
       "title": "Ký tài liệu ngay, không cần đăng nhập",
       "badge": "1 tệp / lượt",
       "dropzoneTitle": "Kéo thả PDF vào đây",
+      "dropzoneTitleMobile": "Chọn tệp PDF để ký",
       "dropzoneSubtitle": "hoặc chọn tệp từ máy của bạn để bắt đầu ký"
     },
     "githubLink": "Xem mã nguồn trên GitHub",
@@ -511,7 +512,7 @@
     "rotatedPages": "Trang bị xoay: {{pages}}.",
     "removeField": "Xoá ô này",
     "removeFieldShort": "Xoá",
-    "dragToMove": "Kéo để di chuyển",
+    "dragToMove": "Giữ để di chuyển",
     "fieldLabel": "Chữ ký #{{n}}",
     "fieldSubLabel": "Người ký duyệt trên Cas ID",
     "checkingSignatures": "Đang xác minh chữ ký…",
@@ -523,7 +524,12 @@
       "pdfPreview": "Xem trước trang PDF"
     },
     "placeFieldFirstHint": "Bấm \"Thêm vị trí ký\" để đặt ô ký trên PDF, sau đó điền thông tin người ký tại đây.",
-    "goToSignerPane": "Tới phần ký"
+    "goToSignerPane": "Ký ngay",
+    "placedCount_other": "{{count}} vị trí ký",
+    "existingCount_other": "{{count}} chữ ký số",
+    "waitConfirm": "Chờ xác thực",
+    "waitBusiness": "Trạng thái trình ký",
+    "collapseSignerSheet": "Thu gọn"
   },
   "done": {
     "title": "Tài liệu đã ký",
@@ -695,6 +701,8 @@
     "authMethod": "Phương thức",
     "viewDetails": "Xem chi tiết phiên ký",
     "download": "Tải tài liệu về",
+    "downloadShort": "Tải tài liệu",
+    "viewInfo": "Xem thông tin",
     "continueSigning": "Ký tiếp",
     "business": "Doanh nghiệp",
     "steps": "Chữ ký từng bước"

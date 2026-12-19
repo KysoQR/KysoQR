@@ -47,6 +47,7 @@ export function VneidWaitingPane({
   certificate,
   remoteSign,
   expired,
+  guideRequest = 0,
   action,
   actionError,
   onCountdownDone,
@@ -60,6 +61,8 @@ export function VneidWaitingPane({
   remoteSign: RemoteSignState | null;
   /** The confirmation window expired but the request can be sent again. */
   expired: boolean;
+  /** Bumped from outside (the phone bottom bar) to reopen the guide popup. */
+  guideRequest?: number;
   /** The action in flight, if any. */
   action: VneidAction | null;
   /** i18n key of the last action's failure. */
@@ -88,6 +91,11 @@ export function VneidWaitingPane({
   const [openedForSend, setOpenedForSend] = useState(sendKey);
   if (sendKey !== openedForSend) {
     setOpenedForSend(sendKey);
+    if (!expired) setGuideOpen(true);
+  }
+  const [seenGuideRequest, setSeenGuideRequest] = useState(guideRequest);
+  if (guideRequest !== seenGuideRequest) {
+    setSeenGuideRequest(guideRequest);
     if (!expired) setGuideOpen(true);
   }
   const showGuide = guideOpen && !expired;
@@ -359,6 +367,7 @@ export function WaitingGuideDialog({
           {appGuideOpen && (
             <GuideStepperInline
               guide="vneidSign"
+              revealOnMount
               phoneClassName="w-[clamp(180px,calc((92vh-300px)*0.45),300px)]"
               className="order-last mt-4 sm:mt-0"
             />

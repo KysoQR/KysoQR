@@ -29,6 +29,7 @@
       "title": "Sign a document now, no login needed",
       "badge": "1 file / session",
       "dropzoneTitle": "Drop your PDF here",
+      "dropzoneTitleMobile": "Choose a PDF to sign",
       "dropzoneSubtitle": "or choose a file from your device to start signing"
     },
     "githubLink": "View source on GitHub",
@@ -525,7 +526,14 @@
       "pdfPreview": "PDF page preview"
     },
     "placeFieldFirstHint": "Click \"Add signature position\" to place a signature box on the PDF, then fill in the signer details here.",
-    "goToSignerPane": "Go to signing"
+    "goToSignerPane": "Sign now",
+    "placedCount_one": "{{count}} signature position",
+    "placedCount_other": "{{count}} signature positions",
+    "existingCount_one": "{{count}} digital signature",
+    "existingCount_other": "{{count}} digital signatures",
+    "waitConfirm": "Waiting",
+    "waitBusiness": "Signing status",
+    "collapseSignerSheet": "Collapse"
   },
   "done": {
     "title": "Signed Document",
@@ -697,6 +705,8 @@
     "authMethod": "Method",
     "viewDetails": "View signing details",
     "download": "Download document",
+    "downloadShort": "Download",
+    "viewInfo": "View details",
     "continueSigning": "Sign again",
     "business": "Business",
     "steps": "Each step's signature"
