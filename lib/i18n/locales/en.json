@@ -29,6 +29,7 @@
       "title": "Sign a document now, no login needed",
       "badge": "1 file / session",
       "dropzoneTitle": "Drop your PDF here",
+      "dropzoneTitleMobile": "Choose a PDF to sign",
       "dropzoneSubtitle": "or choose a file from your device to start signing"
     },
     "githubLink": "View source on GitHub",
@@ -100,7 +101,9 @@
     "verifyLabel": "Signed documents",
     "comingSoon": "Coming soon",
     "requestsKicker": "Business",
-    "requestsLabel": "Submitted requests"
+    "requestsLabel": "Submitted requests",
+    "userguideKicker": "Docs",
+    "userguideLabel": "User guide"
   },
   "verifyPage": {
     "title": "Verify a signed document",
@@ -189,6 +192,204 @@
     "vendorLink": "cas.so/",
     "appBody": "In the vendor account, create an App. Copy its client id and api key, then replace these two lines in .env (leave CAS_ESIGN_BASE_URL as it is):",
     "appWorker": "If the app runs on Cloudflare, change these two variables under Runtime and deploy again."
+  },
+  "userGuidePage": {
+    "kicker": "Guide",
+    "link": "User guide",
+    "hint": "Not sure how to sign?",
+    "title": "User guide",
+    "lead": "Sign a PDF right in your browser and confirm on your phone. No account needed. Every step below has a screenshot; click it to enlarge.",
+    "tocLabel": "Contents",
+    "toc": {
+      "prepare": "What you need",
+      "personal": "Sign yourself with VNeID",
+      "noCert": "No certificate on VNeID yet",
+      "business": "Business signing workflow",
+      "glossary": "Good to know"
+    },
+    "zoom": "Enlarge screenshot: {{name}}",
+    "zoomTitle": "Enlarged screenshot",
+    "prepare": {
+      "pdf": "The PDF to sign, up to 10 MB.",
+      "vneid": "The VNeID app (App Store or Google Play) and the signer's 12-digit citizen ID (CCCD).",
+      "casid": "The Cas ID app, if you are a business sending a document for signing."
+    },
+    "personalIntro": "10,000 VND per signature. Takes about 5 minutes.",
+    "noCertIntro": "KysoQR shows the message below. Credits you bought and your document are kept. Registering in VNeID takes about 3–5 minutes, then come back and continue.",
+    "noCertAlt": "KysoQR says there is no certificate yet",
+    "businessIntro": "Employees and the director sign with VNeID through a link in their email. The company signs last with Cas ID. Each VNeID signer uses 1 of the business's workflow credits.",
+    "groups": {
+      "nguoi-soan": "The sender, on the web",
+      "nguoi-dai-dien": "The business representative, in Cas ID",
+      "nguoi-ky": "Each signer, from the email link",
+      "cong-ty-ky": "The company, in Cas ID"
+    },
+    "steps": {
+      "p1": {
+        "title": "Upload the PDF.",
+        "body": "Go to kysoqr.com and drop the PDF into the box."
+      },
+      "p2": {
+        "title": "Choose \"Sign yourself with VNeID\".",
+        "body": "Click \"Choose this\" on the first card."
+      },
+      "p3": {
+        "title": "Place the signature box.",
+        "body": "Click \"Add signature position\", then drag the box where you sign."
+      },
+      "p4": {
+        "title": "Enter the CCCD, click \"Sign with VNeID\".",
+        "body": "If you already bought credits, paste your credit code in the field below."
+      },
+      "p5": {
+        "title": "Buy credits",
+        "body": "(only if this CCCD has none). Pick a 3 / 5 / 10 credit pack, valid 90 days, then click \"Create payment code\"."
+      },
+      "p6": {
+        "title": "Scan the code with your banking app.",
+        "body": "Open your banking app → Scan QR → confirm the transfer. The code expires after 15 minutes. The page notices the payment by itself."
+      },
+      "p7": {
+        "title": "Save your credit code.",
+        "body": "Click \"Download .txt\", tick the saved box, then \"Continue signing\". Keep this code private: you need it to use the remaining credits."
+      },
+      "p8": {
+        "title": "Pick a certificate.",
+        "body": "Choose a valid certificate, then click \"Send signing request\"."
+      },
+      "p9": {
+        "title": "Confirm in VNeID within 5 minutes.",
+        "body": "Keep this page open and pick up your phone."
+      },
+      "p10": {
+        "title": "In the VNeID app:",
+        "body": "Notifications → the signing request → tick \"I have read and understood\" → Confirm sharing."
+      },
+      "p11": {
+        "title": "Download the signed PDF.",
+        "body": "Back in the browser, click \"Download signed PDF\". Download it right away: the file is deleted after 24 hours."
+      },
+      "n1": {
+        "title": "Open VNeID → Other services → Digital signature certificate → Register.",
+        "body": "Pick an issuer; many offer 12 months free."
+      },
+      "n2": {
+        "title": "Confirm, enter your passcode, then \"Activate now\".",
+        "body": "When the status shows \"Active\", it is ready."
+      },
+      "n3": {
+        "title": "Back in KysoQR, click \"Check again\".",
+        "body": "The button unlocks 5 minutes after the first lookup. Your new certificate appears; continue from step 8 of Sign yourself."
+      },
+      "b1": {
+        "title": "Upload the PDF, choose \"Send for signing via VNeID\".",
+        "body": ""
+      },
+      "b2": {
+        "title": "Pick a workflow template,",
+        "body": "for example Employee - Director - Company."
+      },
+      "b3": {
+        "title": "For each signer:",
+        "body": "enter the CCCD and email, click \"+ Box\", then drag the box into place."
+      },
+      "b4": {
+        "title": "Company: only place its box,",
+        "body": "then click \"Submit for signing\"."
+      },
+      "b5": {
+        "title": "A QR code appears.",
+        "body": "Scan it with the Cas ID app, not the regular camera. It expires after 3 minutes."
+      },
+      "b6": {
+        "title": "Scan → pick the business → Confirm → enter your PIN.",
+        "body": "Out of credits? Tap \"+ Buy more\"."
+      },
+      "b7": {
+        "title": "Follow progress on the web.",
+        "body": "The first signer gets the email at once. If someone cannot find it, click \"Send a new link\"."
+      },
+      "b8": {
+        "title": "Enter your own CCCD to open the document.",
+        "body": "Three wrong tries lock the link."
+      },
+      "b9": {
+        "title": "Read, tick the agreement, click \"Sign with VNeID\".",
+        "body": "Then pick a certificate and confirm in VNeID as in steps 8–10 of Sign yourself. Signers pay nothing."
+      },
+      "b10": {
+        "title": "Your part is done.",
+        "body": "The link moves on to the next signer automatically."
+      },
+      "b11": {
+        "title": "Open the \"Document signing request\" notification",
+        "body": "(or Signing requests → Signing list). Tap \"Tap to sign\" → \"Sign\" → pick the business certificate → wait for \"Signed\"."
+      },
+      "b12": {
+        "title": "Download the final PDF on the web.",
+        "body": "Once everyone has signed, click \"Download signed PDF\"."
+      }
+    },
+    "termsHead": {
+      "term": "Term",
+      "meaning": "Meaning"
+    },
+    "terms": {
+      "cert": {
+        "term": "Digital certificate",
+        "meaning": "Your electronic ID for signing. Register inside VNeID (many issuers are free for 12 months); it must be Active before you can sign."
+      },
+      "credit": {
+        "term": "Signing credit",
+        "meaning": "10,000 VND per VNeID signature. Sold in 3/5/10 packs, tied to a CCCD, valid 90 days."
+      },
+      "token": {
+        "term": "Credit code (token)",
+        "meaning": "The code you get after paying, like a top-up card code. You need it to use remaining credits on another device or after 3 days. Keep it private."
+      },
+      "codes": {
+        "term": "Passcode / PIN",
+        "meaning": "The passcode opens VNeID. The VNeID signature PIN is asked only when needed. The Cas ID PIN confirms a business workflow. Never share them."
+      },
+      "qr": {
+        "term": "What scans the QR",
+        "meaning": "Payment code: your banking app. Workflow and review codes: the Cas ID app. Signing with VNeID: nothing to scan."
+      },
+      "verify": {
+        "term": "Verify a document",
+        "meaning": "Go to kysoqr.com → Verify, enter the code printed on the file or upload the PDF to check its signatures."
+      }
+    },
+    "errorsHead": {
+      "issue": "Problem",
+      "fix": "What to do"
+    },
+    "errors": {
+      "timeout": {
+        "issue": "Confirmation timed out",
+        "fix": "Click Send again, then confirm in VNeID within 5 minutes."
+      },
+      "payExpired": {
+        "issue": "Payment code expired",
+        "fix": "You were not charged. Click Create a new payment code."
+      },
+      "tabClosed": {
+        "issue": "Paid but closed the page",
+        "fix": "Reopen kysoqr.com and enter the CCCD again: the credits are there."
+      },
+      "badToken": {
+        "issue": "Credit code not accepted",
+        "fix": "Paste the whole string, and the code for that CCCD."
+      },
+      "linkLocked": {
+        "issue": "Signing link locked or expired",
+        "fix": "Ask the sender to Unlock it or Send a new link."
+      },
+      "qrExpired": {
+        "issue": "Workflow QR expired",
+        "fix": "Click Refresh QR code."
+      }
+    }
   },
   "footer": {
     "title1": "Internationally standard security",
@@ -525,7 +726,14 @@
       "pdfPreview": "PDF page preview"
     },
     "placeFieldFirstHint": "Click \"Add signature position\" to place a signature box on the PDF, then fill in the signer details here.",
-    "goToSignerPane": "Go to signing"
+    "goToSignerPane": "Sign now",
+    "placedCount_one": "{{count}} signature position",
+    "placedCount_other": "{{count}} signature positions",
+    "existingCount_one": "{{count}} digital signature",
+    "existingCount_other": "{{count}} digital signatures",
+    "waitConfirm": "Waiting",
+    "waitBusiness": "Signing status",
+    "collapseSignerSheet": "Collapse"
   },
   "done": {
     "title": "Signed Document",
@@ -697,6 +905,8 @@
     "authMethod": "Method",
     "viewDetails": "View signing details",
     "download": "Download document",
+    "downloadShort": "Download",
+    "viewInfo": "View details",
     "continueSigning": "Sign again",
     "business": "Business",
     "steps": "Each step's signature"

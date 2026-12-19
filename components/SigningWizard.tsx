@@ -19,6 +19,7 @@ import {
   type VneidSubmitInput,
 } from '@/components/signing/vneid/VneidSignerPanel';
 import { VneidWaitingPane, type VneidAction } from '@/components/signing/vneid/VneidWaitingPane';
+import { useCountdown } from '@/components/signing/vneid/useCountdown';
 import { BusinessComposePanel } from '@/components/signing/business/BusinessComposePanel';
 import { BusinessStatusPane } from '@/components/signing/business/BusinessStatusPane';
 import { BusinessWorkflowDialog } from '@/components/signing/business/BusinessWorkflowDialog';
@@ -38,6 +39,7 @@ import {
 import { workflowOutcome } from '@/lib/business/workflowStatus';
 import {
   certSummary,
+  formatCountdown,
   maskCccd,
   parseCertSummary,
   postJson,
@@ -343,6 +345,30 @@ export function SigningWizard({
   const [stickyOffset, setStickyOffset] = useState(0);
   const registerStickyHeaderRef = useHeightObserver(setStickyOffset);
 
+  // Phones: the strip at the bottom of the window that the floating action
+  // bar covers (its height + its `bottom-5` gap). The PDF area gets that much
+  // room under it, so the end of the last page can scroll clear of the bar,
+  // and SignaturePlacement gets it as `bottomInset`, so a box dragged down
+  // keeps auto-scrolling until it clears the bar instead of ending under it.
+  // Kept while a sheet or popup hides the bar: the room coming and going
+  // would shift a page scrolled to its end (and the box just placed there).
+  const [bottomBarInset, setBottomBarInset] = useState(0);
+  const bottomBarObserverRef = useRef<ResizeObserver | null>(null);
+  const registerBottomBarRef = useCallback((el: HTMLDivElement | null) => {
+    bottomBarObserverRef.current?.disconnect();
+    bottomBarObserverRef.current = null;
+    if (!el) return;
+    const measure = () => {
+      // Hidden (`lg:hidden`) measures 0 tall: it covers nothing.
+      const covered = el.offsetHeight ? window.innerHeight - el.getBoundingClientRect().top : 0;
+      setBottomBarInset(Math.max(0, Math.round(covered)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    bottomBarObserverRef.current = observer;
+  }, []);
+
   // Each step starts at the top of the page. Without this the browser keeps
   // the scroll position from the previous step -- e.g. scrolled down past
   // the PDF preview to reach "Ký" in step 1 -- which on the shorter scan
@@ -379,21 +405,6 @@ export function SigningWizard({
   // API doesn't fit (scrollToPage/addFieldToPage depend on internal refs).
   const signaturePlacementRef = useRef<SignaturePlacementHandle>(null);
 
-  // Phones: the signer pane sits below the PDF and the history, so once a
-  // box is placed a floating pen button jumps down to it -- hidden while
-  // that pane is already on screen (it would cover "Ký").
-  const signerPaneRef = useRef<HTMLDivElement | null>(null);
-  const [signerPaneVisible, setSignerPaneVisible] = useState(false);
-  useEffect(() => {
-    const pane = signerPaneRef.current;
-    if (!pane || isLgUp) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setSignerPaneVisible(Boolean(entry?.isIntersecting)),
-      { threshold: 0.15 }
-    );
-    observer.observe(pane);
-    return () => observer.disconnect();
-  }, [isLgUp, step, review]);
   const [placementVisiblePage, setPlacementVisiblePage] = useState(1);
   const [placementPageCount, setPlacementPageCount] = useState<number | null>(null);
   /** Pages the PDF turns by itself (page -> 90/180/270), typical of scans:
@@ -877,6 +888,82 @@ export function SigningWizard({
     };
   }, [signMethod, businessSigners, t]);
   const showToolbarControls = showWorkspace && Boolean(file);
+  // Phones, while placing boxes: the history + signer panes become a bottom
+  // sheet over the PDF instead of stacking below it, opened from the bottom
+  // bar. Outside this step they stack below the PDF as before.
+  const signerSheet = !isLgUp && step === 'upload' && !review && Boolean(file);
+  // Phones, a signed file under review: the result (file, signed info, "Ký
+  // tiếp", "Ký tài liệu mới") goes in the same bottom sheet, opened from the
+  // bottom bar's "Xem thông tin"; "Tải tài liệu" sits beside it.
+  const reviewSheet = !isLgUp && step === 'upload' && Boolean(review) && Boolean(file);
+  // Phones, waiting on (or failed) a signature: the status (countdown,
+  // signer, actions) goes in the sheet too, opened from "Xem thông tin"; the
+  // bottom bar's other pill reopens the round's own popup (VNeID guide, QR,
+  // business status).
+  const statusSheet =
+    !isLgUp && Boolean(file) && !review && (step === 'scan' || signFailed);
+  const anySheet = signerSheet || reviewSheet || statusSheet;
+  // Phones, whenever a PDF is open (placing boxes, waiting, failed, or a
+  // signed file under review): the history pane gives way to count chips
+  // above the PDF. Outside placing, the signer pane (status, countdown,
+  // signed result) moves above the PDF instead of a sheet.
+  const mobileCompact = !isLgUp && Boolean(file) && showWorkspace;
+  // Which sheet is open: kept per kind, so the signing form left open when
+  // sending doesn't pop up again as the signed result.
+  const [openSheet, setOpenSheet] = useState<'sign' | 'review' | 'status' | null>(null);
+  const sheetOpen =
+    (signerSheet && openSheet === 'sign') ||
+    (reviewSheet && openSheet === 'review') ||
+    (statusSheet && openSheet === 'status');
+  const setSignerSheetOpen = (open: boolean) =>
+    setOpenSheet(open ? (reviewSheet ? 'review' : statusSheet ? 'status' : 'sign') : null);
+  // The bottom bar's countdown: VNeID's confirm window, or the QR's expiry.
+  const vneidExpired = remoteSignOutcome(remoteSign).kind === 'expired';
+  const waitDeadlineRaw =
+    roundProvider === 'VNEID'
+      ? remoteSign?.expiresAt && !vneidExpired
+        ? new Date(remoteSign.expiresAt).getTime()
+        : NaN
+      : roundProvider === null && expiresAt
+        ? new Date(expiresAt).getTime()
+        : NaN;
+  const waitRemaining = useCountdown(
+    statusSheet && step === 'scan' && Number.isFinite(waitDeadlineRaw) ? waitDeadlineRaw : null
+  );
+  // Bumped by the countdown pill: VneidWaitingPane reopens its guide popup.
+  const [vneidGuideRequest, setVneidGuideRequest] = useState(0);
+  // Phones: the two counts above the PDF open their list in a popup.
+  const [countList, setCountList] = useState<'fields' | 'signatures' | null>(null);
+  const countListOpen = mobileCompact ? countList : null;
+  // Once the count chips scroll away under the header, the box count floats
+  // over the PDF instead, so it stays in sight while placing.
+  const [countsEl, setCountsEl] = useState<HTMLDivElement | null>(null);
+  const [countsOffscreen, setCountsOffscreen] = useState(false);
+  useEffect(() => {
+    if (!countsEl) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setCountsOffscreen(!(entry?.isIntersecting ?? true)),
+      { rootMargin: `-${stickyOffset}px 0px 0px 0px` }
+    );
+    observer.observe(countsEl);
+    return () => observer.disconnect();
+  }, [countsEl, stickyOffset]);
+  useEffect(() => {
+    if (!sheetOpen && !countListOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setOpenSheet(null);
+      setCountList(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sheetOpen, countListOpen]);
+  const handleToolbarAddField = () =>
+    signaturePlacementRef.current?.addField(
+      signMethod === 'BUSINESS'
+        ? { signer: activeSignerId ?? businessDraft.signers[0]?.id }
+        : undefined
+    );
 
   // The left pane's "Vị trí ký vừa thêm" list -- numbered exactly like the
   // boxes on the PDF (fieldOrdinals), listed in that order.
@@ -1855,6 +1942,51 @@ export function SigningWizard({
   };
 
 
+  // The loaded file's row: PDF icon, name, size · page count, and an X to
+  // remove it (the dropzone shows again in the PDF area). Dropping a PDF onto
+  // it still swaps the file. In the signer pane, or above the PDF on phones.
+  const fileCard = file ? (
+      // A file is loaded: a compact row -- PDF icon, name,
+      // size · page count, and an X to remove it (the
+      // dropzone shows again in the PDF area). Dropping a PDF
+      // onto this card still swaps the file.
+      <div
+        className={`flex shrink-0 items-center gap-3 rounded-xl border bg-white px-3 py-3 transition ${
+          dragCounter > 0
+            ? 'border-primary ring-2 ring-primary/40'
+            : 'border-border-subtle'
+        }`}
+        {...fileDropHandlers}
+      >
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-500">
+          <Icon icon="lucide:file-text" className="h-6 w-6" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div
+            className="truncate text-sm font-semibold text-text-main"
+            title={file.name}
+          >
+            {file.name}
+          </div>
+          <div className="mt-0.5 text-xs text-text-muted">
+            {formatFileSize(file.size)}
+            {placementPageCount
+              ? ` · ${t('upload.pageCount', { count: placementPageCount })}`
+              : ''}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleRemoveFile}
+          aria-label={t('upload.removeFile')}
+          title={t('upload.removeFile')}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-gray-100 hover:text-text-main"
+        >
+          <Icon icon="lucide:x" className="h-5 w-5" />
+        </button>
+      </div>
+  ) : null;
+
   return (
     <div className="flex min-h-screen flex-col bg-[#F5FBF7] text-text-main">
       {/* Header + PDF toolbar, stuck together at the top of the page
@@ -1914,37 +2046,108 @@ export function SigningWizard({
               <div
                 className={`grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] ${gridColsClassName}`}
               >
-                <WorkspacePane
-                  title={t('signatureHistory.title')}
-                  icon="lucide:history"
-                  className="max-lg:order-2"
-                >
-                  <SignatureHistorySidebar
-                    signatures={existingSignatures}
-                    checking={checkingSignatures}
-                    fields={placedFieldItems}
-                    fieldGroups={placedFieldGroups}
-                    showNewFields={!review && !signFailed}
-                    readOnly={locked}
-                    onFocusField={(index) => signaturePlacementRef.current?.focusField(index)}
-                    onRemoveField={(index) => signaturePlacementRef.current?.removeField(index)}
-                  />
-                </WorkspacePane>
-
                 {/* PDF pane: no frame/title of its own (per explicit request
                     -- just the PDF, whose gray stage is the visual). Still its
                     own scroll container at lg+, handed to SignaturePlacement
                     as `scrollRoot`. */}
-                <div className="flex min-w-0 flex-col gap-2 max-lg:order-1 lg:min-h-0">
+                <div className="flex min-w-0 flex-col gap-2 lg:relative lg:order-2 lg:min-h-0">
                   {/* PDF toolbar (page nav, zoom, "Add signature position", field
                       counter), right above the PDF -- moved down from the
                       header row, so the controls sit next to what they act
                       on. Outside the scroll container so it never scrolls
                       away on wide screens; on phones (page scroll) it sticks
                       just under the sticky header. */}
-                  {showToolbarControls && (
+                  {mobileCompact && (
+                    <div className="flex flex-col gap-2">
+                      {signerSheet && fileCard}
+                      {signerSheet && uploadError && (
+                        <div className="rounded-md border border-error-border bg-error-bg px-3 py-2 text-sm text-error-text">
+                          {uploadError}
+                        </div>
+                      )}
+                      <div
+                        ref={setCountsEl}
+                        className="flex flex-wrap gap-2 text-xs font-semibold"
+                        data-testid="mobile-sign-counts"
+                      >
+                        {!review && (
+                        <button
+                          type="button"
+                          onClick={() => setCountList('fields')}
+                          aria-haspopup="dialog"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-white px-3 py-1.5 text-primary-strong transition-colors hover:bg-surface-soft"
+                        >
+                          <Icon icon="lucide:pen-line" className="h-3.5 w-3.5" />
+                          {t('sign.placedCount', { count: signatureFields.length })}
+                          <Icon icon="lucide:chevron-right" className="h-3.5 w-3.5 text-text-muted" />
+                        </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setCountList('signatures')}
+                          aria-haspopup="dialog"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-white px-3 py-1.5 text-text-main transition-colors hover:bg-surface-soft"
+                        >
+                          <Icon
+                            icon={checkingSignatures ? 'lucide:loader-circle' : 'lucide:shield-check'}
+                            className={`h-3.5 w-3.5 text-primary-strong ${checkingSignatures ? 'animate-spin' : ''}`}
+                          />
+                          {checkingSignatures
+                            ? t('sign.checkingSignatures')
+                            : t('sign.existingCount', { count: existingSignatures.length })}
+                          <Icon icon="lucide:chevron-right" className="h-3.5 w-3.5 text-text-muted" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {/* Phones: no toolbar row -- a 0-high sticky strip over the
+                      PDF's top edge. Left: the box count, once the chips
+                      above have scrolled away. Right: page/zoom, from page 2
+                      on (over page 1 it covers the heading; a 1-page file
+                      keeps it). The add button lives in the bottom bar. */}
+                  {showToolbarControls && mobileCompact && (
                     <div
-                      className="flex shrink-0 flex-wrap items-center justify-between gap-2 overflow-x-clip py-1 max-lg:sticky max-lg:z-20 max-lg:bg-white/95 max-lg:backdrop-blur"
+                      className="pointer-events-none sticky z-20 flex h-0 items-start justify-between gap-2 overflow-visible px-3"
+                      style={{ top: stickyOffset }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setCountList('fields')}
+                        aria-haspopup="dialog"
+                        tabIndex={countsOffscreen && !review ? 0 : -1}
+                        aria-hidden={!countsOffscreen || Boolean(review)}
+                        data-testid="floating-field-count"
+                        className={`mt-4 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/20 bg-white px-3 py-1.5 text-xs font-semibold text-primary-strong shadow-md transition-opacity duration-200 hover:bg-surface-soft ${
+                          countsOffscreen && !review ? 'pointer-events-auto opacity-100' : 'opacity-0'
+                        }`}
+                      >
+                        <Icon icon="lucide:pen-line" className="h-3.5 w-3.5" />
+                        {t('sign.placedCount', { count: signatureFields.length })}
+                      </button>
+                      <div
+                        className={`mt-4 rounded-full shadow-md transition-opacity duration-200 ${
+                          placementVisiblePage >= 2 || placementPageCount === 1
+                            ? 'pointer-events-auto opacity-100'
+                            : 'opacity-0'
+                        }`}
+                      >
+                        <PdfViewerToolbar
+                          page={placementVisiblePage}
+                          pageCount={placementPageCount}
+                          zoom={placementZoomFactor}
+                          onGoToPage={(page) => signaturePlacementRef.current?.goToPage(page)}
+                          onZoomIn={() => signaturePlacementRef.current?.zoomIn()}
+                          onZoomOut={() => signaturePlacementRef.current?.zoomOut()}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {/* lg+: floats over the PDF's top edge (out of the scroll
+                      container, so it stays put while the PDF scrolls) --
+                      no toolbar row eating height above the PDF. */}
+                  {showToolbarControls && !mobileCompact && (
+                    <div
+                      className="flex shrink-0 flex-wrap items-center justify-between gap-2 overflow-x-clip py-1 max-lg:sticky max-lg:z-20 max-lg:bg-white/95 max-lg:backdrop-blur lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-20 lg:overflow-visible lg:px-3 lg:py-2.5 lg:[&>*]:pointer-events-auto lg:[&>*]:shadow-md"
                       style={isLgUp ? undefined : { top: stickyOffset }}
                     >
                     <PdfViewerToolbar
@@ -1960,16 +2163,11 @@ export function SigningWizard({
                     {!review && !locked && (
                     <button
                       type="button"
-                      onClick={() =>
-                        signaturePlacementRef.current?.addField(
-                          signMethod === 'BUSINESS'
-                            ? { signer: activeSignerId ?? businessDraft.signers[0]?.id }
-                            : undefined
-                        )
-                      }
+                      onClick={handleToolbarAddField}
                       disabled={!placementCanAddField}
                       data-testid="toolbar-add-field"
-                      className="ml-auto inline-flex items-center justify-center whitespace-nowrap rounded-full bg-primary px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                      // Phones get the pen button in the bottom bar instead.
+                      className="ml-auto max-lg:hidden inline-flex items-center justify-center whitespace-nowrap rounded-full bg-primary px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {t('sign.addField')}
                     </button>
@@ -1979,6 +2177,12 @@ export function SigningWizard({
                   <div
                     ref={setPdfScrollEl}
                     className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain"
+                    // Phones: room under the last page to scroll it clear of the floating bar.
+                    style={
+                      !isLgUp && file && bottomBarInset
+                        ? { paddingBottom: bottomBarInset }
+                        : undefined
+                    }
                   >
                   {file ? (
                     <SignaturePlacement
@@ -1996,6 +2200,8 @@ export function SigningWizard({
                       onZoomFactorChange={setPlacementZoomFactor}
                       onCanAddFieldChange={setPlacementCanAddField}
                       topInset={stickyOffset}
+                      bottomInset={bottomBarInset}
+                      toolbarOverlay={isLgUp && showToolbarControls && !mobileCompact}
                       scrollRoot={isLgUp ? pdfScrollEl : null}
                       disabled={locked}
                     />
@@ -2048,15 +2254,71 @@ export function SigningWizard({
                   </div>
                 </div>
 
+                {sheetOpen && (
+                  <div
+                    aria-hidden
+                    onClick={() => setSignerSheetOpen(false)}
+                    className="fixed inset-0 z-40 bg-black/30 lg:hidden"
+                  />
+                )}
+                {/* History + signer panes. lg+: `contents`, so they stay grid
+                    columns 1 and 3 (order) around the PDF. Phones placing
+                    boxes: a bottom sheet over the PDF (signerSheet). */}
+                <div
+                  data-testid="signer-sheet"
+                  className={`flex flex-col gap-4 lg:contents ${
+                    anySheet
+                      ? `fixed inset-x-0 bottom-0 z-40 max-h-[85dvh] overflow-y-auto [&>*]:shrink-0 overscroll-contain rounded-t-3xl bg-surface-soft px-3 pb-4 shadow-2xl transition-[transform,visibility] duration-300 ${
+                          sheetOpen ? 'visible translate-y-0' : 'invisible translate-y-full'
+                        }`
+                      : !isLgUp && !file
+                          ? // No PDF yet: just the dropzone on phones.
+                            'hidden'
+                          : ''
+                  }`}
+                >
+                {anySheet && (
+                  <button
+                    type="button"
+                    onClick={() => setSignerSheetOpen(false)}
+                    className="sticky top-0 z-10 -mx-3 -mb-2 flex flex-col items-center gap-1 bg-surface-soft/95 px-4 pb-2 pt-2 text-xs font-semibold text-text-muted backdrop-blur"
+                  >
+                    <span className="h-1 w-10 rounded-full bg-border-subtle" />
+                    <span className="flex items-center gap-1">
+                      <Icon icon="lucide:chevron-down" className="h-4 w-4" />
+                      {t('sign.collapseSignerSheet')}
+                    </span>
+                  </button>
+                )}
+                <WorkspacePane
+                  title={t('signatureHistory.title')}
+                  icon="lucide:history"
+                  className={`lg:order-1 ${mobileCompact ? 'hidden' : ''}`}
+                >
+                  <SignatureHistorySidebar
+                    signatures={existingSignatures}
+                    checking={checkingSignatures}
+                    fields={placedFieldItems}
+                    fieldGroups={placedFieldGroups}
+                    showNewFields={!review && !signFailed}
+                    readOnly={locked}
+                    onFocusField={(index) => {
+                      setSignerSheetOpen(false);
+                      signaturePlacementRef.current?.focusField(index);
+                    }}
+                    onRemoveField={(index) => signaturePlacementRef.current?.removeField(index)}
+                  />
+                </WorkspacePane>
+
                 {/* Signer pane (file + signer details), RIGHT of the PDF.
                     Phones stack PDF -> history -> this pane (explicit
                     request); the floating pen button below jumps here.
                     scroll-mt keeps its top clear of the sticky header. */}
                 <WorkspacePane
-                  paneRef={signerPaneRef}
                   title={t('workspace.signerPane')}
                   icon="lucide:user-pen"
-                  className="max-lg:order-3 max-lg:scroll-mt-[calc(var(--sticky-offset)+0.75rem)]"
+                  bare={anySheet}
+                  className="lg:order-3"
                   bodyClassName="flex flex-col gap-4"
                 >
                   {step === 'upload' && !review && file && rotationWarning && (
@@ -2102,7 +2364,8 @@ export function SigningWizard({
                       maskedCccd={vneidMaskedCccd}
                       certificate={vneidCert}
                       remoteSign={remoteSign}
-                      expired={remoteSignOutcome(remoteSign).kind === 'expired'}
+                      expired={vneidExpired}
+                      guideRequest={vneidGuideRequest}
                       action={vneidAction}
                       actionError={vneidActionError}
                       onCountdownDone={handleVneidCountdownDone}
@@ -2143,52 +2406,25 @@ export function SigningWizard({
                       onViewDetails={(data) => setVerifyPopup({ kind: 'result', data })}
                       onViewStepDetails={(code) => void handleViewSigningRound(code)}
                       onDownload={handleReviewDownload}
-                      onContinueSigning={handleReviewContinueSigning}
-                      onRemoveFile={handleRemoveFile}
-                      onSignNewDocument={handleSignNewDocument}
+                      // Phones: "Tải tài liệu" is in the bottom bar.
+                      hideDownload={reviewSheet}
+                      onContinueSigning={() => {
+                        setSignerSheetOpen(false);
+                        handleReviewContinueSigning();
+                      }}
+                      onRemoveFile={() => {
+                        setSignerSheetOpen(false);
+                        handleRemoveFile();
+                      }}
+                      onSignNewDocument={() => {
+                        setSignerSheetOpen(false);
+                        handleSignNewDocument();
+                      }}
                     />
                   ) : (
                   <>
                   {file ? (
-                    // A file is loaded: a compact row -- PDF icon, name,
-                    // size · page count, and an X to remove it (the
-                    // dropzone shows again in the PDF area). Dropping a PDF
-                    // onto this card still swaps the file.
-                    <div
-                      className={`flex shrink-0 items-center gap-3 rounded-xl border bg-white px-3 py-3 transition ${
-                        dragCounter > 0
-                          ? 'border-primary ring-2 ring-primary/40'
-                          : 'border-border-subtle'
-                      }`}
-                      {...fileDropHandlers}
-                    >
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-500">
-                        <Icon icon="lucide:file-text" className="h-6 w-6" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div
-                          className="truncate text-sm font-semibold text-text-main"
-                          title={file.name}
-                        >
-                          {file.name}
-                        </div>
-                        <div className="mt-0.5 text-xs text-text-muted">
-                          {formatFileSize(file.size)}
-                          {placementPageCount
-                            ? ` · ${t('upload.pageCount', { count: placementPageCount })}`
-                            : ''}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleRemoveFile}
-                        aria-label={t('upload.removeFile')}
-                        title={t('upload.removeFile')}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors hover:bg-gray-100 hover:text-text-main"
-                      >
-                        <Icon icon="lucide:x" className="h-5 w-5" />
-                      </button>
-                    </div>
+                    !signerSheet && fileCard
                   ) : (
                     // No file: the dropzone is in the PDF area now, so this
                     // pane only says what comes next.
@@ -2198,7 +2434,7 @@ export function SigningWizard({
                     </div>
                   )}
 
-                  {file && uploadError && (
+                  {file && uploadError && !signerSheet && (
                     <div className="rounded-md border border-error-border bg-error-bg px-3 py-2 text-sm text-error-text">
                       {uploadError}
                     </div>
@@ -2226,7 +2462,10 @@ export function SigningWizard({
                         onTemplateChange={handleBusinessTemplateChange}
                         fields={signatureFields}
                         activeSignerId={activeSignerId}
-                        onAddField={handleBusinessAddField}
+                        onAddField={(signerId) => {
+                          setSignerSheetOpen(false);
+                          handleBusinessAddField(signerId);
+                        }}
                         submitting={submitting}
                         onSubmit={() => void handleBusinessSubmit()}
                       />
@@ -2276,7 +2515,12 @@ export function SigningWizard({
                           <VneidSignerPanel
                             canSign={Boolean(file) && hasSignatureFields}
                             canAddField={placementCanAddField && !review && !locked}
-                            onAddField={() => signaturePlacementRef.current?.addField()}
+                            onAddField={
+                              // Phones: the bottom bar has "Thêm vị trí ký".
+                              signerSheet
+                                ? undefined
+                                : () => signaturePlacementRef.current?.addField()
+                            }
                             submitting={submitting}
                             pricing={vneidPricing}
                             onSubmit={handleVneidSubmit}
@@ -2316,6 +2560,7 @@ export function SigningWizard({
                   </>
                   )}
                 </WorkspacePane>
+                </div>
               </div>
             </section>
           )}
@@ -2498,16 +2743,169 @@ export function SigningWizard({
         />
       )}
 
-      {!isLgUp && step === 'upload' && !review && signatureFields.length > 0 && !signerPaneVisible && (
-        <button
-          type="button"
-          onClick={() => signerPaneRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-          aria-label={t('sign.goToSignerPane')}
-          title={t('sign.goToSignerPane')}
-          className="fixed bottom-5 right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-white shadow-lg shadow-primary/40 transition hover:bg-primary-strong lg:hidden"
+      {/* Phones: list behind a count chip above the PDF -- the boxes placed
+          (tap one to jump to it) or the digital signatures already in the file. */}
+      {countListOpen && (
+        <>
+          <div
+            aria-hidden
+            onClick={() => setCountList(null)}
+            className="fixed inset-0 z-40 bg-black/30 lg:hidden"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="count-list-title"
+            data-testid="count-list-popup"
+            className="fixed inset-x-0 bottom-0 z-40 flex max-h-[75dvh] flex-col rounded-t-3xl bg-white shadow-2xl lg:hidden"
+          >
+            <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-4 py-3">
+              <Icon
+                icon={countListOpen === 'fields' ? 'lucide:pen-line' : 'lucide:shield-check'}
+                className="h-4 w-4 text-primary-strong"
+              />
+              <h3 id="count-list-title" className="flex-1 text-sm font-semibold text-text-strong">
+                {countListOpen === 'fields'
+                  ? t('signatureHistory.newFieldsTitle')
+                  : t('signatureHistory.existingTitle')}
+                <span className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-bold text-primary-strong">
+                  {countListOpen === 'fields' ? signatureFields.length : existingSignatures.length}
+                </span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCountList(null)}
+                aria-label={t('common.close')}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:bg-gray-100"
+              >
+                <Icon icon="lucide:x" className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-3">
+              <SignatureHistorySidebar
+                only={countListOpen}
+                signatures={existingSignatures}
+                checking={checkingSignatures}
+                fields={placedFieldItems}
+                fieldGroups={placedFieldGroups}
+                readOnly={locked}
+                onFocusField={(index) => {
+                  setCountList(null);
+                  signaturePlacementRef.current?.focusField(index);
+                }}
+                onRemoveField={(index) => signaturePlacementRef.current?.removeField(index)}
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Phones, waiting on a signature: the countdown pill reopens the
+          round's own popup (VNeID guide / QR / business status); "Xem thông
+          tin" opens the status sheet. A failed round only has the latter. */}
+      {statusSheet && !sheetOpen && !countListOpen && (
+        <div
+          ref={registerBottomBarRef}
+          className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden"
         >
-          <Icon icon="lucide:pen-line" className="h-5 w-5" />
-        </button>
+          {step === 'scan' && !(roundProvider === 'VNEID' && vneidExpired) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (roundProvider === 'VNEID') setVneidGuideRequest((n) => n + 1);
+                else if (roundProvider === 'BUSINESS') setBusinessDialogOpen(true);
+                else setQrDialogOpen(true);
+              }}
+              data-testid="mobile-wait-pill"
+              className="animate-ky-ripple pointer-events-auto inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-primary/30 transition-colors hover:bg-primary-strong"
+            >
+              {roundProvider === 'BUSINESS' && <Icon icon="lucide:list-checks" className="h-4 w-4" />}
+              {roundProvider === 'BUSINESS' ? t('sign.waitBusiness') : t('sign.waitConfirm')}
+              {roundProvider !== 'BUSINESS' && waitRemaining !== null && (
+                <span className="font-mono tabular-nums">{formatCountdown(waitRemaining)}</span>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSignerSheetOpen(true)}
+            data-testid="mobile-status-info"
+            className="pointer-events-auto inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/30 bg-white py-2 pl-4 pr-2 text-sm font-semibold text-primary-strong shadow-lg shadow-black/10 transition-colors hover:bg-surface-soft"
+          >
+            <span>{t('review.viewInfo')}</span>
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10">
+              <Icon icon="lucide:chevrons-up" className="animate-scroll-cue h-4 w-4" />
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Phones, signed file under review: download it, or open the result. */}
+      {reviewSheet && !sheetOpen && !countListOpen && (
+        <div
+          ref={registerBottomBarRef}
+          className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden"
+        >
+          <button
+            type="button"
+            onClick={handleReviewDownload}
+            data-testid="mobile-review-download"
+            className="animate-ky-ripple pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full bg-primary py-2 pl-4 pr-5 text-sm font-semibold text-white shadow-lg shadow-primary/30 transition-colors hover:bg-primary-strong"
+          >
+            <Icon icon="lucide:download" className="h-5 w-5" />
+            {t('review.downloadShort')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSignerSheetOpen(true)}
+            data-testid="mobile-review-info"
+            className="pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full border border-primary/30 bg-white py-2 pl-5 pr-3 text-sm font-semibold text-primary-strong shadow-lg shadow-black/10 transition-colors hover:bg-surface-soft"
+          >
+            <span>{t('review.viewInfo')}</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10">
+              <Icon icon="lucide:chevrons-up" className="animate-scroll-cue h-4 w-4" />
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Phone bottom bar, styled like the landing page's ScrollCue: a pen
+          button that drops a signature box on the visible page (replaces the
+          toolbar button below lg), and once a box exists, "Ký ngay", which
+          opens the signer sheet (just the signing form). */}
+      {signerSheet && !sheetOpen && !countListOpen && (
+        <div
+          ref={registerBottomBarRef}
+          className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden"
+        >
+          <button
+            type="button"
+            onClick={handleToolbarAddField}
+            disabled={!placementCanAddField}
+            data-testid="mobile-add-field"
+            className={`pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full py-2 pl-3 pr-4 text-sm font-semibold shadow-lg transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              signatureFields.length > 0
+                ? 'border border-primary/30 bg-white text-primary-strong shadow-black/10 hover:bg-surface-soft'
+                : 'animate-ky-ripple bg-primary text-white shadow-primary/30 hover:bg-primary-strong'
+            }`}
+          >
+            <Icon icon="lucide:pen-line" className="h-5 w-5" />
+            {t('sign.addField')}
+          </button>
+          {signatureFields.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSignerSheetOpen(true)}
+              data-testid="mobile-open-signer-sheet"
+              className="animate-ky-ripple pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full bg-primary py-2 pl-5 pr-3 text-sm font-semibold text-white shadow-lg shadow-primary/30 transition-colors hover:bg-primary-strong"
+            >
+              <span>{t('sign.goToSignerPane')}</span>
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20">
+                <Icon icon="lucide:chevrons-up" className="animate-scroll-cue h-4 w-4" />
+              </span>
+            </button>
+          )}
+        </div>
       )}
 
       {signFailed && failedNoticeOpen && roundProvider !== 'BUSINESS' && (

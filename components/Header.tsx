@@ -62,6 +62,14 @@ const NAV_ITEMS: {
     kickerKey: 'nav.requestsKicker',
     labelKey: 'nav.requestsLabel',
   },
+  // The user guide (/userguide/) -- it covers the VNeID flows (VNeID flag only).
+  {
+    key: 'userguide',
+    href: '/userguide/',
+    matchPath: '/userguide',
+    kickerKey: 'nav.userguideKicker',
+    labelKey: 'nav.userguideLabel',
+  },
 ];
 
 function NavLines({
@@ -121,7 +129,7 @@ export default function Header({
   const pathname = usePathname();
   const showWhy = useWhyMenu();
   const navItems = NAV_ITEMS.filter(
-    (item) => (item.key !== 'why' || showWhy) && (item.key !== 'requests' || VNEID_SIGNING_ENABLED)
+    (item) => (item.key !== 'why' || showWhy) && ((item.key !== 'requests' && item.key !== 'userguide') || VNEID_SIGNING_ENABLED)
   );
 
   return (

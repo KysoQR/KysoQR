@@ -62,6 +62,8 @@ interface SignatureHistorySidebarProps {
   newFieldsTitle?: string;
   /** Business workflow: list the boxes per signer, in signing order. */
   fieldGroups?: FieldGroup[];
+  /** Only one of the two lists (the phone count popups). */
+  only?: 'signatures' | 'fields';
 }
 
 function SectionTitle({ children, count }: { children: ReactNode; count: number }) {
@@ -85,6 +87,7 @@ export function SignatureHistorySidebar({
   readOnly = false,
   newFieldsTitle,
   fieldGroups,
+  only,
 }: SignatureHistorySidebarProps) {
   const { t } = useTranslation();
 
@@ -157,10 +160,13 @@ export function SignatureHistorySidebar({
 
   return (
     <div className="flex flex-col gap-5">
+      {only !== 'fields' && (
       <section>
-        <SectionTitle count={signatures.length}>
-          {t('signatureHistory.existingTitle')}
-        </SectionTitle>
+        {!only && (
+          <SectionTitle count={signatures.length}>
+            {t('signatureHistory.existingTitle')}
+          </SectionTitle>
+        )}
         {checking ? (
           <p role="status" className="mt-2 flex items-center gap-2 text-xs text-text-muted">
             <InlineSpinner />
@@ -171,21 +177,29 @@ export function SignatureHistorySidebar({
         ) : (
           // One thin separator between entries instead of a bordered box
           // per signature -- fewer outlines in a narrow column.
-          <div className="mt-2 divide-y divide-border-subtle border-t border-border-subtle">
+          <div
+            className={`divide-y divide-border-subtle ${only ? '' : 'mt-2 border-t border-border-subtle'}`}
+          >
             {signatures.map((sig, index) => (
               <VerificationResultCard key={index} result={sig} index={index} />
             ))}
           </div>
         )}
       </section>
+      )}
 
       {/* pb-3 (+ the pane's own p-3): breathing room under the last item
           instead of it sitting right on the pane's bottom edge. */}
-      {showNewFields && (
-      <section ref={newFieldsRef} className="border-t border-border-subtle pb-3 pt-4">
-        <SectionTitle count={fields.length}>
-          {newFieldsTitle ?? t('signatureHistory.newFieldsTitle')}
-        </SectionTitle>
+      {showNewFields && only !== 'signatures' && (
+      <section
+        ref={newFieldsRef}
+        className={only === 'fields' ? 'pb-3' : 'border-t border-border-subtle pb-3 pt-4'}
+      >
+        {!only && (
+          <SectionTitle count={fields.length}>
+            {newFieldsTitle ?? t('signatureHistory.newFieldsTitle')}
+          </SectionTitle>
+        )}
         {fields.length === 0 && !fieldGroups ? (
           <p className="mt-2 text-xs text-text-muted">{t('signatureHistory.newFieldsEmpty')}</p>
         ) : fieldGroups ? (

@@ -86,8 +86,9 @@ export function VneidSignerPanel({
   /** The PDF is ready for a new box (same as the toolbar button). */
   canAddField: boolean;
   /** Same as the toolbar's "Add signature position": drops a box on the visible page.
-   * Right under the CCCD so it isn't forgotten on the way to "Sign with VNeID". */
-  onAddField: () => void;
+   * Right under the CCCD so it isn't forgotten on the way to "Sign with VNeID".
+   * Left out on phones, whose bottom bar already has that button. */
+  onAddField?: () => void;
   submitting: boolean;
   /** VNeID credit pricing; null while loading or not on sale. */
   pricing: CreditPricing | null;
@@ -674,6 +675,7 @@ export function VneidSignerPanel({
         </div>
       )}
 
+      {onAddField && (
       <button
         type="button"
         data-testid="vneid-placement"
@@ -684,6 +686,7 @@ export function VneidSignerPanel({
         <Icon icon="lucide:plus" className="h-4 w-4" />
         {t('sign.addField')}
       </button>
+      )}
 
       {pendingOrderWaiting && (
         <div
