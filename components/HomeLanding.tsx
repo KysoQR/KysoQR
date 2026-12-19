@@ -357,8 +357,8 @@ export function HomeLanding({
               </div>
             )}
             {VNEID_SIGNING_ENABLED && (
-              <p className="mt-3 text-center text-sm">
-                {/* Phones: a full-width row; sm+: an inline link. */}
+              <p className="mt-3 flex flex-col gap-2 text-center text-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-x-5 sm:gap-y-2">
+                {/* Phones: full-width rows, stacked; sm+: inline links on one line. */}
                 <Link
                   href="/requests/"
                   className="flex w-full items-center gap-3 rounded-xl border border-border-subtle bg-white px-4 py-3 text-left font-semibold text-primary-strong hover:bg-surface-soft sm:inline-flex sm:w-auto sm:gap-1.5 sm:border-0 sm:bg-transparent sm:p-0 sm:hover:bg-transparent sm:hover:underline"
@@ -372,6 +372,20 @@ export function HomeLanding({
                     className="h-4 w-4 shrink-0 text-text-muted sm:hidden"
                   />
                 </Link>
+                {/* The user guide opens in a new tab so the page being worked on stays put. */}
+                <a
+                  href="/userguide/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex w-full items-center gap-3 rounded-xl border border-border-subtle bg-white px-4 py-3 text-left font-semibold text-primary-strong hover:bg-surface-soft sm:inline-flex sm:w-auto sm:gap-1.5 sm:border-0 sm:bg-transparent sm:p-0 sm:hover:bg-transparent sm:hover:underline"
+                >
+                  <Icon icon="lucide:book-open" className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
+                  <span className="min-w-0 flex-1 sm:flex-none">{t('userGuidePage.link')}</span>
+                  <Icon
+                    icon="lucide:external-link"
+                    className="h-4 w-4 shrink-0 text-text-muted sm:h-3.5 sm:w-3.5 sm:text-current"
+                  />
+                </a>
               </p>
             )}
           </div>
