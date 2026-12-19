@@ -345,6 +345,30 @@ export function SigningWizard({
   const [stickyOffset, setStickyOffset] = useState(0);
   const registerStickyHeaderRef = useHeightObserver(setStickyOffset);
 
+  // Phones: the strip at the bottom of the window that the floating action
+  // bar covers (its height + its `bottom-5` gap). The PDF area gets that much
+  // room under it, so the end of the last page can scroll clear of the bar,
+  // and SignaturePlacement gets it as `bottomInset`, so a box dragged down
+  // keeps auto-scrolling until it clears the bar instead of ending under it.
+  // Kept while a sheet or popup hides the bar: the room coming and going
+  // would shift a page scrolled to its end (and the box just placed there).
+  const [bottomBarInset, setBottomBarInset] = useState(0);
+  const bottomBarObserverRef = useRef<ResizeObserver | null>(null);
+  const registerBottomBarRef = useCallback((el: HTMLDivElement | null) => {
+    bottomBarObserverRef.current?.disconnect();
+    bottomBarObserverRef.current = null;
+    if (!el) return;
+    const measure = () => {
+      // Hidden (`lg:hidden`) measures 0 tall: it covers nothing.
+      const covered = el.offsetHeight ? window.innerHeight - el.getBoundingClientRect().top : 0;
+      setBottomBarInset(Math.max(0, Math.round(covered)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    bottomBarObserverRef.current = observer;
+  }, []);
+
   // Each step starts at the top of the page. Without this the browser keeps
   // the scroll position from the previous step -- e.g. scrolled down past
   // the PDF preview to reach "Ký" in step 1 -- which on the shorter scan
@@ -2153,6 +2177,12 @@ export function SigningWizard({
                   <div
                     ref={setPdfScrollEl}
                     className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain"
+                    // Phones: room under the last page to scroll it clear of the floating bar.
+                    style={
+                      !isLgUp && file && bottomBarInset
+                        ? { paddingBottom: bottomBarInset }
+                        : undefined
+                    }
                   >
                   {file ? (
                     <SignaturePlacement
@@ -2170,6 +2200,7 @@ export function SigningWizard({
                       onZoomFactorChange={setPlacementZoomFactor}
                       onCanAddFieldChange={setPlacementCanAddField}
                       topInset={stickyOffset}
+                      bottomInset={bottomBarInset}
                       toolbarOverlay={isLgUp && showToolbarControls && !mobileCompact}
                       scrollRoot={isLgUp ? pdfScrollEl : null}
                       disabled={locked}
@@ -2773,7 +2804,10 @@ export function SigningWizard({
           round's own popup (VNeID guide / QR / business status); "Xem thông
           tin" opens the status sheet. A failed round only has the latter. */}
       {statusSheet && !sheetOpen && !countListOpen && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden">
+        <div
+          ref={registerBottomBarRef}
+          className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden"
+        >
           {step === 'scan' && !(roundProvider === 'VNEID' && vneidExpired) && (
             <button
               type="button"
@@ -2808,7 +2842,10 @@ export function SigningWizard({
 
       {/* Phones, signed file under review: download it, or open the result. */}
       {reviewSheet && !sheetOpen && !countListOpen && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden">
+        <div
+          ref={registerBottomBarRef}
+          className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden"
+        >
           <button
             type="button"
             onClick={handleReviewDownload}
@@ -2837,7 +2874,10 @@ export function SigningWizard({
           toolbar button below lg), and once a box exists, "Ký ngay", which
           opens the signer sheet (just the signing form). */}
       {signerSheet && !sheetOpen && !countListOpen && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden">
+        <div
+          ref={registerBottomBarRef}
+          className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center gap-2 px-4 lg:hidden"
+        >
           <button
             type="button"
             onClick={handleToolbarAddField}

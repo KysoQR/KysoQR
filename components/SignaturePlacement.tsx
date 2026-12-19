@@ -87,6 +87,12 @@ type SignaturePlacementProps = {
    * pages (the wizard's header + toolbar). Excluded when deciding which page
    * is "visible", and used as the offset when jumping to a page. */
   topInset?: number;
+  /** Height (px) of whatever floats over the bottom of the viewport (the
+   * wizard's phone action bar). Like `topInset`, only used while the window
+   * scrolls: that strip doesn't count as "visible", a dragged box keeps
+   * auto-scrolling until it clears it, and a box released under it is
+   * scrolled back into view. */
+  bottomInset?: number;
   /** A toolbar floats over the stage's top edge (wide screens): extra room
    * above page 1 so it starts clear of it; scrolls away with the pages. */
   toolbarOverlay?: boolean;
@@ -161,6 +167,8 @@ const ZOOM_STEP = 0.25;
  * scrolls it, up to AUTO_SCROLL_MAX_PX per frame (faster nearer the edge). */
 const AUTO_SCROLL_EDGE_PX = 56;
 const AUTO_SCROLL_MAX_PX = 14;
+/** Gap kept between a box scrolled back into view and the visible area's edge. */
+const REVEAL_MARGIN_PX = 8;
 /** 100% = the page fits the stage's inner width (see renderPage). */
 const DEFAULT_ZOOM = 1;
 /**
@@ -182,6 +190,7 @@ function SignaturePlacementInner(
     onZoomFactorChange,
     onCanAddFieldChange,
     topInset = 0,
+    bottomInset = 0,
     toolbarOverlay = false,
     scrollRoot = null,
     fieldSubLabel,
@@ -445,7 +454,7 @@ function SignaturePlacementInner(
       frame = 0;
       const rootRect = scrollRoot?.getBoundingClientRect();
       const viewTop = rootRect ? rootRect.top : topInset;
-      const viewBottom = rootRect ? rootRect.bottom : window.innerHeight;
+      const viewBottom = rootRect ? rootRect.bottom : window.innerHeight - bottomInset;
       // Scrolled all the way down: the last page that shows at all is the
       // one being looked at, even if it can't fill most of the screen.
       const atBottom = scrollRoot
@@ -478,7 +487,7 @@ function SignaturePlacementInner(
       window.removeEventListener('resize', schedule);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [pageCount, pageMetrics, zoomFactor, topInset, scrollRoot]);
+  }, [pageCount, pageMetrics, zoomFactor, topInset, bottomInset, scrollRoot]);
 
   // The render scale is derived from container width (see renderPage above),
   // so already-rendered pages need re-rasterizing when the container resizes.
@@ -655,8 +664,9 @@ function SignaturePlacementInner(
 
   /** The part of `pageNumber` currently on screen, as fractions of its
    * height -- measured against the same visible area as the "current page"
-   * readout (the PDF pane on wide screens, else the window below
-   * `topInset`). `undefined` if the page isn't laid out or not in view. */
+   * readout (the PDF pane on wide screens, else the window between
+   * `topInset` and `bottomInset`). `undefined` if the page isn't laid out
+   * or not in view. */
   const visibleBandOf = useCallback(
     (pageNumber: number): VisibleBand | undefined => {
       const el = pageWrapperRefs.current.get(pageNumber);
@@ -665,12 +675,35 @@ function SignaturePlacementInner(
       if (rect.height <= 0) return undefined;
       const rootRect = scrollRoot?.getBoundingClientRect();
       const viewTop = rootRect ? rootRect.top : topInset;
-      const viewBottom = rootRect ? rootRect.bottom : window.innerHeight;
+      const viewBottom = rootRect ? rootRect.bottom : window.innerHeight - bottomInset;
       const top = (Math.max(rect.top, viewTop) - rect.top) / rect.height;
       const bottom = (Math.min(rect.bottom, viewBottom) - rect.top) / rect.height;
       return bottom > top ? { top, bottom } : undefined;
     },
-    [scrollRoot, topInset]
+    [scrollRoot, topInset, bottomInset]
+  );
+
+  /** Scrolls just enough for the whole box `index` to sit inside the same
+   * visible area (with a small margin) -- e.g. after it was dropped half
+   * under the phone's floating bar. A box already in view doesn't move it. */
+  const revealField = useCallback(
+    (index: number) => {
+      const box = stageRef.current?.querySelector<HTMLElement>(`[data-field-index="${index}"]`);
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      const rootRect = scrollRoot?.getBoundingClientRect();
+      const viewTop = (rootRect ? rootRect.top : topInset) + REVEAL_MARGIN_PX;
+      const viewBottom =
+        (rootRect ? rootRect.bottom : window.innerHeight - bottomInset) - REVEAL_MARGIN_PX;
+      let dy = 0;
+      if (rect.bottom > viewBottom) dy = rect.bottom - viewBottom;
+      // A box taller than the visible area shows its top.
+      if (rect.top - dy < viewTop) dy = rect.top - viewTop;
+      if (Math.abs(dy) < 1) return;
+      if (scrollRoot) scrollRoot.scrollBy({ top: dy, behavior: 'smooth' });
+      else window.scrollBy({ top: dy, behavior: 'smooth' });
+    },
+    [scrollRoot, topInset, bottomInset]
   );
 
   const addFieldToPage = useCallback(
@@ -798,28 +831,36 @@ function SignaturePlacementInner(
       // the box follows -- that is how it reaches the next page on a phone.
       let lastPointer: { x: number; y: number } | null = null;
       let autoScrollFrame = 0;
+      let moved = false;
       const autoScrollStep = () => {
         autoScrollFrame = 0;
         if (!lastPointer) return;
         const root = scrollRootRef.current;
         const rootRect = root?.getBoundingClientRect();
-        // Without a scroller the page scrolls; its sticky toolbar covers `topInset`.
+        // Without a scroller the page scrolls; its sticky toolbar covers
+        // `topInset` and, on phones, the floating action bar `bottomInset`
+        // (so the view keeps going until a box clears the bar).
         const top = rootRect ? rootRect.top : topInset;
-        const bottom = rootRect ? rootRect.bottom : window.innerHeight;
+        const bottom = rootRect ? rootRect.bottom : window.innerHeight - bottomInset;
         const zone = AUTO_SCROLL_EDGE_PX;
+        // The pointer can be past the edge (over the header or the bar):
+        // full speed there, never faster.
+        const speed = (depth: number) =>
+          Math.min(AUTO_SCROLL_MAX_PX, Math.ceil((depth / zone) * AUTO_SCROLL_MAX_PX));
         let delta = 0;
-        if (lastPointer.y < top + zone)
-          delta = -Math.ceil(((top + zone - lastPointer.y) / zone) * AUTO_SCROLL_MAX_PX);
-        else if (lastPointer.y > bottom - zone)
-          delta = Math.ceil(((lastPointer.y - (bottom - zone)) / zone) * AUTO_SCROLL_MAX_PX);
+        if (lastPointer.y < top + zone) delta = -speed(top + zone - lastPointer.y);
+        else if (lastPointer.y > bottom - zone) delta = speed(lastPointer.y - (bottom - zone));
         // Only while there is more PDF to reveal: never scroll past the
         // last (or first) page into the rest of the screen.
         const stageRect = stageRef.current?.getBoundingClientRect();
         if (stageRect && delta > 0 && stageRect.bottom <= bottom) delta = 0;
         if (stageRect && delta < 0 && stageRect.top >= top) delta = 0;
         if (delta === 0) return;
-        if (root) root.scrollTop += delta;
-        else window.scrollBy(0, delta);
+        const before = root ? root.scrollTop : window.scrollY;
+        (root ?? window).scrollBy({ top: delta, behavior: 'instant' });
+        // Already at the end (no room left to scroll): stop instead of
+        // re-running every frame; the next pointer move tries again.
+        if ((root ? root.scrollTop : window.scrollY) === before) return;
         moveTo(lastPointer.x, lastPointer.y);
         autoScrollFrame = window.requestAnimationFrame(autoScrollStep);
       };
@@ -827,6 +868,7 @@ function SignaturePlacementInner(
       const handleMove = (moveEvent: PointerEvent) => {
         if (moveEvent.pointerId !== pointerId) return;
         moveEvent.preventDefault();
+        moved = true;
         if (mode === 'move') {
           lastPointer = { x: moveEvent.clientX, y: moveEvent.clientY };
           moveTo(moveEvent.clientX, moveEvent.clientY);
@@ -861,6 +903,10 @@ function SignaturePlacementInner(
         window.removeEventListener('pointercancel', endGesture);
         window.removeEventListener('blur', endGesture);
         endGestureRef.current = null;
+        // Let go with part of the box out of sight -- typically hanging under
+        // the phone's floating bar -- bring it back in (after the last move
+        // has rendered).
+        if (moved) window.requestAnimationFrame(() => revealField(index));
       };
 
       endGestureRef.current = () => endGesture();
@@ -869,7 +915,7 @@ function SignaturePlacementInner(
       window.addEventListener('pointercancel', endGesture);
       window.addEventListener('blur', endGesture);
     },
-    [disabled, fields, pageMetrics, topInset, updateField]
+    [disabled, fields, pageMetrics, topInset, bottomInset, updateField, revealField]
   );
 
   useEffect(() => () => endGestureRef.current?.(), []);
