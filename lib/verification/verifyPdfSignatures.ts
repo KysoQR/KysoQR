@@ -176,7 +176,8 @@ async function verifyOneSignature(
     cmsDer,
     trustStore,
     validityCheckDate,
-    aiaInFlight
+    aiaInFlight,
+    sigCheck.leafCertificate
   );
 
   if (!chainResult) {
