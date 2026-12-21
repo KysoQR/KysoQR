@@ -1,7 +1,12 @@
 import forge from 'node-forge';
 import { describe, expect, it } from 'vitest';
 import type { TrustStore } from '../trustStore/TrustStore';
-import { MAX_SIGNATURES_PER_PDF, TooManySignaturesError, verifyPdfSignatures } from './verifyPdfSignatures';
+import {
+  MAX_SIGNATURES_PER_PDF,
+  TooManySignaturesError,
+  verifyPdfSignatures,
+  verifyPdfSignaturesDetailed,
+} from './verifyPdfSignatures';
 
 /**
  * Builds small but structurally real signed PDFs (signature dictionaries with
@@ -13,14 +18,14 @@ import { MAX_SIGNATURES_PER_PDF, TooManySignaturesError, verifyPdfSignatures } f
 const CONTENTS_HEX_LENGTH = 8192;
 const RANGE_PLACEHOLDER = '[0000000000 0000000000 0000000000 0000000000]';
 
-function buildSelfSignedCert() {
+function buildSelfSignedCert(commonName = 'PDF Test Signer') {
   const keys = forge.pki.rsa.generateKeyPair(2048);
   const cert = forge.pki.createCertificate();
   cert.publicKey = keys.publicKey;
   cert.serialNumber = '01';
   cert.validity.notBefore = new Date('2024-01-01T00:00:00Z');
   cert.validity.notAfter = new Date('2030-01-01T00:00:00Z');
-  const attrs = [{ name: 'commonName', value: 'PDF Test Signer' }];
+  const attrs = [{ name: 'commonName', value: commonName }];
   cert.setSubject(attrs);
   cert.setIssuer(attrs);
   cert.sign(keys.privateKey, forge.md.sha256.create());
@@ -122,6 +127,36 @@ function buildPdfWithSequentialSignatures(
   return pdf;
 }
 
+function appendSignedRevision(
+  prefix: Buffer,
+  objectNumber: number,
+  cert: forge.pki.Certificate,
+  privateKey: forge.pki.rsa.PrivateKey,
+  options: { corruptSignature?: boolean; rangeOverride?: [number, number, number, number] } = {}
+): Buffer {
+  const pdf = Buffer.concat([
+    prefix,
+    Buffer.from(`${signatureObject(objectNumber, 'adbe.pkcs7.detached')}%%EOF\n`, 'latin1'),
+  ]);
+  const offset = prefix.length;
+  let range: [number, number, number, number];
+  if (options.rangeOverride) {
+    range = options.rangeOverride;
+    const rangeText = `[${range.map((n) => String(n).padStart(10, '0')).join(' ')}]`;
+    pdf.write(rangeText, pdf.indexOf(RANGE_PLACEHOLDER, offset), 'latin1');
+  } else {
+    range = fillByteRange(pdf, offset);
+  }
+  const [a, b, c, d] = range;
+  const signed = Buffer.concat([pdf.subarray(a, a + b), pdf.subarray(c, c + d)]);
+  const der = signDetached(signed, cert, privateKey);
+  if (options.corruptSignature) {
+    der[der.length - 10] = (der[der.length - 10] ?? 0) ^ 0xff;
+  }
+  writeContents(pdf, offset, der);
+  return pdf;
+}
+
 describe('verifyPdfSignatures — many signatures in one file', () => {
   const { cert, privateKey } = buildSelfSignedCert();
   const certPem = forge.pki.certificateToPem(cert);
@@ -151,15 +186,17 @@ describe('verifyPdfSignatures — many signatures in one file', () => {
     ).rejects.toBeInstanceOf(TooManySignaturesError);
   });
 
-  it('still flags bytes appended after the newest signature', async () => {
+  it('flags ALL signatures when bytes are appended after the newest signature', async () => {
     const pdf = Buffer.concat([
       buildPdfWithSequentialSignatures(12, cert, privateKey),
       Buffer.from('99 0 obj\n<< /Injected true >>\nendobj\n', 'latin1'),
     ]);
-    const results = await verifyPdfSignatures(pdf, trustStore);
+    const detailed = await verifyPdfSignaturesDetailed(pdf, trustStore);
 
-    expect(results.at(-1)!.status).toBe('CONTENT_DIGEST_MISMATCH');
-    expect(results.slice(0, -1).every((r) => r.status === 'SIGNED_VALID')).toBe(true);
+    expect(detailed).toHaveLength(12);
+    expect(detailed.every((entry) => entry.result.status === 'CONTENT_DIGEST_MISMATCH')).toBe(true);
+    expect(detailed.every((entry) => entry.result.contentIntact === false)).toBe(true);
+    expect(detailed.every((entry) => entry.detail?.reason === 'BYTES_AFTER_LAST_SIGNATURE')).toBe(true);
   });
 });
 
@@ -172,13 +209,41 @@ describe('verifyPdfSignatures — unsupported SubFilters', () => {
     getTrustedRootPems: () => [certPem],
   };
 
-  it('still verifies the ordinary signature when the file also carries a document timestamp', async () => {
-    const results = await verifyPdfSignatures(buildPdfWithDocumentTimestamp(cert, privateKey), trustStore);
+  it('does not treat an unverified ETSI.RFC3161 document timestamp as vouching for whole-file integrity', async () => {
+    const detailed = await verifyPdfSignaturesDetailed(
+      buildPdfWithDocumentTimestamp(cert, privateKey),
+      trustStore
+    );
 
-    expect(results).toHaveLength(2);
-    expect(results[0]!.status).toBe('SIGNED_VALID');
-    expect(results[1]!.status).toBe('UNSUPPORTED_SUBFILTER');
-    expect(results[1]!.message).toMatch(/Document timestamp/);
+    expect(detailed).toHaveLength(2);
+    expect(detailed[0]!.result.status).toBe('CONTENT_DIGEST_MISMATCH');
+    expect(detailed[0]!.result.contentIntact).toBe(false);
+    expect(detailed[0]!.detail).toMatchObject({
+      reason: 'UNVERIFIED_SUBSEQUENT_REVISION',
+      unverifiedSubsequentStatus: 'UNSUPPORTED_SUBFILTER',
+    });
+    expect(detailed[1]!.result.status).toBe('UNSUPPORTED_SUBFILTER');
+    expect(detailed[1]!.result.message).toMatch(/Document timestamp/);
+  });
+
+  it('blocks shadow attack where tampered content is followed by a dummy ETSI.RFC3161 covering EOF', async () => {
+    const header = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Amount (100M) >>\nendobj\n', 'latin1');
+    const rev1 = appendSignedRevision(header, 2, cert, privateKey);
+    const tampered = Buffer.concat([rev1, Buffer.from('99 0 obj\n<< /Tampered (1B) >>\nendobj\n', 'latin1')]);
+    const pdf = Buffer.concat([tampered, Buffer.from(`${signatureObject(3, 'ETSI.RFC3161')}%%EOF\n`, 'latin1')]);
+    fillByteRange(pdf, tampered.length);
+    writeContents(pdf, tampered.length, Buffer.from('3003020100', 'hex'));
+
+    const detailed = await verifyPdfSignaturesDetailed(pdf, trustStore);
+
+    expect(detailed).toHaveLength(2);
+    expect(detailed[0]!.result.status).toBe('CONTENT_DIGEST_MISMATCH');
+    expect(detailed[0]!.result.contentIntact).toBe(false);
+    expect(detailed[0]!.detail).toMatchObject({
+      reason: 'UNVERIFIED_SUBSEQUENT_REVISION',
+      unverifiedSubsequentStatus: 'UNSUPPORTED_SUBFILTER',
+    });
+    expect(detailed[1]!.result.status).toBe('UNSUPPORTED_SUBFILTER');
   });
 
   it('keeps the shadow-attack guard when bytes are appended after an unsupported last entry', async () => {
@@ -186,9 +251,113 @@ describe('verifyPdfSignatures — unsupported SubFilters', () => {
       buildPdfWithDocumentTimestamp(cert, privateKey),
       Buffer.from('4 0 obj\n<< /Injected true >>\nendobj\n', 'latin1'),
     ]);
-    const results = await verifyPdfSignatures(pdf, trustStore);
+    const detailed = await verifyPdfSignaturesDetailed(pdf, trustStore);
 
-    expect(results[0]!.status).toBe('CONTENT_DIGEST_MISMATCH');
-    expect(results[1]!.status).toBe('UNSUPPORTED_SUBFILTER');
+    expect(detailed[0]!.result.status).toBe('CONTENT_DIGEST_MISMATCH');
+    expect(detailed[0]!.result.contentIntact).toBe(false);
+    expect(detailed[0]!.detail?.reason).toBe('BYTES_AFTER_LAST_SIGNATURE');
+    expect(detailed[1]!.result.status).toBe('UNSUPPORTED_SUBFILTER');
+  });
+});
+
+describe('verifyPdfSignatures — shadow attack & byte-range coverage guards', () => {
+  const trusted = buildSelfSignedCert('Trusted Test Signer');
+  const rogue = buildSelfSignedCert('Rogue Test Signer');
+  const trustedPem = forge.pki.certificateToPem(trusted.cert);
+  const trustStore: TrustStore = {
+    isConfigured: () => true,
+    isTrustedRoot: (pem) => pem.trim() === trustedPem.trim(),
+    getTrustedRootPems: () => [trustedPem],
+  };
+
+  it('flags S1 when followed by tampered update and a SIGNATURE_INVALID S2 covering EOF', async () => {
+    const header = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Amount (100M) >>\nendobj\n', 'latin1');
+    const rev1 = appendSignedRevision(header, 2, trusted.cert, trusted.privateKey);
+    const tampered = Buffer.concat([rev1, Buffer.from('99 0 obj\n<< /Tampered (1B) >>\nendobj\n', 'latin1')]);
+    const pdf = appendSignedRevision(tampered, 3, trusted.cert, trusted.privateKey, {
+      corruptSignature: true,
+    });
+
+    const detailed = await verifyPdfSignaturesDetailed(pdf, trustStore);
+
+    expect(detailed).toHaveLength(2);
+    expect(detailed[0]!.result.status).toBe('CONTENT_DIGEST_MISMATCH');
+    expect(detailed[0]!.result.contentIntact).toBe(false);
+    expect(detailed[0]!.detail).toMatchObject({
+      reason: 'UNVERIFIED_SUBSEQUENT_REVISION',
+      unverifiedSubsequentStatus: 'SIGNATURE_INVALID',
+    });
+    expect(detailed[1]!.result.status).toBe('SIGNATURE_INVALID');
+  });
+
+  it('flags S1 when followed by tampered update and a ROOT_NOT_TRUSTED S2 covering EOF', async () => {
+    const header = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Amount (100M) >>\nendobj\n', 'latin1');
+    const rev1 = appendSignedRevision(header, 2, trusted.cert, trusted.privateKey);
+    const tampered = Buffer.concat([rev1, Buffer.from('99 0 obj\n<< /Tampered (1B) >>\nendobj\n', 'latin1')]);
+    const pdf = appendSignedRevision(tampered, 3, rogue.cert, rogue.privateKey);
+
+    const detailed = await verifyPdfSignaturesDetailed(pdf, trustStore);
+
+    expect(detailed).toHaveLength(2);
+    expect(detailed[0]!.result.status).toBe('CONTENT_DIGEST_MISMATCH');
+    expect(detailed[0]!.result.contentIntact).toBe(false);
+    expect(detailed[0]!.detail).toMatchObject({
+      reason: 'UNVERIFIED_SUBSEQUENT_REVISION',
+      unverifiedSubsequentStatus: 'ROOT_NOT_TRUSTED',
+    });
+    expect(detailed[1]!.result.status).toBe('ROOT_NOT_TRUSTED');
+    expect(detailed[1]!.result.contentIntact).toBe(true);
+  });
+
+  it('preserves ROOT_NOT_TRUSTED with contentIntact: true for a single untrusted signature covering EOF', async () => {
+    const header = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n', 'latin1');
+    const pdf = appendSignedRevision(header, 2, rogue.cert, rogue.privateKey);
+
+    const detailed = await verifyPdfSignaturesDetailed(pdf, trustStore);
+
+    expect(detailed).toHaveLength(1);
+    expect(detailed[0]!.result.status).toBe('ROOT_NOT_TRUSTED');
+    expect(detailed[0]!.result.contentIntact).toBe(true);
+  });
+
+  it('rejects a ByteRange with a > 0 (skipped leading bytes)', async () => {
+    const header = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Fake true >>\nendobj\n', 'latin1');
+    const base = Buffer.concat([
+      header,
+      Buffer.from(`${signatureObject(2, 'adbe.pkcs7.detached')}%%EOF\n`, 'latin1'),
+    ]);
+    const contentsOpen = base.indexOf('<', base.indexOf('/Contents', header.length));
+    const contentsClose = base.indexOf('>', contentsOpen) + 1;
+    const skip = 8;
+    const pdf = appendSignedRevision(header, 2, trusted.cert, trusted.privateKey, {
+      rangeOverride: [skip, contentsOpen - skip, contentsClose, base.length - contentsClose],
+    });
+
+    const detailed = await verifyPdfSignaturesDetailed(pdf, trustStore);
+
+    expect(detailed).toHaveLength(1);
+    expect(detailed[0]!.result.status).toBe('CONTENT_DIGEST_MISMATCH');
+    expect(detailed[0]!.result.contentIntact).toBe(false);
+    expect(detailed[0]!.detail?.reason).toBe('INVALID_BYTE_RANGE_GEOMETRY');
+  });
+
+  it('rejects a ByteRange whose excluded gap is wider than /Contents', async () => {
+    const header = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n', 'latin1');
+    const base = Buffer.concat([
+      header,
+      Buffer.from(`${signatureObject(2, 'adbe.pkcs7.detached')}%%EOF\n`, 'latin1'),
+    ]);
+    const contentsOpen = base.indexOf('<', base.indexOf('/Contents', header.length));
+    const contentsClose = base.indexOf('>', contentsOpen) + 1;
+    const pdf = appendSignedRevision(header, 2, trusted.cert, trusted.privateKey, {
+      rangeOverride: [0, contentsOpen, contentsClose + 4, base.length - (contentsClose + 4)],
+    });
+
+    const detailed = await verifyPdfSignaturesDetailed(pdf, trustStore);
+
+    expect(detailed).toHaveLength(1);
+    expect(detailed[0]!.result.status).toBe('CONTENT_DIGEST_MISMATCH');
+    expect(detailed[0]!.result.contentIntact).toBe(false);
+    expect(detailed[0]!.detail?.reason).toBe('INVALID_BYTE_RANGE_GEOMETRY');
   });
 });

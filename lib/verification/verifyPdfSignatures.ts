@@ -8,6 +8,7 @@ import {
   type ExtractCmsSuccess,
   extractAllCmsFromSignedPdf,
   isLastSignatureCoveringWholeFile,
+  isValidByteRangeForContents,
 } from './pdfSignatureExtractor';
 import { verifySignerInfoSignature } from './signatureVerifier';
 import { extractSigningTimeFromCms } from './signingTimeExtraction';
@@ -86,10 +87,9 @@ async function verifyOneSignature(
   pdfBytes: Buffer,
   extracted: ExtractCmsSuccess,
   trustStore: TrustStore,
-  wholeFileCovered: boolean,
   aiaInFlight?: AiaInFlight
 ): Promise<DetailedVerificationResult> {
-  const { cmsDer, byteRange, dictSigningTime } = extracted;
+  const { cmsDer, byteRange, contentsRange, dictSigningTime } = extracted;
 
   const sigCheck = verifySignerInfoSignature(cmsDer, pdfBytes, byteRange);
   const certificate = sigCheck.leafCertificate
@@ -127,14 +127,18 @@ async function verifyOneSignature(
     };
   }
 
-  // Content-integrity check: the CMS messageDigest must match a fresh hash
-  // of the actual signed byte ranges. `wholeFileCovered` is the PDF Shadow
-  // Attack guard (only meaningful for the newest signature) -- unaccounted
-  // trailing bytes after the last signed revision are treated the same as a
-  // digest mismatch, since a viewer could render them as if they were part
-  // of the signed content.
+  // Content-integrity check: the /ByteRange must start at byte 0 and exclude
+  // strictly this signature's own /Contents hex string, and the CMS
+  // messageDigest must match a fresh hash of those byte ranges. Whole-file
+  // coverage across multiple revisions is enforced in pass 2 of
+  // `verifyPdfSignaturesDetailed` once every revision's verdict is known.
+  const byteRangeGeometryOk = isValidByteRangeForContents(
+    byteRange,
+    contentsRange,
+    pdfBytes.length
+  );
   const digestCheck = verifyPdfContentDigest(pdfBytes, cmsDer, byteRange);
-  if (!digestCheck.ok || !wholeFileCovered) {
+  if (!byteRangeGeometryOk || !digestCheck.ok) {
     return {
       result: {
         status: 'CONTENT_DIGEST_MISMATCH',
@@ -144,9 +148,7 @@ async function verifyOneSignature(
         contentIntact: false,
       },
       detail: {
-        // Which of the two checks failed: the signed bytes themselves were
-        // changed, or extra bytes were appended after the newest signature.
-        reason: digestCheck.ok ? 'BYTES_AFTER_LAST_SIGNATURE' : digestCheck.reason,
+        reason: !byteRangeGeometryOk ? 'INVALID_BYTE_RANGE_GEOMETRY' : digestCheck.reason,
         byteRange: [...byteRange],
         signedEnd: byteRange[2] + byteRange[3],
         fileLength: pdfBytes.length,
@@ -316,6 +318,37 @@ export class TooManySignaturesError extends Error {
   }
 }
 
+function toWholeFileCoverageMismatch(
+  entry: DetailedVerificationResult,
+  extracted: ExtractCmsSuccess,
+  fileLength: number,
+  reason: 'BYTES_AFTER_LAST_SIGNATURE' | 'UNVERIFIED_SUBSEQUENT_REVISION',
+  unverifiedSubsequentStatus?: VerificationStatus
+): DetailedVerificationResult {
+  const { byteRange } = extracted;
+  return {
+    result: {
+      status: 'CONTENT_DIGEST_MISMATCH',
+      message:
+        reason === 'UNVERIFIED_SUBSEQUENT_REVISION'
+          ? 'The PDF has unverified changes or entries after this signature, so whole-file integrity cannot be confirmed.'
+          : 'The PDF content does not match what was actually signed.',
+      signedAt: entry.result.signedAt,
+      certificate: entry.result.certificate,
+      contentIntact: false,
+      position: entry.result.position,
+    },
+    detail: {
+      reason,
+      byteRange: [...byteRange],
+      signedEnd: byteRange[2] + byteRange[3],
+      fileLength,
+      certSerial: entry.result.certificate?.serialNumber,
+      ...(unverifiedSubsequentStatus ? { unverifiedSubsequentStatus } : {}),
+    },
+  };
+}
+
 /** Same as `verifyPdfSignatures`, plus a log-only `detail` per entry
  * explaining any non-valid verdict (see `VerificationLogDetail`). */
 export async function verifyPdfSignaturesDetailed(
@@ -342,41 +375,65 @@ export async function verifyPdfSignaturesDetailed(
   // fetch per CA, not one per signature); never shared across requests.
   const aiaInFlight: AiaInFlight = new Map();
 
-  // Coverage is judged on the newest entry of any kind (a PAdES-LTA
-  // document timestamp usually is the newest one), but the verdict is
-  // attached to the newest signature we actually verify, so bytes appended
-  // after an unsupported last entry still get reported.
-  const wholeFileCovered = isLastSignatureCoveringWholeFile(all, pdfBytes.length);
-  let lastSupportedIndex = -1;
-  all.forEach((value, index) => {
-    if (value.supported) lastSupportedIndex = index;
-  });
-
-  return mapWithConcurrency(
+  // Pass 1: verify every entry independently.
+  const verifiedEntries = await mapWithConcurrency(
     all,
     VERIFY_CONCURRENCY,
     async (value, index): Promise<DetailedVerificationResult> => {
       const verified: DetailedVerificationResult = value.supported
-        ? await verifyOneSignature(
-            pdfBytes,
-            value,
-            trustStore,
-            index === lastSupportedIndex ? wholeFileCovered : true,
-            aiaInFlight
-          ).catch((error: unknown) => ({
-            result: {
-              status: 'SIGNATURE_INVALID',
-              message: 'An unexpected error occurred while verifying this signature.',
-            },
-            detail: {
-              reason: 'UNEXPECTED_ERROR',
-              error: error instanceof Error ? error.message : String(error),
-            },
-          }))
+        ? await verifyOneSignature(pdfBytes, value, trustStore, aiaInFlight).catch(
+            (error: unknown) => ({
+              result: {
+                status: 'SIGNATURE_INVALID',
+                message: 'An unexpected error occurred while verifying this signature.',
+              },
+              detail: {
+                reason: 'UNEXPECTED_ERROR',
+                error: error instanceof Error ? error.message : String(error),
+              },
+            })
+          )
         : { result: unsupportedSubFilterResult(value), detail: { subFilter: value.subFilter } };
       return { ...verified, result: { ...verified.result, position: index + 1 } };
     }
   );
+
+  // Pass 2: enforce PDF Shadow Attack whole-file coverage.
+  // An earlier signature whose own ByteRange ends before EOF can only report
+  // whole-file integrity (`contentIntact: true`) if the last entry reaches EOF
+  // AND every subsequent revision in the file verified as `SIGNED_VALID`.
+  const lastCoversWholeFile = isLastSignatureCoveringWholeFile(all, pdfBytes.length);
+
+  return verifiedEntries.map((entry, index) => {
+    if (entry.result.contentIntact !== true) return entry;
+    const extracted = all[index]!;
+    const entryEnd = extracted.byteRange[2] + extracted.byteRange[3];
+    if (entryEnd === pdfBytes.length) return entry;
+
+    if (!lastCoversWholeFile) {
+      return toWholeFileCoverageMismatch(
+        entry,
+        extracted,
+        pdfBytes.length,
+        'BYTES_AFTER_LAST_SIGNATURE'
+      );
+    }
+
+    const unverifiedSubsequent = verifiedEntries
+      .slice(index + 1)
+      .find((later) => later.result.status !== 'SIGNED_VALID');
+    if (unverifiedSubsequent) {
+      return toWholeFileCoverageMismatch(
+        entry,
+        extracted,
+        pdfBytes.length,
+        'UNVERIFIED_SUBSEQUENT_REVISION',
+        unverifiedSubsequent.result.status
+      );
+    }
+
+    return entry;
+  });
 }
 
 /** One entry whose SubFilter this pipeline can't verify -- reported on its
