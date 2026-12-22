@@ -290,7 +290,7 @@
       },
       "b3": {
         "title": "Với từng người ký:",
-        "body": "nhập CCCD và email, bấm \"+ Ô ký\", rồi kéo ô tới chỗ ký."
+        "body": "nhập CCCD và email, bấm nút \"+\" cạnh tên người ký, rồi kéo ô tới chỗ ký."
       },
       "b4": {
         "title": "Công ty: chỉ đặt ô ký,",
@@ -1207,7 +1207,7 @@
       "methodCasId": "Cas ID",
       "addingFor": "Ô ký mới thuộc: {{role}}",
       "channelHint": {
-        "VNEID": "Thông báo qua <b>email</b> và ký trên <b>VNeID</b>",
+        "VNEID": "Thông báo qua <b>email</b> và ký trên <b>VNeID</b>. Nếu đã có tài khoản Cas ID: thông báo và ký trên <b>app Cas ID</b>",
         "CAS_ID": "Thông báo qua <b>Cas ID</b> và ký trên <b>Cas ID</b>",
         "CASID_ORG": "Thông báo qua <b>Cas ID</b> và ký trên <b>Cas ID</b>"
       }
@@ -1219,7 +1219,7 @@
       "businessTitle": "Doanh nghiệp xác nhận trình ký",
       "business": "Sau khi bấm Trình ký ngay, doanh nghiệp quét mã QR bằng app <app>Cas ID</app> để xác nhận gửi cho người ký.",
       "method": {
-        "VNEID": "Nhận thông báo qua <b>email</b> có link ký, mở link và ký trên <b>VNeID</b>.",
+        "VNEID": "Nhận thông báo qua <b>email</b> có link ký, mở link và ký trên <b>VNeID</b>. Người đã có tài khoản Cas ID thì nhận thông báo và ký trong app <app>Cas ID</app>, không có email.",
         "CAS_ID": "Nhận thông báo qua <app>Cas ID</app> và ký trên <app>Cas ID</app>.",
         "CASID_ORG": "Doanh nghiệp nhận thông báo qua <app>Cas ID</app> và ký trên <app>Cas ID</app>."
       },

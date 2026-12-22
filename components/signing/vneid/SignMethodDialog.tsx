@@ -142,7 +142,6 @@ export function SignMethodDialog({
             <MethodCard key={option.key} option={option} onChoose={onChoose} />
           ))}
         </div>
-
       </div>
     </div>,
     document.body

@@ -27,7 +27,7 @@ import type { WorkflowStepMethod } from '@/lib/cas/CasProvider';
  * Business workflow via VNeID -- the compose pane: pick one of the fixed
  * templates, order the signers (drag, or the arrow buttons), give each
  * VNeID signer a CCCD (citizen ID) + the email CAS sends the signing link
- * to, place each signer's boxes ("+ Box" -- in that signer's color on the
+ * to, place each signer's boxes ("+" -- in that signer's color on the
  * PDF), then submit. The business itself (Cas ID) needs no input: it
  * confirms by QR after the workflow is submitted.
  */
@@ -117,7 +117,9 @@ export function BusinessComposePanel({
 
       <div>
         <div className="flex items-baseline justify-between gap-2">
-          <p className="text-xs font-semibold text-text-main">{t('business.compose.signersTitle')}</p>
+          <p className="text-xs font-semibold text-text-main">
+            {t('business.compose.signersTitle')}
+          </p>
           <button
             type="button"
             onClick={() => setShowExample(true)}
@@ -220,7 +222,14 @@ export function BusinessComposePanel({
                       : { borderColor: color, color }
                   }
                 >
-                  <Icon icon="lucide:plus" aria-hidden="true" className="h-4 w-4" />
+                  {/* pointer-events-none: leaving an input re-renders the panel, which
+                      replaces the icon's paths mid-click -- pressed on one of them,
+                      the button would never get its click. */}
+                  <Icon
+                    icon="lucide:plus"
+                    aria-hidden="true"
+                    className="pointer-events-none h-4 w-4"
+                  />
                 </button>
               </div>
 

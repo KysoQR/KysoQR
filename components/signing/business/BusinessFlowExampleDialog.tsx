@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { CAS_ID_DOWNLOAD_URL } from '@/components/signing/QrSignDialog';
+import { useDialogFocus } from '@/lib/useDialogFocus';
 import {
   CHOOSABLE_METHODS,
   METHOD_CHOOSABLE_ROLES,
@@ -29,16 +30,13 @@ export function BusinessFlowExampleDialog({
   const { t } = useTranslation();
   const title = t('business.flowExample.title');
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    dialogRef.current?.focus();
-  }, []);
+  const trapTab = useDialogFocus(dialogRef);
 
   // <app> is the Cas ID app: linked to where it is downloaded.
   const marks = (color?: string) => ({
     b: <strong className="font-semibold" style={{ color }} />,
     app: (
       // Text comes from the translation, between the <app> tags.
-       
       <a
         href={CAS_ID_DOWNLOAD_URL}
         target="_blank"
@@ -58,7 +56,11 @@ export function BusinessFlowExampleDialog({
       aria-label={title}
       tabIndex={-1}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
+        if (e.key === 'Escape') {
+          onClose();
+          return;
+        }
+        trapTab(e);
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -109,7 +111,11 @@ export function BusinessFlowExampleDialog({
                   <span key={other} className="mt-1 block text-xs text-text-muted">
                     <Trans
                       i18nKey="business.flowExample.ifOther"
-                      values={{ method: t(`business.compose.method${other === 'VNEID' ? 'Vneid' : 'CasId'}`) }}
+                      values={{
+                        method: t(
+                          `business.compose.method${other === 'VNEID' ? 'Vneid' : 'CasId'}`
+                        ),
+                      }}
                       components={{ b: <strong className="font-semibold" /> }}
                     />{' '}
                     <Trans

@@ -126,6 +126,33 @@ test.describe('compose', () => {
     await expect(businessDialog(page)).toBeVisible();
   });
 
+  test('one press on the middle of "+" right after typing adds the box', async ({ page }) => {
+    await startBusiness(page);
+    const row = signerRow(page, 'Nhân viên');
+    await row.getByLabel('Email nhận link ký của Nhân viên').fill('nld@example.com');
+    await row.getByRole('button', { name: 'Thêm ô ký cho Nhân viên' }).click();
+    await expect(page.locator('[data-field-label="Nhân viên"]')).toHaveCount(1);
+  });
+
+  test('the example popup keeps focus inside, closes on Esc and gives focus back', async ({
+    page,
+  }) => {
+    await startBusiness(page);
+    const opener = page.getByRole('button', { name: 'Xem ví dụ' });
+    await opener.click();
+    const dialog = page.getByRole('dialog', { name: 'Luồng ký đang chọn' });
+    // A VNeID signer with a Cas ID account gets no email: the popup says so.
+    await expect(dialog).toContainText('Người đã có tài khoản Cas ID');
+    const stops = await dialog.locator('a[href], button').count();
+    for (let i = 0; i <= stops; i += 1) {
+      await page.keyboard.press('Tab');
+      expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  });
+
   test('boxes placed before choosing the business flow go to the first signer', async ({
     page,
   }) => {

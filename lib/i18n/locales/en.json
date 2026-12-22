@@ -291,7 +291,7 @@
       },
       "b3": {
         "title": "For each signer:",
-        "body": "enter the CCCD and email, click \"+ Box\", then drag the box into place."
+        "body": "enter the CCCD and email, click the \"+\" button next to their name, then drag the box into place."
       },
       "b4": {
         "title": "Company: only place its box,",
@@ -1211,7 +1211,7 @@
       "methodCasId": "Cas ID",
       "addingFor": "New boxes belong to: {{role}}",
       "channelHint": {
-        "VNEID": "Notified by <b>email</b> and signs on <b>VNeID</b>",
+        "VNEID": "Notified by <b>email</b> and signs on <b>VNeID</b>. With a Cas ID account: notified and signs in the <b>Cas ID app</b>",
         "CAS_ID": "Notified on <b>Cas ID</b> and signs on <b>Cas ID</b>",
         "CASID_ORG": "Notified on <b>Cas ID</b> and signs on <b>Cas ID</b>"
       }
@@ -1223,7 +1223,7 @@
       "businessTitle": "The business confirms the workflow",
       "business": "After you press Submit for signing, the business scans the QR code with the <app>Cas ID</app> app to confirm sending it to the signers.",
       "method": {
-        "VNEID": "Notified by <b>email</b> with a signing link, opens it and signs on <b>VNeID</b>.",
+        "VNEID": "Notified by <b>email</b> with a signing link, opens it and signs on <b>VNeID</b>. Someone who already has a Cas ID account is notified and signs in the <app>Cas ID</app> app instead, with no email.",
         "CAS_ID": "Notified on <app>Cas ID</app> and signs on <app>Cas ID</app>.",
         "CASID_ORG": "The business is notified on <app>Cas ID</app> and signs on <app>Cas ID</app>."
       },
