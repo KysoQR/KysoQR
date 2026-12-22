@@ -132,7 +132,7 @@ test.describe('compose', () => {
     await startBusiness(page);
     await page.getByRole('button', { name: 'Đổi cách ký' }).click();
     await methodDialog(page)
-      .getByRole('button', { name: /Hoặc ký qua Cas ID/ })
+      .getByRole('button', { name: 'Ký qua Cas ID', exact: true })
       .click();
     await page.getByTestId('toolbar-add-field').click();
     await page.getByRole('button', { name: 'Đổi cách ký' }).click();

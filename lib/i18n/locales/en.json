@@ -946,8 +946,15 @@
       "providersVneid": "Certificates on VNeID",
       "providersEmployee": "Certificates on VNeID",
       "providersBusiness": "Certificates on Cas ID",
+      "providersCasId": "Certificates on Cas ID",
       "choose": "Choose this",
       "options": {
+        "casid": {
+          "title": "Sign with Cas ID",
+          "audiences": ["Individual", "Business"],
+          "desc": "Sign with a certificate bought on the Cas ID app. Scan the QR code and confirm the signature with Cas ID.",
+          "fee": "Free"
+        },
         "vneid": {
           "title": "Sign yourself with VNeID",
           "audiences": ["Individual"],
@@ -960,9 +967,7 @@
           "desc": "For businesses sending documents to employees to sign on VNeID. Employees confirm in VNeID, the business confirms with Cas ID.",
           "fee": "10.000đ per VNeID signing"
         }
-      },
-      "casIdLink": "Or sign with Cas ID",
-      "casIdLinkNote": "· Free signatures with a certificate bought on Cas ID"
+      }
     },
     "cccdLabel": "Signer's citizen ID (CCCD)",
     "cccdPlaceholder": "Enter 12-digit CCCD",

@@ -9,9 +9,9 @@ import { SIGNING_METHODS, type SigningMethodKey } from '@/lib/branding/signingMe
 export type SignMethod = 'CASID' | 'VNEID' | 'BUSINESS';
 
 type Option = {
-  method: Exclude<SignMethod, 'CASID'>;
+  method: SignMethod;
   /** i18n key under `vneid.method.options`. */
-  key: 'vneid' | 'business';
+  key: 'casid' | 'vneid' | 'business';
   logo: ReactNode;
   /** Accent for the logo tile, the audience chips and the hover ring. */
   accent: string;
@@ -27,13 +27,13 @@ const providersOf = (key: SigningMethodKey) =>
 
 /**
  * The "How do you want to sign this document?" popup -- shown once a PDF is
- * loaded, and again from "Change signing method" in the signer pane. Two
+ * loaded, and again from "Change signing method" in the signer pane. Three
  * side-by-side cards (stacked on small screens), each saying who it is for
  * and what it costs:
+ * - Sign with Cas ID: a certificate bought on Cas ID, free signings;
  * - Sign yourself with VNeID: one person signs with their own VNeID certificate;
  * - Send for signing via VNeID: employees sign on VNeID, the business on Cas ID;
- *   both prices are fixed copy (product decision), not read from CAS;
- * then a small link keeping today's Cas ID flow.
+ *   the prices are fixed copy (product decision), not read from CAS.
  * Closing it (X / Esc / backdrop) keeps the current method, Cas ID if none.
  */
 export function SignMethodDialog({
@@ -50,6 +50,15 @@ export function SignMethodDialog({
   }, []);
 
   const options: Option[] = [
+    {
+      method: 'CASID',
+      key: 'casid',
+      // eslint-disable-next-line @next/next/no-img-element -- small static logo
+      logo: <img src="/cas-id-app-icon.svg" alt="" className="h-8 w-8 rounded-md" />,
+      accent: '#111827',
+      fee: t('vneid.method.options.casid.fee'),
+      providerGroups: [{ label: t('vneid.method.providersCasId'), method: 'casid' }],
+    },
     {
       method: 'VNEID',
       key: 'vneid',
@@ -94,7 +103,7 @@ export function SignMethodDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="my-auto w-full max-w-3xl rounded-2xl bg-white shadow-xl">
+      <div className="my-auto w-full max-w-5xl rounded-2xl bg-white shadow-xl">
         <div className="flex items-start justify-between gap-3 px-6 pb-2 pt-5">
           <div>
             <h2 className="text-lg font-semibold text-text-main">
@@ -128,24 +137,12 @@ export function SignMethodDialog({
           </button>
         </div>
 
-        <div className="grid gap-4 px-6 pt-3 md:grid-cols-2">
+        <div className="grid gap-4 px-6 pb-6 pt-3 md:grid-cols-2 lg:grid-cols-3">
           {options.map((option) => (
             <MethodCard key={option.key} option={option} onChoose={onChoose} />
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 px-6 pb-5 pt-4 text-xs">
-          <button
-            type="button"
-            onClick={() => onChoose('CASID')}
-            className="inline-flex items-center gap-1.5 font-semibold text-primary-strong hover:underline"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
-            <img src="/cas-id-app-icon.svg" alt="" className="h-4 w-4 rounded-sm" />
-            {t('vneid.method.casIdLink')}
-          </button>
-          <span className="text-text-muted">{t('vneid.method.casIdLinkNote')}</span>
-        </div>
       </div>
     </div>,
     document.body

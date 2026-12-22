@@ -942,23 +942,28 @@
       "providersVneid": "Chứng thư số trên VNeID",
       "providersEmployee": "Chứng thư số trên VNeID",
       "providersBusiness": "Chứng thư số trên Cas ID",
+      "providersCasId": "Chứng thư số trên Cas ID",
       "choose": "Chọn cách này",
       "options": {
+        "casid": {
+          "title": "Ký qua Cas ID",
+          "audiences": ["Cá nhân", "Doanh nghiệp"],
+          "desc": "Ký bằng chứng thư số đã mua trên ứng dụng Cas ID. Quét mã QR và xác thực ký bằng Cas ID.",
+          "fee": "Miễn phí"
+        },
         "vneid": {
           "title": "Tự ký qua VNeID",
           "audiences": ["Cá nhân"],
           "desc": "Cá nhân muốn ký nhanh tài liệu thông qua các chứng thư số mua trên ứng dụng VNeID. Xác thực ký bằng VNeID.",
-          "fee": "10.000đ/lượt ký bằng VNeID"
+          "fee": "10.000đ/lượt ký VNeID"
         },
         "business": {
           "title": "Trình ký qua VNeID",
           "audiences": ["Doanh nghiệp", "Cá nhân"],
           "desc": "Doanh nghiệp muốn trình ký tài liệu cho nhân viên qua VNeID. Nhân viên xác thực ký bằng VNeID, doanh nghiệp xác thực ký bằng Cas ID.",
-          "fee": "10.000đ/lượt ký bằng VNeID"
+          "fee": "10.000đ/lượt ký VNeID"
         }
-      },
-      "casIdLink": "Hoặc ký qua Cas ID",
-      "casIdLinkNote": "· Miễn phí lượt ký, dùng chứng thư số đã mua trên Cas ID"
+      }
     },
     "cccdLabel": "CCCD người ký",
     "cccdPlaceholder": "Nhập CCCD 12 số",
