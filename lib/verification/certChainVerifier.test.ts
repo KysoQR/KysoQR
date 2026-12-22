@@ -682,3 +682,206 @@ describe('certChainVerifier: bundled intermediates (lib/trustStore/intermediates
     expect(result?.rootNotInTrustStore).toBe(true);
   });
 });
+
+describe('certChainVerifier: CertificateSet ordering, signer binding, and leaf keyUsage', () => {
+  function buildChain(leafExtensions?: object[]) {
+    const rootKeys = forge.pki.rsa.generateKeyPair(2048);
+    const rootCert = createCert(
+      'Binding Root CA',
+      [{ name: 'commonName', value: 'Binding Root CA' }],
+      rootKeys.publicKey,
+      rootKeys.privateKey,
+      { isCa: true }
+    );
+    const intermediateKeys = forge.pki.rsa.generateKeyPair(2048);
+    const intermediateCert = createCert(
+      'Binding Intermediate CA',
+      rootCert.subject.attributes,
+      intermediateKeys.publicKey,
+      rootKeys.privateKey,
+      { isCa: true }
+    );
+    const leafKeys = forge.pki.rsa.generateKeyPair(2048);
+    const leafCert = forge.pki.createCertificate();
+    leafCert.publicKey = leafKeys.publicKey;
+    leafCert.serialNumber = '01';
+    leafCert.validity.notBefore = new Date('2024-01-01T00:00:00Z');
+    leafCert.validity.notAfter = new Date('2030-01-01T00:00:00Z');
+    leafCert.setSubject([{ name: 'commonName', value: 'Binding Signer' }]);
+    leafCert.setIssuer(intermediateCert.subject.attributes);
+    leafCert.setExtensions(
+      leafExtensions ?? [
+        { name: 'basicConstraints', cA: false },
+        { name: 'keyUsage', digitalSignature: true },
+      ]
+    );
+    leafCert.sign(intermediateKeys.privateKey, forge.md.sha256.create());
+
+    const rootPem = forge.pki.certificateToPem(rootCert);
+    const trustStore: TrustStore = {
+      isConfigured: () => true,
+      isTrustedRoot: (pem) => pem === rootPem,
+      getTrustedRootPems: () => [rootPem],
+    };
+    return { rootCert, intermediateCert, leafCert, leafKeys, trustStore };
+  }
+
+  function buildCmsWithBag(
+    signerCert: forge.pki.Certificate,
+    signerKey: forge.pki.rsa.PrivateKey,
+    bag: forge.pki.Certificate[]
+  ): Buffer {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const p7 = forge.pkcs7.createSignedData() as any;
+    p7.content = forge.util.createBuffer('the exact bytes that were signed');
+    for (const cert of bag) p7.addCertificate(cert);
+    p7.addSigner({
+      key: signerKey,
+      certificate: signerCert,
+      digestAlgorithm: forge.pki.oids.sha256!,
+      authenticatedAttributes: [
+        { type: forge.pki.oids.contentType, value: forge.pki.oids.data },
+        { type: forge.pki.oids.messageDigest },
+        { type: forge.pki.oids.signingTime, value: new Date('2026-01-01T00:00:00Z') },
+      ],
+    });
+    p7.sign({ detached: true });
+    return Buffer.from(forge.asn1.toDer(p7.toAsn1()).getBytes(), 'binary');
+  }
+
+  it('verifies a valid chain when CMS embeds [intermediateCert, leafCert] in reversed order', async () => {
+    const { intermediateCert, leafCert, leafKeys, trustStore } = buildChain();
+    const cmsDer = buildCmsWithBag(leafCert, leafKeys.privateKey, [intermediateCert, leafCert]);
+
+    const result = await verifyCertificateChainFromCmsBuffer(
+      cmsDer,
+      trustStore,
+      new Date('2026-01-01T00:00:00Z'),
+      undefined,
+      leafCert
+    );
+
+    expect(result?.valid).toBe(true);
+    expect(result?.chain.map((c) => c.subject)).toEqual([
+      'CN=Binding Signer',
+      'CN=Binding Intermediate CA',
+      'CN=Binding Root CA',
+    ]);
+  });
+
+  it('ignores extra unrelated certificates present in the CMS CertificateSet', async () => {
+    const { intermediateCert, leafCert, leafKeys, trustStore } = buildChain();
+    const unrelatedKeys = forge.pki.rsa.generateKeyPair(2048);
+    const unrelatedCert = createCert(
+      'Unrelated Cert',
+      [{ name: 'commonName', value: 'Unrelated CA' }],
+      unrelatedKeys.publicKey,
+      unrelatedKeys.privateKey,
+      { isCa: false }
+    );
+    const cmsDer = buildCmsWithBag(leafCert, leafKeys.privateKey, [
+      unrelatedCert,
+      intermediateCert,
+      leafCert,
+    ]);
+
+    const result = await verifyCertificateChainFromCmsBuffer(
+      cmsDer,
+      trustStore,
+      new Date('2026-01-01T00:00:00Z'),
+      undefined,
+      leafCert
+    );
+
+    expect(result?.valid).toBe(true);
+    expect(result?.chain.map((c) => c.subject)).toEqual([
+      'CN=Binding Signer',
+      'CN=Binding Intermediate CA',
+      'CN=Binding Root CA',
+    ]);
+  });
+
+  it('rejects when signerLeafCert is untrusted even if a trusted chain sits at index 0 of the CMS bag', async () => {
+    mockFetchCaIssuerCertificates.mockResolvedValue(outcome([]));
+    const { intermediateCert, leafCert, trustStore } = buildChain();
+    const rogueKeys = forge.pki.rsa.generateKeyPair(2048);
+    const rogueCert = createCert(
+      'Rogue Signer',
+      [{ name: 'commonName', value: 'Rogue Root CA' }],
+      rogueKeys.publicKey,
+      rogueKeys.privateKey,
+      { isCa: false }
+    );
+    const cmsDer = buildCmsWithBag(rogueCert, rogueKeys.privateKey, [
+      leafCert,
+      intermediateCert,
+      rogueCert,
+    ]);
+
+    const result = await verifyCertificateChainFromCmsBuffer(
+      cmsDer,
+      trustStore,
+      new Date('2026-01-01T00:00:00Z'),
+      undefined,
+      rogueCert
+    );
+
+    expect(result?.valid).toBe(false);
+    expect(result?.rootNotInTrustStore).toBe(true);
+    expect(result?.chain[0]?.subject).toBe('CN=Rogue Signer');
+  });
+
+  it('rejects a leaf certificate whose keyUsage allows only keyEncipherment (no signing bit)', async () => {
+    const { intermediateCert, leafCert, leafKeys, trustStore } = buildChain([
+      { name: 'basicConstraints', cA: false },
+      { name: 'keyUsage', keyEncipherment: true, digitalSignature: false, nonRepudiation: false },
+    ]);
+    const cmsDer = buildCmsWithBag(leafCert, leafKeys.privateKey, [leafCert, intermediateCert]);
+
+    const result = await verifyCertificateChainFromCmsBuffer(
+      cmsDer,
+      trustStore,
+      new Date('2026-01-01T00:00:00Z'),
+      undefined,
+      leafCert
+    );
+
+    expect(result?.valid).toBe(false);
+    expect(result?.error).toBe('Leaf certificate keyUsage does not permit digital signatures.');
+  });
+
+  it('accepts a leaf certificate with nonRepudiation (without digitalSignature)', async () => {
+    const { intermediateCert, leafCert, leafKeys, trustStore } = buildChain([
+      { name: 'basicConstraints', cA: false },
+      { name: 'keyUsage', nonRepudiation: true, digitalSignature: false },
+    ]);
+    const cmsDer = buildCmsWithBag(leafCert, leafKeys.privateKey, [leafCert, intermediateCert]);
+
+    const result = await verifyCertificateChainFromCmsBuffer(
+      cmsDer,
+      trustStore,
+      new Date('2026-01-01T00:00:00Z'),
+      undefined,
+      leafCert
+    );
+
+    expect(result?.valid).toBe(true);
+  });
+
+  it('accepts a leaf certificate with no keyUsage extension', async () => {
+    const { intermediateCert, leafCert, leafKeys, trustStore } = buildChain([
+      { name: 'basicConstraints', cA: false },
+    ]);
+    const cmsDer = buildCmsWithBag(leafCert, leafKeys.privateKey, [leafCert, intermediateCert]);
+
+    const result = await verifyCertificateChainFromCmsBuffer(
+      cmsDer,
+      trustStore,
+      new Date('2026-01-01T00:00:00Z'),
+      undefined,
+      leafCert
+    );
+
+    expect(result?.valid).toBe(true);
+  });
+});

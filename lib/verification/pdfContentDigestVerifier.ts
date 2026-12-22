@@ -5,13 +5,15 @@ import { parseCmsMessage } from './cmsAsn1';
 export type PdfContentDigestCheckResult =
   { ok: true; reason?: undefined } | { ok: false; reason: string };
 
+/**
+ * Digest algorithms allowed for modern `signedAttrs`-bearing CMS signatures,
+ * matching `MIN_TRUSTED_DIGEST_ALGORITHMS` in `signatureVerifier.ts`.
+ * Weak/legacy hashes (MD5, SHA-1) and unknown/missing OIDs are rejected.
+ */
 function mapDigestAlgorithm(oid: string | undefined): string | null {
-  if (!oid) return 'sha256';
+  if (!oid) return null;
 
   switch (oid) {
-    case forge.pki.oids.sha1:
-    case '1.3.14.3.2.26':
-      return 'sha1';
     case forge.pki.oids.sha256:
     case '2.16.840.1.101.3.4.2.1':
       return 'sha256';
@@ -21,32 +23,39 @@ function mapDigestAlgorithm(oid: string | undefined): string | null {
     case forge.pki.oids.sha512:
     case '2.16.840.1.101.3.4.2.3':
       return 'sha512';
-    case forge.pki.oids.md5:
-    case '1.2.840.113549.2.5':
-      return 'md5';
     default:
       return null;
   }
 }
 
+/**
+ * Read the digest algorithm OID from `SignerInfo.digestAlgorithm` (the field
+ * bound to the signer's signature), NOT from `SignedData.digestAlgorithms[0]`
+ * (an unsigned outer summary set that may list multiple algorithms or an
+ * attacker-supplied weak hash).
+ *
+ * RFC 5652 §5.3 SignerInfo order:
+ *   [0] version, [1] sid, [2] digestAlgorithm
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function extractDigestAlgorithmOid(rawCapture: any): string | undefined {
-  const digestAlgorithms = rawCapture?.digestAlgorithms;
-  if (
-    !digestAlgorithms ||
-    !Array.isArray(digestAlgorithms.value) ||
-    digestAlgorithms.value.length === 0
-  ) {
+function extractSignerInfoDigestAlgorithmOid(rawCapture: any): string | undefined {
+  const signerInfos = rawCapture?.signerInfos;
+  if (!Array.isArray(signerInfos) || signerInfos.length === 0) {
     return undefined;
   }
 
-  const firstAlg = digestAlgorithms.value[0];
-  if (!firstAlg || !Array.isArray(firstAlg.value) || firstAlg.value.length === 0) {
+  const signerInfo = signerInfos[0] as forge.asn1.Asn1 | undefined;
+  if (!signerInfo || !Array.isArray(signerInfo.value) || signerInfo.value.length < 3) {
     return undefined;
   }
 
-  const oidNode = firstAlg.value[0];
-  if (!oidNode || typeof oidNode.value !== 'string') {
+  const digestAlgNode = signerInfo.value[2] as forge.asn1.Asn1 | undefined;
+  if (!digestAlgNode || !Array.isArray(digestAlgNode.value) || digestAlgNode.value.length === 0) {
+    return undefined;
+  }
+
+  const oidNode = digestAlgNode.value[0] as forge.asn1.Asn1 | undefined;
+  if (!oidNode || oidNode.type !== forge.asn1.Type.OID || typeof oidNode.value !== 'string') {
     return undefined;
   }
 
@@ -66,6 +75,9 @@ interface MessageDigestExtraction {
    * failure. */
   hasAuthenticatedAttributes: boolean;
   digest: Buffer | null;
+  /** True when duplicate `messageDigest` attributes exist or a `messageDigest`
+   * SET does not contain strictly one OCTET STRING value (RFC 5652 §11.2). */
+  malformed?: boolean;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -94,6 +106,8 @@ function extractMessageDigestFromSignerInfos(rawCapture: any): MessageDigestExtr
   }
 
   const attrs = authAttrsNode.value as forge.asn1.Asn1[];
+  let foundCount = 0;
+  let digest: Buffer | null = null;
 
   for (const attr of attrs) {
     if (
@@ -124,25 +138,34 @@ function extractMessageDigestFromSignerInfos(rawCapture: any): MessageDigestExtr
       continue;
     }
 
+    foundCount += 1;
+    if (foundCount > 1) {
+      return { hasAuthenticatedAttributes: true, digest: null, malformed: true };
+    }
+
     if (
       !valuesNode ||
       valuesNode.type !== forge.asn1.Type.SET ||
       !Array.isArray(valuesNode.value) ||
-      valuesNode.value.length === 0
+      valuesNode.value.length !== 1
     ) {
-      return { hasAuthenticatedAttributes: true, digest: null };
+      return { hasAuthenticatedAttributes: true, digest: null, malformed: true };
     }
 
     const mdNode = valuesNode.value[0] as forge.asn1.Asn1;
-    if (!mdNode || typeof mdNode.value !== 'string') {
-      return { hasAuthenticatedAttributes: true, digest: null };
+    if (
+      !mdNode ||
+      mdNode.type !== forge.asn1.Type.OCTETSTRING ||
+      typeof mdNode.value !== 'string'
+    ) {
+      return { hasAuthenticatedAttributes: true, digest: null, malformed: true };
     }
 
     // OCTET STRING value is a binary-encoded string
-    return { hasAuthenticatedAttributes: true, digest: Buffer.from(mdNode.value, 'binary') };
+    digest = Buffer.from(mdNode.value, 'binary');
   }
 
-  return { hasAuthenticatedAttributes: true, digest: null };
+  return { hasAuthenticatedAttributes: true, digest };
 }
 
 /**
@@ -179,13 +202,7 @@ export function verifyPdfContentDigest(
       return { ok: false, reason: 'NO_SIGNER_INFO' };
     }
 
-    const digestAlgorithmOid = extractDigestAlgorithmOid(rawCapture);
-    const digestAlgorithm = mapDigestAlgorithm(digestAlgorithmOid);
-    if (!digestAlgorithm) {
-      return { ok: false, reason: 'UNSUPPORTED_DIGEST_ALGORITHM' };
-    }
-
-    const { hasAuthenticatedAttributes, digest: expectedDigest } =
+    const { hasAuthenticatedAttributes, digest: expectedDigest, malformed } =
       extractMessageDigestFromSignerInfos(rawCapture);
     if (!hasAuthenticatedAttributes) {
       // RFC 5652 §5.4: no signedAttrs means there is no separate
@@ -196,8 +213,17 @@ export function verifyPdfContentDigest(
       // content directly), not a second, independent comparison here.
       return { ok: true };
     }
+    if (malformed) {
+      return { ok: false, reason: 'MALFORMED_MESSAGE_DIGEST' };
+    }
     if (!expectedDigest) {
       return { ok: false, reason: 'MISSING_MESSAGE_DIGEST' };
+    }
+
+    const digestAlgorithmOid = extractSignerInfoDigestAlgorithmOid(rawCapture);
+    const digestAlgorithm = mapDigestAlgorithm(digestAlgorithmOid);
+    if (!digestAlgorithm) {
+      return { ok: false, reason: 'WEAK_OR_UNSUPPORTED_DIGEST_ALGORITHM' };
     }
 
     const hasher = createHash(digestAlgorithm);
