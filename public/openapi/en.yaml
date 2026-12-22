@@ -1724,7 +1724,7 @@ paths:
         | | Supported | Not supported yet |
         |---|---|---|
         | Signing device | USB token, HSM / remote signing (e.g. Cas ID), SIM PKI — all verified the same way | — |
-        | Format (SubFilter) | `adbe.pkcs7.detached`, `ETSI.CAdES.detached` | Anything else, e.g. `ETSI.RFC3161` (document timestamp) → `UNSUPPORTED_SUBFILTER` for that entry only |
+        | Format (SubFilter) | `adbe.pkcs7.detached`, `ETSI.CAdES.detached` | Anything else, e.g. `ETSI.RFC3161` (document timestamp) → `UNSUPPORTED_SUBFILTER` for that entry; unverified trailing entries do not satisfy whole-file integrity for earlier signatures |
         | Key / digest | RSA with SHA-256/384/512 (SHA-1 only for signatures without signed attributes) | ECDSA and other keys → `UNSUPPORTED_ALGORITHM` |
         | Trusted CAs | Chains to a bundled Vietnam National Root CA (MIC; NEAC: USB token, remote signing, Mobile PKI); intermediates fetched via AIA, or bundled when the certificate has no `caIssuers` URL (e.g. CMC-CA RS) | Other roots → `ROOT_NOT_TRUSTED` |
         | Timestamps / LTV | — | Not validated |
@@ -2255,11 +2255,11 @@ components:
           description: |
             - `SIGNED_VALID`: signature, content and certificate chain are all valid.
             - `ROOT_NOT_TRUSTED`: signature and content are cryptographically valid, but the root CA isn't in the server's trust store.
-            - `CONTENT_DIGEST_MISMATCH`: the content was modified after signing (or data was appended after the last signature).
+            - `CONTENT_DIGEST_MISMATCH`: the content was modified after signing, data was appended after the last signature, the `/ByteRange` leaves un-hashed bytes outside `/Contents`, or unverified/invalid revisions follow this signature.
             - `SIGNATURE_INVALID`: the signature doesn't match the certificate, the signature structure is broken, or an unexpected error occurred verifying this signature.
             - `CHAIN_VALIDATION_FAILED`: no certificate chain, or the chain is invalid.
             - `TRUST_STORE_NOT_CONFIGURED`: the server has no root CAs in its trust store.
-            - `UNSUPPORTED_SUBFILTER`: this entry uses an unsupported format (e.g. an `ETSI.RFC3161` document timestamp). Only that entry is reported; the other signatures in the file are still verified. Has only `status`, `message` and possibly `signedAt`.
+            - `UNSUPPORTED_SUBFILTER`: this entry uses an unsupported format (e.g. an `ETSI.RFC3161` document timestamp). Has only `status`, `message` and possibly `signedAt`; because it is not cryptographically verified, earlier signatures that do not cover EOF on their own are reported as `CONTENT_DIGEST_MISMATCH`.
             - `UNSUPPORTED_ALGORITHM`: the signer's key isn't RSA (e.g. ECDSA) and can't be verified yet; `message` names the algorithm.
         message:
           type: string

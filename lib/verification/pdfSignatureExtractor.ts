@@ -9,6 +9,11 @@ export type PdfSignatureExtractionError =
 export type ExtractCmsSuccess = {
   cmsDer: Buffer;
   byteRange: [number, number, number, number];
+  /**
+   * Byte offsets `[start, end)` of this signature dictionary's `/Contents <...>`
+   * hex string (`start` points to `<`, `end` points immediately after `>`).
+   */
+  contentsRange: { start: number; end: number };
   subFilter: string;
   /**
    * False for a SubFilter this pipeline can't verify (e.g. an `ETSI.RFC3161`
@@ -146,7 +151,10 @@ function extractDictSigningTime(pdfBytes: Buffer, scope: ObjectScope): string | 
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
 }
 
-function extractContents(pdfBytes: Buffer, scope: ObjectScope): { cmsDer: Buffer } | null {
+function extractContents(
+  pdfBytes: Buffer,
+  scope: ObjectScope
+): { cmsDer: Buffer; start: number; end: number } | null {
   const token = Buffer.from('/Contents', 'ascii');
 
   const pos = pdfBytes.indexOf(token, scope.start);
@@ -168,7 +176,7 @@ function extractContents(pdfBytes: Buffer, scope: ObjectScope): { cmsDer: Buffer
     return null;
   }
 
-  return { cmsDer: trimCmsPadding(Buffer.from(hex, 'hex')) };
+  return { cmsDer: trimCmsPadding(Buffer.from(hex, 'hex')), start, end: end + 1 };
 }
 
 /**
@@ -237,6 +245,7 @@ export function extractAllCmsFromSignedPdf(pdfBytes: Buffer): ExtractAllCmsResul
     values.push({
       cmsDer: contents.cmsDer,
       byteRange,
+      contentsRange: { start: contents.start, end: contents.end },
       subFilter: subFilterRaw,
       supported: SUPPORTED_SUBFILTERS.has(subFilterRaw.toLowerCase()),
       dictSigningTime: extractDictSigningTime(pdfBytes, scope),
@@ -255,6 +264,32 @@ export function extractAllCmsFromSignedPdf(pdfBytes: Buffer): ExtractAllCmsResul
 }
 
 /**
+ * Verify that `/ByteRange [a, b, c, d]` covers everything from byte 0 through
+ * `c + d` except strictly this signature dictionary's own `/Contents <...>`
+ * hex string (ISO 32000-1 §12.8.1). Rejects leading gaps (`a !== 0`),
+ * out-of-bounds ranges, and widened gaps that leave unsigned bytes outside
+ * `/Contents`.
+ */
+export function isValidByteRangeForContents(
+  byteRange: [number, number, number, number],
+  contentsRange: { start: number; end: number },
+  totalFileLength: number
+): boolean {
+  const [a, b, c, d] = byteRange;
+  if (a !== 0 || b <= 0 || d <= 0) return false;
+  if (c < a + b || c + d > totalFileLength) return false;
+  // ISO 32000-1 §12.8.1: the excluded gap [a + b, c] must be strictly
+  // this signature's /Contents hex string (either excluding '<...>'
+  // inclusive — the standard convention — or only the hex inside '<...>').
+  const excludesBrackets = a + b === contentsRange.start && c === contentsRange.end;
+  const excludesInnerHex =
+    contentsRange.end - contentsRange.start >= 2 &&
+    a + b === contentsRange.start + 1 &&
+    c === contentsRange.end - 1;
+  return excludesBrackets || excludesInnerHex;
+}
+
+/**
  * PDF Shadow Attack guard: the LAST (most recent) signature's /ByteRange must
  * cover the entire file — `byteRange[2] + byteRange[3] === totalFileLength`.
  *
@@ -265,6 +300,11 @@ export function extractAllCmsFromSignedPdf(pdfBytes: Buffer): ExtractAllCmsResul
  * signed range still matches — so the signature reads as valid even though
  * what the viewer actually renders was never signed. Any unaccounted trailing
  * bytes on the newest signature must be treated as tampering.
+ *
+ * Note: callers must also verify the cryptographic validity of any trailing
+ * revisions covering the file — an unverified or invalid trailing entry (e.g.
+ * an unsupported `ETSI.RFC3161` timestamp or a forged signature) must never
+ * vouch for earlier signatures.
  */
 export function isLastSignatureCoveringWholeFile(
   values: ExtractCmsSuccess[],
