@@ -246,3 +246,59 @@ describe('verifySignerInfoSignature — non-RSA signer keys', () => {
     });
   });
 });
+
+describe('verifySignerInfoSignature — issuer DN & serial normalization', () => {
+  function buildCertWithIssuer(cn: string, issuerCn: string, serialNumber: string) {
+    const keys = forge.pki.rsa.generateKeyPair(2048);
+    const cert = forge.pki.createCertificate();
+    cert.publicKey = keys.publicKey;
+    cert.serialNumber = serialNumber;
+    cert.validity.notBefore = new Date('2024-01-01T00:00:00Z');
+    cert.validity.notAfter = new Date('2030-01-01T00:00:00Z');
+    cert.setSubject([{ name: 'commonName', value: cn }]);
+    cert.setIssuer([{ name: 'commonName', value: issuerCn }]);
+    cert.sign(keys.privateKey, forge.md.sha256.create());
+    return { cert, privateKey: keys.privateKey };
+  }
+
+  it('disambiguates two certificates sharing serial "01" using Issuer DN', () => {
+    const content = Buffer.from('issuer DN collision test');
+    const byteRange: [number, number, number, number] = [0, content.length, content.length, 0];
+    const decoy = buildCertWithIssuer('Decoy Signer', 'Other CA', '01');
+    const real = buildCertWithIssuer('Real Signer', 'Real CA', '01');
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const p7 = forge.pkcs7.createSignedData() as any;
+    p7.content = forge.util.createBuffer(content.toString('binary'));
+    // Put decoy FIRST so serial-only matching would pick the wrong certificate.
+    p7.addCertificate(decoy.cert);
+    p7.addCertificate(real.cert);
+    p7.addSigner({
+      key: real.privateKey,
+      certificate: real.cert,
+      digestAlgorithm: forge.pki.oids.sha256!,
+      authenticatedAttributes: [
+        { type: forge.pki.oids.contentType, value: forge.pki.oids.data },
+        { type: forge.pki.oids.messageDigest },
+        { type: forge.pki.oids.signingTime, value: new Date('2026-01-01T00:00:00Z') },
+      ],
+    });
+    p7.sign({ detached: true });
+
+    const result = verifySignerInfoSignature(toDerBuffer(p7.toAsn1()), content, byteRange);
+    expect(result.ok).toBe(true);
+    expect(result.leafCertificate?.subject.getField('CN')?.value).toBe('Real Signer');
+  });
+
+  it('matches a certificate whose serial number has high-bit leading 0x00 DER padding', () => {
+    const content = Buffer.from('high-bit serial test');
+    const byteRange: [number, number, number, number] = [0, content.length, content.length, 0];
+    // High bit set (0x80) causes DER INTEGER encoding to prepend 0x00.
+    const real = buildCertWithIssuer('HighBit Signer', 'Real CA', '80a1b2c3d4e5f607');
+    const asn1 = buildSignedCmsAsn1(content, real.cert, real.privateKey, forge.pki.oids.sha256!);
+
+    const result = verifySignerInfoSignature(toDerBuffer(asn1), content, byteRange);
+    expect(result.ok).toBe(true);
+    expect(result.leafCertificate?.subject.getField('CN')?.value).toBe('HighBit Signer');
+  });
+});

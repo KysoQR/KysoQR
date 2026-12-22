@@ -7,6 +7,7 @@ import { fixForgeString } from './fixForgeString';
 import { getAttributeLabel, shouldHideAttribute } from './certParser';
 import { parseCmsMessage } from './cmsAsn1';
 import { checkCrl, checkOcsp, type RevocationCheckResult } from './revocationChecker';
+import { findSignerCertificate } from './signatureVerifier';
 
 /** Bound on how many hops `spliceDiscoveredIssuers` will walk in one chain --
  * just large enough for any real-world CA hierarchy, small enough to
@@ -326,6 +327,59 @@ function findBundledIntermediateIssuer(
 }
 
 /**
+ * Reorder an unordered RFC 5652 `CertificateSet` starting strictly from the
+ * verified signer `leaf` certificate up to its issuer chain inside `pool`.
+ * Unrelated extra certificates in the CMS bag are excluded so they cannot
+ * break `forge.pki.verifyCertificateChain`.
+ */
+function orderChainFromLeaf(
+  leaf: forge.pki.Certificate,
+  pool: forge.pki.Certificate[]
+): forge.pki.Certificate[] {
+  const ordered: forge.pki.Certificate[] = [leaf];
+  const visited = new Set<string>([derBytes(leaf)]);
+
+  for (let hop = 0; hop < pool.length; hop += 1) {
+    const current = ordered[ordered.length - 1]!;
+    const subjectKey = normalizeDn(current.subject.attributes);
+    const issuerKey = normalizeDn(current.issuer.attributes);
+    if (!issuerKey || (subjectKey && subjectKey === issuerKey)) break;
+
+    const candidates = pool.filter(
+      (candidate) =>
+        !visited.has(derBytes(candidate)) && normalizeDn(candidate.subject.attributes) === issuerKey
+    );
+    if (candidates.length === 0) break;
+
+    const verifiedParent = candidates.find((candidate) => {
+      try {
+        return candidate.verify(current);
+      } catch {
+        return false;
+      }
+    });
+    const next = verifiedParent ?? candidates[0]!;
+    visited.add(derBytes(next));
+    ordered.push(next);
+  }
+
+  return ordered;
+}
+
+/**
+ * RFC 5280 §4.2.1.3: if the leaf certificate carries a `keyUsage` extension,
+ * at least one signing bit (`digitalSignature` or `nonRepudiation`) must be
+ * set. Certificates without a `keyUsage` extension remain allowed.
+ */
+function isLeafKeyUsageAllowedForSigning(leaf: forge.pki.Certificate): boolean {
+  const keyUsage = (leaf.extensions || []).find((e) => e.name === 'keyUsage') as
+    | { digitalSignature?: boolean; nonRepudiation?: boolean }
+    | undefined;
+  if (!keyUsage) return true;
+  return Boolean(keyUsage.digitalSignature || keyUsage.nonRepudiation);
+}
+
+/**
  * Verify the certificate chain embedded in a CMS/PKCS#7 blob against the
  * configured trust store.
  *
@@ -345,7 +399,10 @@ export async function verifyCertificateChainFromCmsBuffer(
   validityCheckDate?: Date,
   /** Shares intermediate-certificate downloads across the signatures of one
    * verification (see `AiaInFlight`). */
-  aiaInFlight?: AiaInFlight
+  aiaInFlight?: AiaInFlight,
+  /** The leaf certificate already matched to `SignerInfo` and used to verify
+   * `SignerInfo.signature` — binds chain validation strictly to that cert. */
+  signerLeafCert?: forge.pki.Certificate
 ): Promise<ChainVerificationResult | null> {
   try {
     const p7 = parseCmsMessage(cmsDer);
@@ -355,19 +412,45 @@ export async function verifyCertificateChainFromCmsBuffer(
       return null;
     }
 
+    // Bind chain validation strictly to the signer's leaf certificate rather
+    // than assuming `certs[0]` is the leaf (RFC 5652 `certificates` is an
+    // unordered SET OF).
+    let leafCert: forge.pki.Certificate | undefined;
+    if (signerLeafCert) {
+      const targetDer = derBytes(signerLeafCert);
+      leafCert = certs.find((c) => derBytes(c) === targetDer);
+      if (!leafCert) {
+        return {
+          valid: false,
+          error: 'Signer certificate is not present in the CMS certificate set.',
+          chain: [],
+        };
+      }
+    } else {
+      const rawCapture = (p7 as unknown as { rawCapture?: { signerInfos?: forge.asn1.Asn1[] } })
+        ?.rawCapture;
+      const signerInfo = rawCapture?.signerInfos?.[0];
+      leafCert = findSignerCertificate(certs, signerInfo) ?? certs[0];
+    }
+
+    if (!leafCert) {
+      return null;
+    }
+
+    const orderedCmsCerts = orderChainFromLeaf(leafCert, certs);
+
     // The chain -- with the signer's own leaf certificate at index 0, per
     // node-forge's convention -- is checked against the SIGNING time (when
     // given), not "now": a signature must stay valid forever once the
     // certificate was good at the moment it signed, even if that cert has
     // since expired. "Currently expired" is tracked separately below, purely
     // for display.
-    const leafCert = certs[0];
-    const certificateExpiredNow = leafCert ? new Date() > leafCert.validity.notAfter : false;
+    const certificateExpiredNow = new Date() > leafCert.validity.notAfter;
 
     let valid = false;
     let error: string | undefined;
     let rootNotInTrustStore = false;
-    let certsForChain = certs;
+    let certsForChain = orderedCmsCerts;
     let trustedRootCerts: forge.pki.Certificate[] = [];
     const aiaFailures: AiaFailure[] = [];
 
@@ -385,7 +468,12 @@ export async function verifyCertificateChainFromCmsBuffer(
         })
         .filter((c): c is forge.pki.Certificate => c !== null);
 
-      certsForChain = await spliceDiscoveredIssuers(certs, trustedRootCerts, aiaInFlight, aiaFailures);
+      certsForChain = await spliceDiscoveredIssuers(
+        orderedCmsCerts,
+        trustedRootCerts,
+        aiaInFlight,
+        aiaFailures
+      );
 
       try {
         const caStore = forge.pki.createCaStore(trustedPems);
@@ -447,6 +535,11 @@ export async function verifyCertificateChainFromCmsBuffer(
             error = 'Certificate chain root failed the trust store byte-exact check';
           }
         }
+      }
+
+      if (valid && !isLeafKeyUsageAllowedForSigning(leafCert)) {
+        valid = false;
+        error = 'Leaf certificate keyUsage does not permit digital signatures.';
       }
     }
 

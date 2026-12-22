@@ -191,21 +191,83 @@ function parseSignerInfoFields(signerInfo: Asn1Node): {
   };
 }
 
-function findLeafCertificate(
+function normalizeSerialHex(hex: string): string {
+  return hex.toLowerCase().replace(/^0+/, '') || '0';
+}
+
+function normalizeDnAttributes(attrs: forge.pki.CertificateField[]): string {
+  return attrs
+    .map((a) => {
+      const name = a.shortName || a.name || a.type || '';
+      const raw = a.value;
+      const value =
+        typeof raw === 'string' ? raw : raw === undefined || raw === null ? '' : String(raw);
+      return `${name}=${value}`;
+    })
+    .join(',');
+}
+
+function rdnAttributesAsArray(rdn: Asn1Node): forge.pki.CertificateField[] {
+  const fn = (
+    forge.pki as unknown as {
+      RDNAttributesAsArray: (node: Asn1Node) => forge.pki.CertificateField[];
+    }
+  ).RDNAttributesAsArray;
+  return fn(rdn);
+}
+
+/**
+ * Locate the signer's certificate inside the unordered CMS `CertificateSet`
+ * (RFC 5652 §5.3) using `SignerInfo.sid`:
+ * - `[0] IMPLICIT SubjectKeyIdentifier`: match against the cert's SKI extension.
+ * - `IssuerAndSerialNumber`: match both normalized serial number (ignoring
+ *   DER high-bit leading `0x00` padding) and issuer DN (preventing cross-CA
+ *   serial collisions). Falls back to normalized serial only if the issuer DN
+ *   cannot be parsed.
+ */
+export function findSignerCertificate(
   certs: forge.pki.Certificate[],
-  issuerAndSerialNumber: Asn1Node | undefined
+  signerInfo: Asn1Node | undefined
 ): forge.pki.Certificate | undefined {
-  const children = Array.isArray(issuerAndSerialNumber?.value)
-    ? (issuerAndSerialNumber.value as Asn1Node[])
-    : [];
+  if (!signerInfo) return undefined;
+  const { issuerAndSerialNumber: sid } = parseSignerInfoFields(signerInfo);
+  if (!sid || typeof sid.value === 'string' && !isContextSpecific(sid, 0)) return undefined;
+
+  if (isContextSpecific(sid, 0) && typeof sid.value === 'string') {
+    const targetSki = forge.util.createBuffer(sid.value).toHex().toLowerCase();
+    return certs.find((cert) => {
+      const ext = cert.getExtension('subjectKeyIdentifier') as
+        | { subjectKeyIdentifier?: string }
+        | undefined;
+      return ext?.subjectKeyIdentifier?.toLowerCase() === targetSki;
+    });
+  }
+
+  const children = Array.isArray(sid.value) ? (sid.value as Asn1Node[]) : [];
+  const issuerNode = children[0];
   const serialNode = children[1];
   if (!serialNode || typeof serialNode.value !== 'string') return undefined;
 
-  const serialHex = forge.util.createBuffer(serialNode.value).toHex().toLowerCase();
-  // Serial-number match only, no issuer DN cross-check: picking the wrong
-  // cert here just self-corrects to a safe rejection below (the RSA verify
-  // fails against the wrong public key), it is not itself a trust decision.
-  return certs.find((c) => (c.serialNumber || '').toLowerCase() === serialHex);
+  const targetSerial = normalizeSerialHex(forge.util.createBuffer(serialNode.value).toHex());
+  const serialMatches = certs.filter(
+    (c) => normalizeSerialHex(c.serialNumber || '') === targetSerial
+  );
+  if (serialMatches.length === 0) return undefined;
+
+  if (issuerNode) {
+    try {
+      const targetIssuerDn = normalizeDnAttributes(rdnAttributesAsArray(issuerNode));
+      if (targetIssuerDn) {
+        return serialMatches.find(
+          (c) => normalizeDnAttributes(c.issuer.attributes) === targetIssuerDn
+        );
+      }
+    } catch {
+      // Fall back to normalized serial match only if issuer DN parsing fails.
+    }
+  }
+
+  return serialMatches[0];
 }
 
 /**
@@ -280,7 +342,7 @@ export function verifySignerInfoSignature(
     }
 
     const signerInfo = signerInfos[0] as Asn1Node;
-    const { issuerAndSerialNumber, digestAlgorithm, authenticatedAttributes, signature } =
+    const { digestAlgorithm, authenticatedAttributes, signature } =
       parseSignerInfoFields(signerInfo);
 
     const hasSignedAttrs = !!authenticatedAttributes;
@@ -307,7 +369,7 @@ export function verifySignerInfoSignature(
     }
 
     const certs = (p7 as unknown as { certificates?: forge.pki.Certificate[] }).certificates ?? [];
-    const leafCert = findLeafCertificate(certs, issuerAndSerialNumber);
+    const leafCert = findSignerCertificate(certs, signerInfo);
     if (!leafCert) {
       return { ok: false, reason: 'LEAF_CERTIFICATE_NOT_FOUND' };
     }

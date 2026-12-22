@@ -1720,7 +1720,7 @@ paths:
         | | Hỗ trợ | Chưa hỗ trợ |
         |---|---|---|
         | Thiết bị ký | USB Token, HSM / ký số từ xa (vd Cas ID), SIM PKI — xác minh như nhau | — |
-        | Định dạng (SubFilter) | `adbe.pkcs7.detached`, `ETSI.CAdES.detached` | Còn lại, vd `ETSI.RFC3161` (dấu thời gian tài liệu) → `UNSUPPORTED_SUBFILTER` cho riêng mục đó |
+        | Định dạng (SubFilter) | `adbe.pkcs7.detached`, `ETSI.CAdES.detached` | Còn lại, vd `ETSI.RFC3161` (dấu thời gian tài liệu) → `UNSUPPORTED_SUBFILTER` cho mục đó; mục sau chưa xác minh không đảm bảo toàn vẹn toàn file cho các chữ ký trước |
         | Khoá / hàm băm | RSA với SHA-256/384/512 (SHA-1 chỉ với chữ ký không có signed attributes) | ECDSA và khoá khác → `UNSUPPORTED_ALGORITHM` |
         | CA tin cậy | Chuỗi về Root CA quốc gia đã bundle (Bộ TT&TT; NEAC: USB Token, ký từ xa, Mobile PKI); CA trung gian tải qua AIA, hoặc dùng bản bundle khi chứng thư không có link `caIssuers` (vd CMC-CA RS) | Root khác → `ROOT_NOT_TRUSTED` |
         | Dấu thời gian / LTV | — | Chưa được kiểm chứng |
@@ -2247,11 +2247,11 @@ components:
           description: |
             - `SIGNED_VALID`: chữ ký, nội dung và chuỗi chứng thư đều hợp lệ.
             - `ROOT_NOT_TRUSTED`: chữ ký và nội dung hợp lệ về mật mã, nhưng root CA không có trong trust store của server.
-            - `CONTENT_DIGEST_MISMATCH`: nội dung đã bị sửa sau khi ký (hoặc có dữ liệu thêm sau chữ ký cuối).
+            - `CONTENT_DIGEST_MISMATCH`: nội dung đã bị sửa sau khi ký, có dữ liệu thêm sau chữ ký cuối, `/ByteRange` bỏ sót byte ngoài `/Contents`, hoặc có bản cập nhật/mục sau chưa được xác minh hợp lệ.
             - `SIGNATURE_INVALID`: chữ ký không khớp chứng thư, cấu trúc chữ ký hỏng, hoặc lỗi bất ngờ khi xác minh chữ ký này.
             - `CHAIN_VALIDATION_FAILED`: không có chuỗi chứng thư, hoặc chuỗi không hợp lệ.
             - `TRUST_STORE_NOT_CONFIGURED`: server chưa có root CA nào trong trust store.
-            - `UNSUPPORTED_SUBFILTER`: mục này dùng định dạng chưa hỗ trợ (vd dấu thời gian tài liệu `ETSI.RFC3161`). Chỉ riêng mục đó bị báo, các chữ ký khác trong file vẫn được xác minh; chỉ có `status`, `message` và có thể có `signedAt`.
+            - `UNSUPPORTED_SUBFILTER`: mục này dùng định dạng chưa hỗ trợ (vd dấu thời gian tài liệu `ETSI.RFC3161`). Chỉ có `status`, `message` và có thể có `signedAt`; vì mục này chưa được xác minh mật mã nên các chữ ký trước không phủ hết file sẽ bị báo `CONTENT_DIGEST_MISMATCH`.
             - `UNSUPPORTED_ALGORITHM`: khoá của người ký không phải RSA (vd ECDSA), chưa xác minh được; `message` nêu tên thuật toán.
         message:
           type: string
