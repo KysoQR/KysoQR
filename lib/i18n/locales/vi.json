@@ -1189,19 +1189,38 @@
       "reorderHint": "Kéo thả để đổi thứ tự ký.",
       "dragHandle": "Kéo để đổi thứ tự",
       "stepBadge": "Bước {{n}}",
-      "addField": "Ô ký",
       "addFieldAria": "Thêm ô ký cho {{role}}",
       "cccdLabel": "Số CCCD của {{role}}",
       "emailLabel": "Email nhận link ký của {{role}}",
       "cccdPlaceholder": "Nhập CCCD 12 số",
       "emailPlaceholder": "Nhập Email",
       "submit": "Trình ký ngay",
-      "unassigned": "{{count}} ô ký chưa gán người ký. Xoá ô đó rồi thêm lại bằng nút “+ Ô ký” của từng người.",
+      "unassigned": "{{count}} ô ký chưa gán người ký. Xoá ô đó rồi thêm lại bằng nút “+” của từng người.",
       "switchConfirm": "Đổi mẫu sẽ xoá CCCD, email và ô ký đã đặt. Tiếp tục?",
       "methodLabel": "Cách ký của {{role}}",
       "methodVneid": "VNeID",
       "methodCasId": "Cas ID",
-      "addingFor": "Ô ký mới thuộc: {{role}}"
+      "addingFor": "Ô ký mới thuộc: {{role}}",
+      "channelHint": {
+        "VNEID": "Thông báo qua <b>email</b> và ký trên <b>VNeID</b>",
+        "CAS_ID": "Thông báo qua <b>Cas ID</b> và ký trên <b>Cas ID</b>",
+        "CASID_ORG": "Thông báo qua <b>Cas ID</b> và ký trên <b>Cas ID</b>"
+      }
+    },
+    "flowExample": {
+      "link": "Xem ví dụ",
+      "title": "Luồng ký đang chọn",
+      "intro": "Mỗi người chỉ nhận thông báo khi người trước đã ký xong.",
+      "businessTitle": "Doanh nghiệp xác nhận trình ký",
+      "business": "Sau khi bấm Trình ký ngay, doanh nghiệp quét mã QR bằng app <app>Cas ID</app> để xác nhận gửi cho người ký.",
+      "method": {
+        "VNEID": "Nhận thông báo qua <b>email</b> có link ký, mở link và ký trên <b>VNeID</b>.",
+        "CAS_ID": "Nhận thông báo qua <app>Cas ID</app> và ký trên <app>Cas ID</app>.",
+        "CASID_ORG": "Doanh nghiệp nhận thông báo qua <app>Cas ID</app> và ký trên <app>Cas ID</app>."
+      },
+      "ifOther": "Nếu chọn <b>{{method}}</b>:",
+      "done": "Người cuối cùng ký xong thì tài liệu hoàn tất.",
+      "gotIt": "Đã hiểu"
     },
     "issues": {
       "cccdMissing": "Nhập số CCCD.",
@@ -1209,7 +1228,7 @@
       "cccdDuplicate": "Trùng CCCD với bước {{step}}.",
       "emailMissing": "Nhập email nhận link ký.",
       "emailInvalid": "Email không hợp lệ.",
-      "noField": "Chưa có ô ký. Bấm “+ Ô ký” để đặt vị trí ký trên tài liệu."
+      "noField": "Chưa có ô ký, bấm vào dấu “+” để đặt ô ký"
     },
     "qr": {
       "title": "Xác thực doanh nghiệp để trình ký",

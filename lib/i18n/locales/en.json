@@ -1193,19 +1193,38 @@
       "reorderHint": "Drag to change the signing order.",
       "dragHandle": "Drag to reorder",
       "stepBadge": "Step {{n}}",
-      "addField": "Box",
       "addFieldAria": "Add a signature box for {{role}}",
       "cccdLabel": "{{role}}'s citizen ID",
       "emailLabel": "Email for {{role}}'s signing link",
       "cccdPlaceholder": "Enter 12-digit CCCD",
       "emailPlaceholder": "Enter email",
       "submit": "Submit for signing",
-      "unassigned": "{{count}} box(es) belong to no signer. Remove them and add again with each signer's “+ Box” button.",
+      "unassigned": "{{count}} box(es) belong to no signer. Remove them and add again with each signer's “+” button.",
       "switchConfirm": "Switching templates clears the IDs, emails and boxes you've placed. Continue?",
       "methodLabel": "How {{role}} signs",
       "methodVneid": "VNeID",
       "methodCasId": "Cas ID",
-      "addingFor": "New boxes belong to: {{role}}"
+      "addingFor": "New boxes belong to: {{role}}",
+      "channelHint": {
+        "VNEID": "Notified by <b>email</b> and signs on <b>VNeID</b>",
+        "CAS_ID": "Notified on <b>Cas ID</b> and signs on <b>Cas ID</b>",
+        "CASID_ORG": "Notified on <b>Cas ID</b> and signs on <b>Cas ID</b>"
+      }
+    },
+    "flowExample": {
+      "link": "See an example",
+      "title": "The signing flow you picked",
+      "intro": "Each signer is notified only once the one before has signed.",
+      "businessTitle": "The business confirms the workflow",
+      "business": "After you press Submit for signing, the business scans the QR code with the <app>Cas ID</app> app to confirm sending it to the signers.",
+      "method": {
+        "VNEID": "Notified by <b>email</b> with a signing link, opens it and signs on <b>VNeID</b>.",
+        "CAS_ID": "Notified on <app>Cas ID</app> and signs on <app>Cas ID</app>.",
+        "CASID_ORG": "The business is notified on <app>Cas ID</app> and signs on <app>Cas ID</app>."
+      },
+      "ifOther": "If <b>{{method}}</b> is picked:",
+      "done": "Once the last signer has signed, the document is complete.",
+      "gotIt": "Got it"
     },
     "issues": {
       "cccdMissing": "Enter the citizen ID.",
@@ -1213,7 +1232,7 @@
       "cccdDuplicate": "Same citizen ID as step {{step}}.",
       "emailMissing": "Enter the email for the signing link.",
       "emailInvalid": "Invalid email.",
-      "noField": "No signature box yet. Press “+ Box” to place one on the document."
+      "noField": "No box yet, press the “+” to place one"
     },
     "qr": {
       "title": "Confirm as the business to submit",
