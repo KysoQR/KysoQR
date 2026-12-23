@@ -10,6 +10,8 @@ import { ExpiresIn } from '@/components/signing/ExpiresIn';
 
 /** Cas ID's guide for getting a personal digital certificate (Cas Cert). */
 export const CAS_CERT_GUIDE_URL = 'https://casid.vn/chu-ky-so/ca-nhan/';
+/** Where to get the Cas ID app, linked wherever a guide tells someone to use it. */
+export const CAS_ID_DOWNLOAD_URL = 'https://casid.vn/download';
 
 /**
  * The "Quét QR bằng Cas ID" popup, shown over the 3-pane workspace right
