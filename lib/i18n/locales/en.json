@@ -142,7 +142,7 @@
         },
         "root": {
           "title": "Match the national Root CA",
-          "description": "The chain is trusted only when the root is a Vietnam Root CA published by NEAC at rootca.gov.vn (Ministry of Information and Communications). KysoQR uses the SHA-256 generation G2 and G3 roots. A matching provider name is not enough: each link must be signed by the certificate above it, with that certificate's own key."
+          "description": "The chain is trusted only when the root is a Vietnam Root CA: a national root published by NEAC at rootca.gov.vn (public digital signatures), or the Government root of the Government Cipher Committee (Ban Cơ yếu Chính phủ), used for documents issued by state agencies. A matching provider name is not enough: each link must be signed by the certificate above it, with that certificate's own key."
         },
         "time": {
           "title": "Judge it at signing time",

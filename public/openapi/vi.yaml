@@ -1722,7 +1722,7 @@ paths:
         | Thiết bị ký | USB Token, HSM / ký số từ xa (vd Cas ID), SIM PKI — xác minh như nhau | — |
         | Định dạng (SubFilter) | `adbe.pkcs7.detached`, `ETSI.CAdES.detached` | Còn lại, vd `ETSI.RFC3161` (dấu thời gian tài liệu) → `UNSUPPORTED_SUBFILTER` cho mục đó; mục sau chưa xác minh không đảm bảo toàn vẹn toàn file cho các chữ ký trước |
         | Khoá / hàm băm | RSA với SHA-256/384/512 (SHA-1 chỉ với chữ ký không có signed attributes) | ECDSA và khoá khác → `UNSUPPORTED_ALGORITHM` |
-        | CA tin cậy | Chuỗi về Root CA quốc gia đã bundle (Bộ TT&TT; NEAC: USB Token, ký từ xa, Mobile PKI); CA trung gian tải qua AIA, hoặc dùng bản bundle khi chứng thư không có link `caIssuers` (vd CMC-CA RS) | Root khác → `ROOT_NOT_TRUSTED` |
+        | CA tin cậy | Chuỗi về Root CA đã bundle: Root CA quốc gia (Bộ TT&TT; NEAC: USB Token, ký từ xa, Mobile PKI) hoặc Root CA chuyên dùng Chính phủ G1/G2 (Ban Cơ yếu Chính phủ, văn bản của cơ quan nhà nước); CA trung gian tải qua AIA, hoặc dùng bản bundle khi chứng thư không có link `caIssuers` (vd CMC-CA RS) | Root khác → `ROOT_NOT_TRUSTED` |
         | Dấu thời gian / LTV | — | Chưa được kiểm chứng |
 
         Nguồn trong code: `app/api/verify/upload/route.ts`, `lib/verification/verifyPdfSignatures.ts`, `lib/verification/certChainVerifier.ts`, `lib/verification/revocationChecker.ts`.

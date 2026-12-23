@@ -141,7 +141,7 @@
         },
         "root": {
           "title": "Khớp Root CA quốc gia",
-          "description": "Chuỗi chỉ được tin cậy khi chứng thư gốc đúng là Root CA Việt Nam do NEAC công bố tại rootca.gov.vn (Bộ Thông tin và Truyền thông). KysoQR dùng bản SHA-256 thế hệ G2 và G3. Trùng tên nhà cung cấp là chưa đủ: từng mắt xích phải được chứng thư phía trên ký đúng bằng khóa của chứng thư đó."
+          "description": "Chuỗi chỉ được tin cậy khi chứng thư gốc đúng là Root CA Việt Nam: Root CA quốc gia do NEAC công bố tại rootca.gov.vn (chữ ký số công cộng), hoặc Root CA chuyên dùng Chính phủ của Ban Cơ yếu Chính phủ (chữ ký số chuyên dùng công vụ, dùng cho văn bản của cơ quan nhà nước). Trùng tên nhà cung cấp là chưa đủ: từng mắt xích phải được chứng thư phía trên ký đúng bằng khóa của chứng thư đó."
         },
         "time": {
           "title": "Xét tại thời điểm ký",
