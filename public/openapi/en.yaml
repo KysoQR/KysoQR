@@ -1726,7 +1726,7 @@ paths:
         | Signing device | USB token, HSM / remote signing (e.g. Cas ID), SIM PKI — all verified the same way | — |
         | Format (SubFilter) | `adbe.pkcs7.detached`, `ETSI.CAdES.detached` | Anything else, e.g. `ETSI.RFC3161` (document timestamp) → `UNSUPPORTED_SUBFILTER` for that entry; unverified trailing entries do not satisfy whole-file integrity for earlier signatures |
         | Key / digest | RSA with SHA-256/384/512 (SHA-1 only for signatures without signed attributes) | ECDSA and other keys → `UNSUPPORTED_ALGORITHM` |
-        | Trusted CAs | Chains to a bundled Vietnam National Root CA (MIC; NEAC: USB token, remote signing, Mobile PKI); intermediates fetched via AIA, or bundled when the certificate has no `caIssuers` URL (e.g. CMC-CA RS) | Other roots → `ROOT_NOT_TRUSTED` |
+        | Trusted CAs | Chains to a bundled root: a Vietnam National Root CA (MIC; NEAC: USB token, remote signing, Mobile PKI) or the Government Cipher Committee (Ban Cơ yếu Chính phủ) G1/G2 root for state-agency documents; intermediates fetched via AIA, or bundled when the certificate has no `caIssuers` URL (e.g. CMC-CA RS) | Other roots → `ROOT_NOT_TRUSTED` |
         | Timestamps / LTV | — | Not validated |
 
         Source: `app/api/verify/upload/route.ts`, `lib/verification/verifyPdfSignatures.ts`, `lib/verification/certChainVerifier.ts`, `lib/verification/revocationChecker.ts`.

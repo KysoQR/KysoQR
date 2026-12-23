@@ -107,21 +107,21 @@
   },
   "verifyPage": {
     "title": "Verify a signed document",
-    "lead": "Two ways to check a signed file: look up a QR-signing session with the code printed on the document, or upload the PDF to check the signature against the certificate chain up to the national Root CA.",
+    "lead": "Two ways to check a signed file: look up a QR-signing session with the code printed on the document, or upload the PDF to check the signature against the certificate chain up to a Vietnam Root CA.",
     "session": {
       "kicker": "QR signing",
       "description": "For documents signed with QR signing. Enter the signing-round code printed on the file to see who signed, when, and on which device."
     },
     "chain": {
       "kicker": "Certificate chain",
-      "title": "Verify against the national Root CA",
-      "description": "For any PDF signed with a valid digital certificate, including USB tokens, HSMs, and SIM PKI. Upload the file to check the signature and trace the certificate chain back to Vietnam's Root CA.",
+      "title": "Verify against a Vietnam Root CA",
+      "description": "For any PDF signed with a valid digital certificate, including USB tokens, HSMs, and SIM PKI. Upload the file to check the signature and trace the certificate chain back to a Vietnam Root CA.",
       "dropzoneTitle": "Drop a signed PDF here",
       "dropzoneSubtitle": "or choose a file from your device to verify"
     },
     "explain": {
       "eyebrow": "How a digital signature is checked",
-      "title": "Trace the certificate chain back to the national Root CA",
+      "title": "Trace the certificate chain back to a Vietnam Root CA",
       "intro": "A digital signature on a PDF is not a picture of a signature. It is the signer's digital certificate, bound to the file contents by cryptography. To decide whether that signature is trustworthy, the system traces the certificate chain back to a root the state recognizes.",
       "steps": {
         "read": {
@@ -141,8 +141,8 @@
           "description": "The signer's certificate was issued by a certification authority (CA). That CA may itself have been issued by a higher CA. The chain runs from the signer, through intermediate CAs, to a root certificate."
         },
         "root": {
-          "title": "Match the national Root CA",
-          "description": "The chain is trusted only when the root is a Vietnam Root CA published by NEAC at rootca.gov.vn (Ministry of Information and Communications). KysoQR uses the SHA-256 generation G2 and G3 roots. A matching provider name is not enough: each link must be signed by the certificate above it, with that certificate's own key."
+          "title": "Match a Vietnam Root CA",
+          "description": "The chain is trusted only when the root is a Vietnam Root CA: a national root published by NEAC at rootca.gov.vn (public digital signatures), or the Government root of the Government Cipher Committee (Ban Cơ yếu Chính phủ), used for documents issued by state agencies. A matching provider name is not enough: each link must be signed by the certificate above it, with that certificate's own key."
         },
         "time": {
           "title": "Judge it at signing time",

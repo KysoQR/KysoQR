@@ -24,6 +24,28 @@ describe('bundled intermediate CA certificates', () => {
     expect(ski?.subjectKeyIdentifier?.toUpperCase()).toBe('B3BC22BBAF6D3DB1E1D4285A245D7CAE44CE0D2C');
   });
 
+  it('includes the six Ban Cơ yếu Chính phủ sub-CAs, each under its own root generation', () => {
+    const cn = (c: forge.pki.Certificate, field: 'subject' | 'issuer') =>
+      Buffer.from(c[field].getField('CN')?.value ?? '', 'binary').toString('utf8');
+    const byCn = (name: string) => intermediates.find((c) => cn(c, 'subject') === name);
+    const expected: [string, string][] = [
+      ['Co quan chung thuc so Chinh phu', 'Co quan chung thuc so chuyen dung Chinh phu (RootCA)'],
+      ['Co quan chung thuc so Dang Cong san', 'Co quan chung thuc so chuyen dung Chinh phu (RootCA)'],
+      ['Co quan chung thuc so Bo Tai chinh', 'Co quan chung thuc so chuyen dung Chinh phu (RootCA)'],
+      ['CA phục vụ các cơ quan Nhà nước G2', 'RootCA chuyên dùng Chính phủ G2'],
+      ['CA phục vụ các cơ quan Đảng G2', 'RootCA chuyên dùng Chính phủ G2'],
+      ['CA phục vụ cho dịch vụ phần mềm G2', 'RootCA chuyên dùng Chính phủ G2'],
+    ];
+    for (const [subject, issuer] of expected) {
+      const cert = byCn(subject);
+      expect(cert, subject).toBeDefined();
+      expect(cn(cert!, 'issuer')).toBe(issuer);
+      const root = roots.find((r) => cn(r, 'subject') === issuer);
+      expect(root, issuer).toBeDefined();
+      expect(root!.verify(cert!)).toBe(true);
+    }
+  });
+
   it('every bundled intermediate is a CA signed by a bundled root', () => {
     expect(intermediates.length).toBeGreaterThan(0);
     for (const cert of intermediates) {

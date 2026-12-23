@@ -15,6 +15,36 @@ copy-pasted into every deployment's `.env`.
 Both are self-signed, RSA-4096 / SHA-256 X.509 v3 certificates issued under the
 Ministry of Information and Communications.
 
+### Ban Cơ yếu Chính phủ (state-agency PKI, not NEAC)
+
+State agencies sign with "chữ ký số chuyên dùng công vụ" certificates from a
+separate PKI run by the Government Cipher Committee (Ban Cơ yếu Chính phủ),
+not chained to any NEAC root above. Without these two roots, documents issued
+by state agencies (e.g. a business registration certificate signed by a
+provincial Department of Finance) fail with `ROOT_NOT_TRUSTED`.
+
+| File                | Subject (CN)                                           | Valid                   | Signature          | SHA-256 (DER)                                                      |
+| ------------------- | ------------------------------------------------------ | ----------------------- | ------------------ | ------------------------------------------------------------------ |
+| `gov-rootca-g1.crt` | `Co quan chung thuc so chuyen dung Chinh phu (RootCA)` | 2010-03-10 → 2030-03-05 | RSA-2048 / SHA-1   | `f7bc89054cec7f12730d7b8cd3eb7955b163835087e5eb873edfb584763b3f90` |
+| `gov-rootca-g2.crt` | `RootCA chuyên dùng Chính phủ G2`                      | 2018-08-22 → 2048-08-14 | RSA-4096 / SHA-256 | `f04ba4b459a7c9a1b971ad9b1cb833e695a80c79aea63b174b66a70edfe2fdb8` |
+
+Both `O=Ban Cơ yếu Chính phủ, C=VN`, self-signed. Downloaded 2026-12-23 from
+the Ban Cơ yếu public portal, page "Tải tài nguyên → Chứng thư số và CRL"
+(`https://dichvucong.ca.gov.vn/#/page/taitainguyen/CRL`, files served by
+`/api/tainguyen/download/<id>`). Checks done before adding them:
+
+- each file's SHA-1 matched the one the portal lists for it;
+- G2 is byte-for-byte identical to `http://ca.gov.vn/pki/pub/crt/rootcag2.crt`,
+  the `caIssuers` URL its own sub-CAs carry (no such second source was
+  reachable for G1);
+- `openssl verify` of each root against itself, and of every sub-CA in
+  `../intermediates/` against its root: OK;
+- a real state-issued PDF (2 signatures under "CA phục vụ các cơ quan Nhà
+  nước G2") went from `ROOT_NOT_TRUSTED` to `SIGNED_VALID`.
+
+G1 is kept although it is SHA-1 and older, for the reason below: documents
+signed under it must stay verifiable.
+
 ## ⚠️ Append-only — never delete a root just because a newer one exists
 
 `vnrca256.p7b` (G2) and `vnrca-g3.p7b` (G3) are **two entirely independent
