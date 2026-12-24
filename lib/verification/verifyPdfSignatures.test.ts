@@ -1,6 +1,7 @@
 import forge from 'node-forge';
 import { describe, expect, it } from 'vitest';
 import type { TrustStore } from '../trustStore/TrustStore';
+import { buildSignedContract, cosign } from './pdfRevision/testPdfBuilder';
 import {
   MAX_SIGNATURES_PER_PDF,
   TooManySignaturesError,
@@ -113,17 +114,8 @@ function buildPdfWithSequentialSignatures(
   cert: forge.pki.Certificate,
   privateKey: forge.pki.rsa.PrivateKey
 ): Buffer {
-  let pdf = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n', 'latin1');
-  for (let i = 0; i < count; i += 1) {
-    const offset = pdf.length;
-    pdf = Buffer.concat([
-      pdf,
-      Buffer.from(`${signatureObject(2 + i, 'adbe.pkcs7.detached')}%%EOF\n`, 'latin1'),
-    ]);
-    const [a, b, c, d] = fillByteRange(pdf, offset);
-    const signed = Buffer.concat([pdf.subarray(a, a + b), pdf.subarray(c, c + d)]);
-    writeContents(pdf, offset, signDetached(signed, cert, privateKey));
-  }
+  let pdf = buildSignedContract({ cert, privateKey });
+  for (let i = 1; i < count; i += 1) pdf = cosign(pdf, i, { cert, privateKey });
   return pdf;
 }
 

@@ -2,6 +2,7 @@
 
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
+import { LATER_CHANGES_KEY, LaterSignatureBoxesNote } from '@/components/LaterChangesNote';
 import { SigningCard } from '@/components/signing/SigningCard';
 import type { ChainCertInfo } from '@/lib/verification/certChainVerifier';
 import type { VerificationResult, VerificationStatus } from '@/lib/verification/verifyPdfSignatures';
@@ -210,11 +211,15 @@ function CertificateChainTimeline({
 
 export function VerificationResultPanel({ result }: { result: VerificationResult }) {
   const { t } = useTranslation();
-  const meta = STATUS_META[result.status];
+  const undetermined = result.changesAfterSigning === 'UNDETERMINED';
+  // Not shown to be modified, only not confirmed: a warning, not an accusation.
+  const meta = undetermined ? STATUS_META.ROOT_NOT_TRUSTED : STATUS_META[result.status];
   const signedByName = extractCommonName(result.certificate?.subject);
   const chainKnown = result.status === 'SIGNED_VALID' || result.status === 'ROOT_NOT_TRUSTED' || result.status === 'CHAIN_VALIDATION_FAILED';
   const chainValid = result.status === 'SIGNED_VALID' || result.status === 'ROOT_NOT_TRUSTED';
-  const statusLabel = t(`verify.shortLabels.${result.status}`);
+  const statusLabel = undetermined
+    ? t('verify.laterChanges.undeterminedLabel')
+    : t(`verify.shortLabels.${result.status}`);
 
   return (
     <div className="space-y-4">
@@ -245,12 +250,18 @@ export function VerificationResultPanel({ result }: { result: VerificationResult
           {result.contentIntact === true && (
             <div className={`mt-2 text-xs underline ${meta.subColor}`}>{t('verify.contentIntact.ok')}</div>
           )}
-          {result.contentIntact === false && (
+          {result.contentIntact === false && !result.changesAfterSigning && (
             <div className="mt-2 text-xs text-red-700">{t('verify.contentIntact.modified')}</div>
           )}
           {result.contentIntact === undefined && (
             <div className="mt-2 text-xs text-gray-600">{t('verify.contentIntact.unknown')}</div>
           )}
+          {result.changesAfterSigning && (
+            <div className={`mt-2 text-xs ${meta.subColor}`}>
+              {t(LATER_CHANGES_KEY[result.changesAfterSigning])}
+            </div>
+          )}
+          <LaterSignatureBoxesNote result={result} />
         </div>
       </SigningCard>
 

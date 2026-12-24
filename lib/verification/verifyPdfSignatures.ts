@@ -1,3 +1,4 @@
+import type { SignatureFieldProps } from '../domain/SignatureField';
 import type { TrustStore } from '../trustStore/TrustStore';
 import { parseCertificateInfo } from './certParser';
 import { parseCmsMessage } from './cmsAsn1';
@@ -10,6 +11,7 @@ import {
   isLastSignatureCoveringWholeFile,
   isValidByteRangeForContents,
 } from './pdfSignatureExtractor';
+import { diffSignedRevisions, type RevisionStep } from './pdfRevision/revisionDiff';
 import { verifySignerInfoSignature } from './signatureVerifier';
 import { extractSigningTimeFromCms } from './signingTimeExtraction';
 
@@ -31,6 +33,21 @@ export interface VerificationCertificate {
   validTo: string;
 }
 
+/**
+ * What the file gained after a signature, when valid later signatures cover it:
+ * - `SIGNATURES_ONLY`: nothing but those signatures.
+ * - `CONTENT_CHANGED`: something this signer signed was changed.
+ * - `UNDETERMINED`: the update could not be read reliably, so it can't be
+ *   shown to be harmless.
+ */
+export type ChangesAfterSigning = 'SIGNATURES_ONLY' | 'CONTENT_CHANGED' | 'UNDETERMINED';
+
+/** A visible box added by a later signature, placed as in `SignatureFieldProps`. */
+export interface LaterSignatureBox extends SignatureFieldProps {
+  /** `position` of the signature that added it. */
+  signaturePosition: number;
+}
+
 /** Verification outcome for one CMS signature/revision inside a PDF. */
 export interface VerificationResult {
   status: VerificationStatus;
@@ -44,6 +61,11 @@ export interface VerificationResult {
    * this just tells the UI the certificate has since expired as of "now". */
   certificateExpiredNow?: boolean | undefined;
   contentIntact?: boolean | undefined;
+  /** Only when valid later signatures cover the rest of the file. */
+  changesAfterSigning?: ChangesAfterSigning | undefined;
+  /** Where later signatures draw on the pages. What such a box shows is not
+   * judged: a reader should look whether one hides part of the text. */
+  laterSignatureBoxes?: LaterSignatureBox[] | undefined;
   /** 1-based position of this signature in the file (oldest = 1). */
   position?: number | undefined;
 }
@@ -350,6 +372,64 @@ function toWholeFileCoverageMismatch(
   };
 }
 
+/**
+ * Verdict for a signature whose later revisions are all validly signed: they
+ * may add signatures, not change what this signer signed. A later signer's
+ * certificate only proves who made the update, not that it is harmless.
+ */
+function withLaterRevisions(
+  entry: DetailedVerificationResult,
+  extracted: ExtractCmsSuccess,
+  fileLength: number,
+  index: number,
+  steps: RevisionStep[]
+): DetailedVerificationResult {
+  // steps[i] leads from signature i to signature i + 1 (position i + 2).
+  const later = steps.slice(index).map((step, i) => ({ step, signaturePosition: index + i + 2 }));
+  const bad =
+    later.find(({ step }) => step.kind === 'content-changed') ??
+    later.find(({ step }) => step.kind === 'undetermined');
+
+  if (!bad || bad.step.kind === 'signatures-only') {
+    const boxes = later.flatMap(({ step, signaturePosition }) =>
+      step.kind === 'signatures-only' ? step.boxes.map((box) => ({ signaturePosition, ...box })) : []
+    );
+    return {
+      ...entry,
+      result: {
+        ...entry.result,
+        changesAfterSigning: 'SIGNATURES_ONLY',
+        ...(boxes.length > 0 ? { laterSignatureBoxes: boxes } : {}),
+      },
+    };
+  }
+
+  const changed = bad.step.kind === 'content-changed';
+  const { byteRange } = extracted;
+  return {
+    result: {
+      status: 'CONTENT_DIGEST_MISMATCH',
+      message: changed
+        ? 'The PDF content was changed after this signature, before a later one was added.'
+        : 'The PDF was updated after this signature in a way that could not be checked, so its content cannot be confirmed.',
+      signedAt: entry.result.signedAt,
+      certificate: entry.result.certificate,
+      contentIntact: false,
+      changesAfterSigning: changed ? 'CONTENT_CHANGED' : 'UNDETERMINED',
+      position: entry.result.position,
+    },
+    detail: {
+      reason: changed ? 'CONTENT_CHANGED_BY_LATER_REVISION' : 'LATER_REVISION_NOT_UNDERSTOOD',
+      change: bad.step.reason,
+      laterSignaturePosition: bad.signaturePosition,
+      byteRange: [...byteRange],
+      signedEnd: byteRange[2] + byteRange[3],
+      fileLength,
+      certSerial: entry.result.certificate?.serialNumber,
+    },
+  };
+}
+
 /** Same as `verifyPdfSignatures`, plus a log-only `detail` per entry
  * explaining any non-valid verdict (see `VerificationLogDetail`). */
 export async function verifyPdfSignaturesDetailed(
@@ -401,9 +481,11 @@ export async function verifyPdfSignaturesDetailed(
 
   // Pass 2: enforce PDF Shadow Attack whole-file coverage.
   // An earlier signature whose own ByteRange ends before EOF can only report
-  // whole-file integrity (`contentIntact: true`) if the last entry reaches EOF
-  // AND every subsequent revision in the file verified as `SIGNED_VALID`.
+  // whole-file integrity (`contentIntact: true`) if the last entry reaches EOF,
+  // every subsequent revision in the file verified as `SIGNED_VALID`, AND none
+  // of those revisions did more than add a signature (see `revisionDiff.ts`).
   const lastCoversWholeFile = isLastSignatureCoveringWholeFile(all, pdfBytes.length);
+  let revisionSteps: RevisionStep[] | undefined;
 
   return verifiedEntries.map((entry, index) => {
     if (entry.result.contentIntact !== true) return entry;
@@ -433,7 +515,14 @@ export async function verifyPdfSignaturesDetailed(
       );
     }
 
-    return entry;
+    revisionSteps ??= diffSignedRevisions(
+      pdfBytes,
+      all.map(({ byteRange, contentsRange }) => ({
+        end: byteRange[2] + byteRange[3],
+        contentsStart: contentsRange.start,
+      }))
+    );
+    return withLaterRevisions(entry, extracted, pdfBytes.length, index, revisionSteps);
   });
 }
 
