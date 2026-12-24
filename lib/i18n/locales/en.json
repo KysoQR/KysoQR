@@ -1298,6 +1298,13 @@
       "modified": "Content appears modified after signing.",
       "unknown": "Content integrity could not be evaluated."
     },
+    "laterChanges": {
+      "signaturesOnly": "After this signature, the document only gained other signatures.",
+      "contentChanged": "The content was changed after this signature, before the next one was added.",
+      "undetermined": "The document was updated after this signature in a way that could not be checked, so its content cannot be confirmed.",
+      "undeterminedLabel": "Content could not be confirmed",
+      "boxes": "Signature boxes were added later on page {{pages}}. Check that none of them covers part of the content."
+    },
     "form": {
       "codeLabel": "Signing round code (orgIdSigned)",
       "codePlaceholder": "e.g. kysoqr.com#8F2K-4T7Q",

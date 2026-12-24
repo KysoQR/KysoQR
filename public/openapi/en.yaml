@@ -2255,7 +2255,7 @@ components:
           description: |
             - `SIGNED_VALID`: signature, content and certificate chain are all valid.
             - `ROOT_NOT_TRUSTED`: signature and content are cryptographically valid, but the root CA isn't in the server's trust store.
-            - `CONTENT_DIGEST_MISMATCH`: the content was modified after signing, data was appended after the last signature, the `/ByteRange` leaves un-hashed bytes outside `/Contents`, or unverified/invalid revisions follow this signature.
+            - `CONTENT_DIGEST_MISMATCH`: the content was modified after signing, data was appended after the last signature, the `/ByteRange` leaves un-hashed bytes outside `/Contents`, unverified/invalid revisions follow this signature, or a later signer (even with a valid signature) changed the content or updated the file in a way that can't be checked (see `changesAfterSigning`).
             - `SIGNATURE_INVALID`: the signature doesn't match the certificate, the signature structure is broken, or an unexpected error occurred verifying this signature.
             - `CHAIN_VALIDATION_FAILED`: no certificate chain, or the chain is invalid.
             - `TRUST_STORE_NOT_CONFIGURED`: the server has no root CAs in its trust store.
@@ -2284,7 +2284,37 @@ components:
           description: The certificate has expired as of now. Informational only, doesn't change `status`.
         contentIntact:
           type: boolean
-          description: '`true`: content unchanged since signing. `false`: content was modified.'
+          description: '`true`: what this signer signed is unchanged; later updates, if any, only added signatures. `false`: it was modified, or could not be confirmed as unchanged.'
+        changesAfterSigning:
+          type: string
+          enum: [SIGNATURES_ONLY, CONTENT_CHANGED, UNDETERMINED]
+          description: |
+            What the file gained after this signature. Only present when every later signature is `SIGNED_VALID` and together they cover the whole file.
+            - `SIGNATURES_ONLY`: only signatures were added; `contentIntact` is `true`.
+            - `CONTENT_CHANGED`: signed content was changed (pages, resources, annotations, form values...), or a later signature box is wider than 60% or taller than 22% of the page. `status` is `CONTENT_DIGEST_MISMATCH`.
+            - `UNDETERMINED`: the update could not be read reliably, so the content can't be confirmed as unchanged; this doesn't mean it was modified. `status` is `CONTENT_DIGEST_MISMATCH`.
+        laterSignatureBoxes:
+          type: array
+          description: |
+            Visible signature boxes added by later signers; absent when there are none.
+            **Limitation:** the server doesn't judge the picture inside a box. A small box can still cover part of the content while `status` is `SIGNED_VALID`,
+            so an automated system should have someone look at these pages when the content matters.
+          items:
+            type: object
+            required: [signaturePosition, page, xRatio, yRatio, widthRatio, heightRatio]
+            properties:
+              signaturePosition:
+                type: integer
+                minimum: 2
+                description: '`position` of the signature that added this box.'
+              page:
+                type: integer
+                minimum: 1
+                description: Page number.
+              xRatio: { type: number, minimum: 0, maximum: 1, description: 'Left edge, as a fraction of the page width.' }
+              yRatio: { type: number, minimum: 0, maximum: 1, description: 'Top edge, measured from the top of the page.' }
+              widthRatio: { type: number, minimum: 0, maximum: 1, description: Box width. }
+              heightRatio: { type: number, minimum: 0, maximum: 1, description: Box height. }
         position:
           type: integer
           minimum: 1

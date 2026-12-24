@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
+import { LATER_CHANGES_KEY, LaterSignatureBoxesNote } from '@/components/LaterChangesNote';
 import type { ChainCertInfo } from '@/lib/verification/certChainVerifier';
 import type { RevocationCheckResult } from '@/lib/verification/revocationChecker';
 import type { VerificationResult } from '@/lib/verification/verifyPdfSignatures';
@@ -307,11 +308,14 @@ export function VerificationResultCard({
       {result.contentIntact !== undefined && (
         <div className="mt-2 text-xs text-text-secondary">
           <span className="text-text-muted">{t('signatureHistory.chain.documentIntegrity')}: </span>
-          {result.contentIntact
-            ? t('signingRound.tiles.integrityHintOk')
-            : t('signingRound.tiles.integrityHintBad')}
+          {result.changesAfterSigning
+            ? t(LATER_CHANGES_KEY[result.changesAfterSigning])
+            : result.contentIntact
+              ? t('signingRound.tiles.integrityHintOk')
+              : t('signingRound.tiles.integrityHintBad')}
         </div>
       )}
+      <LaterSignatureBoxesNote result={result} />
 
       {/* Also shown for an invalid signature without any certificate info
           (e.g. an unsupported format), so its reason is still reachable. */}
@@ -338,9 +342,16 @@ export function VerificationResultCard({
             <div className="mb-4 rounded-lg border border-error-border bg-error-bg px-3 py-2.5 text-error-text">
               <p className="flex items-center gap-1.5 text-xs font-semibold">
                 <Icon icon="lucide:x-circle" className="h-4 w-4 shrink-0" />
-                {t('signatureHistory.reasonTitle')}: {t(`verify.shortLabels.${result.status}`)}
+                {t('signatureHistory.reasonTitle')}:{' '}
+                {result.changesAfterSigning === 'UNDETERMINED'
+                  ? t('verify.laterChanges.undeterminedLabel')
+                  : t(`verify.shortLabels.${result.status}`)}
               </p>
-              <p className="mt-1 text-xs">{t(`signatureHistory.reasons.${result.status}`)}</p>
+              <p className="mt-1 text-xs">
+                {result.status === 'CONTENT_DIGEST_MISMATCH' && result.changesAfterSigning
+                  ? t(LATER_CHANGES_KEY[result.changesAfterSigning])
+                  : t(`signatureHistory.reasons.${result.status}`)}
+              </p>
               {result.message && (
                 <p className="mt-1.5 break-words text-[11px] text-text-muted">
                   {t('signatureHistory.technicalDetail')}: {result.message}

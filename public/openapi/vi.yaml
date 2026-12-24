@@ -2247,7 +2247,7 @@ components:
           description: |
             - `SIGNED_VALID`: chữ ký, nội dung và chuỗi chứng thư đều hợp lệ.
             - `ROOT_NOT_TRUSTED`: chữ ký và nội dung hợp lệ về mật mã, nhưng root CA không có trong trust store của server.
-            - `CONTENT_DIGEST_MISMATCH`: nội dung đã bị sửa sau khi ký, có dữ liệu thêm sau chữ ký cuối, `/ByteRange` bỏ sót byte ngoài `/Contents`, hoặc có bản cập nhật/mục sau chưa được xác minh hợp lệ.
+            - `CONTENT_DIGEST_MISMATCH`: nội dung đã bị sửa sau khi ký, có dữ liệu thêm sau chữ ký cuối, `/ByteRange` bỏ sót byte ngoài `/Contents`, có bản cập nhật/mục sau chưa được xác minh hợp lệ, hoặc người ký sau (dù chữ ký hợp lệ) đã đổi nội dung hay cập nhật file theo cách không kiểm tra được (xem `changesAfterSigning`).
             - `SIGNATURE_INVALID`: chữ ký không khớp chứng thư, cấu trúc chữ ký hỏng, hoặc lỗi bất ngờ khi xác minh chữ ký này.
             - `CHAIN_VALIDATION_FAILED`: không có chuỗi chứng thư, hoặc chuỗi không hợp lệ.
             - `TRUST_STORE_NOT_CONFIGURED`: server chưa có root CA nào trong trust store.
@@ -2276,7 +2276,37 @@ components:
           description: Chứng thư đã hết hạn tính đến hiện tại. Chỉ để thông tin, không đổi `status`.
         contentIntact:
           type: boolean
-          description: '`true`: nội dung chưa bị sửa sau khi ký. `false`: đã bị sửa.'
+          description: '`true`: nội dung người này đã ký chưa bị sửa; các bản cập nhật sau (nếu có) chỉ thêm chữ ký. `false`: đã bị sửa, hoặc không xác nhận được là còn nguyên.'
+        changesAfterSigning:
+          type: string
+          enum: [SIGNATURES_ONLY, CONTENT_CHANGED, UNDETERMINED]
+          description: |
+            File có gì thêm sau chữ ký này. Chỉ có khi mọi chữ ký sau đều `SIGNED_VALID` và phủ hết file.
+            - `SIGNATURES_ONLY`: chỉ thêm chữ ký; `contentIntact` là `true`.
+            - `CONTENT_CHANGED`: nội dung đã ký bị đổi (trang, tài nguyên, chú thích, giá trị form...), hoặc ô chữ ký thêm sau rộng hơn 60% hay cao hơn 22% trang. `status` là `CONTENT_DIGEST_MISMATCH`.
+            - `UNDETERMINED`: không đọc chắc chắn được bản cập nhật nên không xác nhận nội dung còn nguyên; không có nghĩa là đã bị sửa. `status` là `CONTENT_DIGEST_MISMATCH`.
+        laterSignatureBoxes:
+          type: array
+          description: |
+            Các ô chữ ký hiển thị do người ký sau thêm vào; vắng mặt khi không có ô nào.
+            **Giới hạn:** server không đánh giá hình bên trong ô. Một ô nhỏ vẫn có thể che một phần nội dung trong khi `status` là `SIGNED_VALID`,
+            nên hệ thống tự động cần cho người xem lại các trang này nếu nội dung quan trọng.
+          items:
+            type: object
+            required: [signaturePosition, page, xRatio, yRatio, widthRatio, heightRatio]
+            properties:
+              signaturePosition:
+                type: integer
+                minimum: 2
+                description: '`position` của chữ ký đã thêm ô này.'
+              page:
+                type: integer
+                minimum: 1
+                description: Số trang.
+              xRatio: { type: number, minimum: 0, maximum: 1, description: 'Cạnh trái, tỉ lệ theo chiều rộng trang.' }
+              yRatio: { type: number, minimum: 0, maximum: 1, description: 'Cạnh trên, tính từ đỉnh trang.' }
+              widthRatio: { type: number, minimum: 0, maximum: 1, description: Chiều rộng ô. }
+              heightRatio: { type: number, minimum: 0, maximum: 1, description: Chiều cao ô. }
         position:
           type: integer
           minimum: 1

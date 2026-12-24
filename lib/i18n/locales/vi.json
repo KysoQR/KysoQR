@@ -1294,6 +1294,13 @@
       "modified": "Nội dung có vẻ đã bị thay đổi sau khi ký.",
       "unknown": "Không thể đánh giá tính toàn vẹn của nội dung."
     },
+    "laterChanges": {
+      "signaturesOnly": "Sau chữ ký này, tài liệu chỉ có thêm chữ ký khác.",
+      "contentChanged": "Nội dung đã bị thay đổi sau chữ ký này, trước khi có chữ ký tiếp theo.",
+      "undetermined": "Tài liệu có cập nhật sau chữ ký này mà hệ thống không kiểm tra được, nên không xác nhận được nội dung còn nguyên.",
+      "undeterminedLabel": "Không xác nhận được nội dung",
+      "boxes": "Có ô chữ ký thêm sau ở trang {{pages}}. Hãy xem lại để chắc ô chữ ký không che nội dung."
+    },
     "form": {
       "codeLabel": "Mã phiên ký (orgIdSigned)",
       "codePlaceholder": "VD: kysoqr.com#8F2K-4T7Q",
