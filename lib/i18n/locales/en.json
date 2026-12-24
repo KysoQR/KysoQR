@@ -202,132 +202,556 @@
     "tocLabel": "Contents",
     "toc": {
       "prepare": "What you need",
-      "personal": "Sign yourself with VNeID",
-      "noCert": "No certificate on VNeID yet",
-      "business": "Business signing workflow",
-      "glossary": "Good to know"
+      "choose": "Which method to use",
+      "glossary": "Terms & common problems"
     },
     "zoom": "Enlarge screenshot: {{name}}",
     "zoomTitle": "Enlarged screenshot",
     "prepare": {
       "pdf": "The PDF to sign, up to 10 MB.",
       "vneid": "The VNeID app (App Store or Google Play) and the signer's 12-digit citizen ID (CCCD).",
-      "casid": "The Cas ID app, if you are a business sending a document for signing."
+      "casid": "The Cas ID app, if you sign with Cas ID (individuals, directors) or are a business sending a document for signing."
     },
-    "personalIntro": "10,000 VND per signature. Takes about 5 minutes.",
-    "noCertIntro": "KysoQR shows the message below. Credits you bought and your document are kept. Registering in VNeID takes about 3–5 minutes, then come back and continue.",
-    "noCertAlt": "KysoQR says there is no certificate yet",
-    "businessIntro": "Employees and the director sign with VNeID through a link in their email. The company signs last with Cas ID. Each VNeID signer uses 1 of the business's workflow credits.",
-    "groups": {
-      "nguoi-soan": "The sender, on the web",
-      "nguoi-dai-dien": "The business representative, in Cas ID",
-      "nguoi-ky": "Each signer, from the email link",
-      "cong-ty-ky": "The company, in Cas ID"
+    "sections": {
+      "casid": {
+        "title": "Sign with Cas ID",
+        "intro": "No signing credits: the signer uses a certificate they already have in the Cas ID app. No certificate yet? Register a Cas Cert in the Cas ID app (the QR popup links to the guide). What happens depends on the signature type and what you enter when placing the box; use the table below to find your case.",
+        "cols": {
+          "case": "Case",
+          "input": "You enter",
+          "notify": "The signer gets the request",
+          "as": "Signs as"
+        }
+      },
+      "vneid": {
+        "title": "Sign yourself with VNeID",
+        "intro": "10,000 VND per signing, about 5 minutes. After you press \"Sign with VNeID\", KysoQR checks your credits first, then your certificate on VNeID. Do the common steps, then read the case matching the check result.",
+        "cols": {
+          "case": "Check result",
+          "shows": "KysoQR shows"
+        }
+      },
+      "business": {
+        "title": "Business signing workflow",
+        "intro": "The business sends a document to several signers in order. Signers pay nothing: each VNeID signer uses 1 of the business's workflow credits. Do the common steps, then read the template you picked; each template is split by participant.",
+        "cols": {
+          "case": "Template",
+          "order": "Signing order",
+          "credits": "Workflow credits used"
+        }
+      }
+    },
+    "cases": {
+      "casidNone": {
+        "title": "No signature type",
+        "when": "Use it when you do not know whether the signer signs personally or for a business: they scan the QR code and choose in the Cas ID app.",
+        "short": "No signature type",
+        "cells": {
+          "input": "Nothing",
+          "notify": "Scans the QR code on your screen",
+          "as": "The signer picks personal or a business"
+        }
+      },
+      "casidPersonal": {
+        "title": "Personal",
+        "when": "The signer must sign with a personal certificate.",
+        "short": "Personal"
+      },
+      "casidPersonalCccd": {
+        "title": "With a CCCD",
+        "when": "The signer is notified in Cas ID, so they do not need to be next to you to scan.",
+        "short": "With a CCCD",
+        "cells": {
+          "input": "CCCD",
+          "notify": "Notification in the Cas ID app (or scan the QR code)",
+          "as": "Personal certificate"
+        }
+      },
+      "casidPersonalEmpty": {
+        "title": "CCCD left empty",
+        "when": "The signer scans the QR code on your screen to sign.",
+        "short": "No CCCD",
+        "cells": {
+          "input": "Nothing",
+          "notify": "Scans the QR code on your screen",
+          "as": "Personal certificate"
+        }
+      },
+      "casidBusiness": {
+        "title": "Business",
+        "when": "The signer must sign with a business certificate.",
+        "short": "Business"
+      },
+      "casidBusinessCccd": {
+        "title": "With a CCCD",
+        "when": "The signer is notified in Cas ID and chooses which of their verified businesses signs.",
+        "short": "With a CCCD",
+        "cells": {
+          "input": "CCCD",
+          "notify": "Notification in the Cas ID app (or scan the QR code)",
+          "as": "A business the signer picks"
+        }
+      },
+      "casidBusinessCccdMst": {
+        "title": "With a CCCD and tax code",
+        "when": "The signer is notified in Cas ID and can only sign as the business with the tax code you entered.",
+        "short": "With a CCCD and tax code",
+        "cells": {
+          "input": "CCCD + tax code",
+          "notify": "Notification in the Cas ID app (or scan the QR code)",
+          "as": "Only the business with that tax code"
+        }
+      },
+      "casidBusinessEmpty": {
+        "title": "Left empty",
+        "when": "The signer scans the QR code on your screen, then chooses which of their verified businesses signs.",
+        "short": "Nothing entered",
+        "cells": {
+          "input": "Nothing",
+          "notify": "Scans the QR code on your screen",
+          "as": "A business the signer picks"
+        }
+      },
+      "vNoCredit": {
+        "title": "No signing credits",
+        "when": "This CCCD has no credits, so KysoQR opens the purchase popup. Bought some before? Paste the token into \"Credit access token\" before pressing \"Sign with VNeID\" instead of buying again.",
+        "short": "No credits",
+        "cells": {
+          "shows": "The credit purchase popup"
+        }
+      },
+      "vNoCert": {
+        "title": "No certificate on VNeID",
+        "when": "There are credits, but this CCCD has no certificate registered on VNeID.",
+        "short": "No certificate",
+        "cells": {
+          "shows": "A \"no certificate\" popup with the registration guide"
+        }
+      },
+      "vNotActivated": {
+        "title": "Certificate not activated on VNeID",
+        "when": "A certificate is registered on VNeID but not activated yet.",
+        "short": "Certificate not activated",
+        "cells": {
+          "shows": "The certificate activation guide"
+        }
+      },
+      "vHasCert": {
+        "title": "Certificate ready on VNeID",
+        "when": "There are credits and an active certificate: KysoQR lists the certificates to pick from.",
+        "short": "Certificate ready",
+        "cells": {
+          "shows": "The list of certificates to sign with"
+        }
+      },
+      "tplEmployee": {
+        "title": "Employee only",
+        "when": "Template \"Employee signs\": one employee signs with VNeID.",
+        "short": "Employee",
+        "cells": {
+          "order": "Employee (VNeID)",
+          "credits": "1 credit"
+        }
+      },
+      "tplEmployeeCompany": {
+        "title": "Employee - Company",
+        "when": "The employee signs with VNeID first, the company signs last with Cas ID.",
+        "short": "Employee → Company",
+        "cells": {
+          "order": "Employee (VNeID) → Company (Cas ID)",
+          "credits": "1 credit"
+        }
+      },
+      "tplEmployeeDirectorCompany": {
+        "title": "Employee - Director - Company",
+        "when": "The employee signs with VNeID, the director with Cas ID (default) or VNeID, the company last with Cas ID.",
+        "short": "Employee → Director → Company",
+        "cells": {
+          "order": "Employee (VNeID) → Director (Cas ID or VNeID) → Company (Cas ID)",
+          "credits": "1 credit, or 2 if the director signs with VNeID"
+        }
+      },
+      "roleSender": {
+        "title": "The sender confirms the credits",
+        "when": "The sender works on the web; the business representative confirms and pays the credits in the Cas ID app.",
+        "short": "Sender"
+      },
+      "roleLink": {
+        "title": "The employee gets the signing link by email",
+        "when": "Once the business has confirmed, the employee gets an email with the signing link. Signers who already have a Cas ID account are notified and sign in the Cas ID app instead, with no email.",
+        "short": "Open the signing link"
+      },
+      "roleNoCert": {
+        "title": "The employee has no certificate on VNeID",
+        "when": "Pressing \"Sign with VNeID\" on the link, KysoQR says there is no certificate.",
+        "short": "No certificate"
+      },
+      "roleHasCert": {
+        "title": "The employee has a certificate on VNeID",
+        "when": "The employee has an active certificate on VNeID.",
+        "short": "Certificate ready"
+      },
+      "roleDirectorVneid": {
+        "title": "The director signs with VNeID",
+        "when": "The director gets an email with the signing link once the employee has signed, then signs on the link with VNeID.",
+        "short": "Director signs with VNeID"
+      },
+      "roleDirectorCasid": {
+        "title": "The director signs with Cas ID",
+        "when": "By default the director signs personally in the Cas ID app, with no identity step.",
+        "short": "Director signs with Cas ID"
+      },
+      "roleCompany": {
+        "title": "The company signs with Cas ID",
+        "when": "The last signer: the business signs with its business certificate in the Cas ID app.",
+        "short": "Company signs"
+      },
+      "issues": {
+        "title": "When something goes wrong",
+        "when": "For all 3 templates. The sender handles them in the \"Workflow status\" popup.",
+        "short": "When something goes wrong"
+      }
     },
     "steps": {
-      "p1": {
-        "title": "Upload the PDF.",
-        "body": "Go to kysoqr.com and drop the PDF into the box."
+      "kUpload": {
+        "title": "Upload the PDF, choose \"Sign with Cas ID\"",
+        "body": "On the signing method screen, press \"Choose this\" on the first card."
       },
-      "p2": {
-        "title": "Choose \"Sign yourself with VNeID\".",
-        "body": "Click \"Choose this\" on the first card."
+      "kPlace": {
+        "none": {
+          "title": "Place the box, no signature type",
+          "body": "Click \"Add signature position\", then drag the box into place. Leave Signature type alone: press neither Personal nor Business."
+        },
+        "personalCccd": {
+          "title": "Place the box, pick \"Personal\" and enter the CCCD",
+          "body": "Click \"Add signature position\", then drag the box into place. Under Signature type, press \"Personal\", then enter the signer's CCCD in \"Citizen ID (CCCD)\"."
+        },
+        "personalEmpty": {
+          "title": "Place the box, pick \"Personal\", leave the CCCD empty",
+          "body": "Click \"Add signature position\", then drag the box into place. Under Signature type, press \"Personal\" and leave \"Citizen ID (CCCD)\" empty."
+        },
+        "businessCccd": {
+          "title": "Place the box, pick \"Business\" and enter the CCCD",
+          "body": "Click \"Add signature position\", then drag the box into place. Under Signature type, press \"Business\", enter the signer's CCCD and leave the tax code empty."
+        },
+        "businessCccdMst": {
+          "title": "Place the box, pick \"Business\", enter the CCCD and tax code",
+          "body": "Click \"Add signature position\", then drag the box into place. Under Signature type, press \"Business\", enter the signer's CCCD and the business's tax code (10 digits, optionally with a 3-digit branch suffix)."
+        },
+        "businessEmpty": {
+          "title": "Place the box, pick \"Business\", leave it empty",
+          "body": "Click \"Add signature position\", then drag the box into place. Under Signature type, press \"Business\" and leave both the CCCD and the tax code empty."
+        }
+      },
+      "kQr": {
+        "title": "Press \"Sign\" to show the QR code",
+        "body": "The page updates by itself once the signer is done. Closed the popup? Press \"Show QR code again\"."
+      },
+      "kScan": {
+        "title": "The signer scans the QR code with the Cas ID app",
+        "body": "Open Cas ID, choose Scan QR and fit the code in the frame. Not the regular camera."
+      },
+      "kNotify": {
+        "title": "The signer opens the notification in the Cas ID app",
+        "body": "A \"Document signing request\" notification appears on the phone. Not there? Open \"Signing requests\" → \"Signing list\". If they are next to you, scanning the QR code on your screen works too."
+      },
+      "kTap": {
+        "title": "Tap \"Tap to sign\" on the signature box",
+        "body": "The document opens in the Cas ID app; the box to sign shows a \"Tap to sign\" button."
+      },
+      "kIdentity": {
+        "title": "Pick the identity to sign with",
+        "body": "The signer picks Personal, or one of the businesses they are verified for in Cas ID."
+      },
+      "kPickBusiness": {
+        "title": "Pick the business that signs",
+        "body": "The signer picks one of the businesses they are verified for. They cannot switch to signing personally."
+      },
+      "kFixedBusiness": {
+        "title": "No business to pick",
+        "body": "The app signs as the business with the tax code you entered. The signer needs a certificate of that very business."
+      },
+      "kSignature": {
+        "title": "Pick the handwritten signature, tap \"Sign\"",
+        "body": "Tap \"Use this signature\" to reuse the previous one, or \"Create another\"."
+      },
+      "kCertPin": {
+        "title": "Pick the certificate, enter the PIN",
+        "body": "Pick a certificate from the list, enter your Cas ID PIN and tap \"Confirm\"."
+      },
+      "kSeal": {
+        "title": "Pick the seal image, tap \"Sign\"",
+        "body": "Tap \"Use this signature\" to reuse the seal used before, or \"Create another\"."
+      },
+      "kBizCertPin": {
+        "title": "Pick the business's certificate, enter the PIN",
+        "body": "In \"Choose a CA certificate\", pick the certificate in the business's name, enter your Cas ID PIN and tap \"Confirm\"."
+      },
+      "kWait": {
+        "title": "Wait for the app to finish",
+        "body": "Keep the app open while it shows \"Processing\". It then shows \"Signed\"."
+      },
+      "kDownload": {
+        "title": "Download the signed PDF",
+        "body": "Back in the browser, click \"Download signed PDF\". Download it right away: the file is deleted after 24 hours."
       },
       "p3": {
-        "title": "Place the signature box.",
+        "title": "Place the signature box",
         "body": "Click \"Add signature position\", then drag the box where you sign."
       },
       "p4": {
-        "title": "Enter the CCCD, click \"Sign with VNeID\".",
+        "title": "Enter the CCCD, click \"Sign with VNeID\"",
         "body": "If you already bought credits, paste your credit code in the field below."
       },
       "p5": {
-        "title": "Buy credits",
-        "body": "(only if this CCCD has none). Pick a 3 / 5 / 10 credit pack, valid 90 days, then click \"Create payment code\"."
+        "title": "Pick a credit pack",
+        "body": "Pick a 3 / 5 / 10 credit pack (valid 90 days), then press \"Create payment code\"."
       },
       "p6": {
-        "title": "Scan the code with your banking app.",
-        "body": "Open your banking app → Scan QR → confirm the transfer. The code expires after 15 minutes. The page notices the payment by itself."
+        "title": "Scan the code with your banking app",
+        "body": "The code expires after 15 minutes. The page picks up the payment by itself.",
+        "list": [
+          "Open your banking app and choose scan QR",
+          "Scan the code on screen and confirm the transfer"
+        ]
       },
       "p7": {
-        "title": "Save your credit code.",
-        "body": "Click \"Download .txt\", tick the saved box, then \"Continue signing\". Keep this code private: you need it to use the remaining credits."
+        "title": "Save the credit token",
+        "body": "Keep it private: you need it to use the remaining credits.",
+        "list": [
+          "Press \"Download .txt\" to save the token",
+          "Tick the box confirming you saved it",
+          "Press \"Continue signing\""
+        ]
       },
       "p8": {
-        "title": "Pick a certificate.",
+        "title": "Pick a certificate",
         "body": "Choose a valid certificate, then click \"Send signing request\"."
       },
       "p9": {
-        "title": "Confirm in VNeID within 5 minutes.",
+        "title": "Confirm in VNeID within 5 minutes",
         "body": "Keep this page open and pick up your phone."
       },
       "p10": {
-        "title": "In the VNeID app:",
-        "body": "Notifications → the signing request → tick \"I have read and understood\" → Confirm sharing."
+        "title": "Confirm in the VNeID app",
+        "body": "",
+        "list": [
+          "Open \"Notifications\", choose \"Confirm signing request\"",
+          "Tick \"I have read and understood\"",
+          "Press \"Confirm sharing\""
+        ]
       },
       "p11": {
-        "title": "Download the signed PDF.",
+        "title": "Download the signed PDF",
         "body": "Back in the browser, click \"Download signed PDF\". Download it right away: the file is deleted after 24 hours."
       },
       "n1": {
-        "title": "Open VNeID → Other services → Digital signature certificate → Register.",
-        "body": "Pick an issuer; many offer 12 months free."
+        "title": "Register a certificate on VNeID",
+        "body": "",
+        "list": [
+          "Open VNeID, go to \"Other services\" → \"Digital signature certificates\"",
+          "Press \"Register\"",
+          "Pick an issuer (many are free for 12 months)"
+        ]
       },
       "n2": {
-        "title": "Confirm, enter your passcode, then \"Activate now\".",
-        "body": "When the status shows \"Active\", it is ready."
-      },
-      "n3": {
-        "title": "Back in KysoQR, click \"Check again\".",
-        "body": "The button unlocks 5 minutes after the first lookup. Your new certificate appears; continue from step 8 of Sign yourself."
-      },
-      "b1": {
-        "title": "Upload the PDF, choose \"Send for signing via VNeID\".",
-        "body": ""
+        "title": "Confirm and activate",
+        "body": "",
+        "list": [
+          "Confirm the details and enter your VNeID passcode",
+          "Press \"Activate now\"",
+          "Wait for the status to say \"Active\""
+        ]
       },
       "b2": {
-        "title": "Pick a workflow template,",
-        "body": "for example Employee - Director - Company."
+        "title": "Pick a workflow template",
+        "body": "The template sets who signs and in what order, e.g. Employee - Director - Company."
       },
       "b3": {
-        "title": "For each signer:",
-        "body": "enter the CCCD and email, click the \"+\" button next to their name, then drag the box into place."
+        "title": "Fill in each signer",
+        "body": "The coloured box under the name says where that person is notified and signs. Press \"See an example\" for the whole flow.",
+        "list": [
+          "Press the logo next to the name to pick the method: VNeID or Cas ID",
+          "Enter the CCCD; for VNeID add an email too",
+          "Press \"+\" next to the name and drag the box into place"
+        ]
       },
       "b4": {
-        "title": "Company: only place its box,",
-        "body": "then click \"Submit for signing\"."
+        "title": "Place the company box, press \"Submit for signing\"",
+        "body": "Press \"+\" next to Company and drag the box to where the seal goes."
       },
       "b5": {
-        "title": "A QR code appears.",
-        "body": "Scan it with the Cas ID app, not the regular camera. It expires after 3 minutes."
+        "title": "Scan the confirmation QR code with the Cas ID app",
+        "body": "Not with the regular camera. The code expires after 3 minutes."
       },
       "b6": {
-        "title": "Scan → pick the business → Confirm → enter your PIN.",
-        "body": "Out of credits? Tap \"+ Buy more\"."
+        "title": "Confirm in the Cas ID app",
+        "body": "Out of workflow credits? Tap \"Mua thêm lượt\" (buy more).",
+        "list": [
+          "Pick the business that submits",
+          "Tap \"Confirm\"",
+          "Enter your Cas ID PIN"
+        ]
       },
       "b7": {
-        "title": "Follow progress on the web.",
-        "body": "The first signer gets the email at once. If someone cannot find it, click \"Send a new link\"."
+        "title": "Follow progress on the web",
+        "body": "The first signer is notified at once, by email or in the Cas ID app depending on their method. If a VNeID signer cannot find the email, click \"Send a new link\"."
       },
       "b8": {
-        "title": "Enter your own CCCD to open the document.",
-        "body": "Three wrong tries lock the link."
-      },
-      "b9": {
-        "title": "Read, tick the agreement, click \"Sign with VNeID\".",
-        "body": "Then pick a certificate and confirm in VNeID as in steps 8–10 of Sign yourself. Signers pay nothing."
+        "title": "Enter your CCCD to open the document",
+        "body": "After 3 wrong tries the link locks; the sender can unlock it."
       },
       "b10": {
-        "title": "Your part is done.",
-        "body": "The link moves on to the next signer automatically."
-      },
-      "b11": {
-        "title": "Open the \"Document signing request\" notification",
-        "body": "(or Signing requests → Signing list). Tap \"Tap to sign\" → \"Sign\" → pick the business certificate → wait for \"Signed\"."
+        "title": "Your part is done",
+        "body": "The document moves on to the next signer by itself."
       },
       "b12": {
-        "title": "Download the final PDF on the web.",
-        "body": "Once everyone has signed, click \"Download signed PDF\"."
+        "title": "Download the final PDF on the web",
+        "body": "Once everyone has signed, the sender clicks \"Download signed PDF\"."
+      },
+      "n3": {
+        "title": "Back in KysoQR, press \"Check again\"",
+        "body": "The button unlocks 5 minutes after the first lookup. Once the certificate shows up, continue with the steps below."
+      },
+      "vChoose": {
+        "title": "Upload the PDF, choose \"Sign yourself with VNeID\"",
+        "body": "On the signing method screen, press \"Choose this\" on the second card."
+      },
+      "vAfterPay": {
+        "title": "KysoQR checks your certificate",
+        "body": "With an active certificate, the certificate list appears: continue with the steps below. With none, or one not activated, KysoQR shows a guide on screen; follow it, then press \"Check again\"."
+      },
+      "vNoCertPopup": {
+        "title": "KysoQR says there is no certificate",
+        "body": "The credits you bought and the document are kept. Registering on VNeID takes about 3–5 minutes, then come back to sign."
+      },
+      "vNotActPopup": {
+        "title": "KysoQR says a certificate is not activated",
+        "body": "An activation guide opens; use the arrows to go through the steps."
+      },
+      "vActivate": {
+        "title": "Activate the certificate on VNeID",
+        "body": "",
+        "list": [
+          "Open VNeID, go to \"Other services\" → \"Digital signature certificates\" → \"Registered certificates\"",
+          "Pick the one \"Pending activation\"",
+          "Tick \"I have read and understood…\", press \"Confirm\"",
+          "Press \"Activate now\""
+        ]
+      },
+      "vTimeout": {
+        "title": "Not confirmed within 5 minutes",
+        "body": "Press \"Send again\" (the button says whether it is free or costs another credit), then confirm in VNeID again."
+      },
+      "bChoose": {
+        "title": "Upload the PDF, choose \"Send for signing via VNeID\"",
+        "body": "On the signing method screen, press \"Choose this\" on the third card."
+      },
+      "bSubmit": {
+        "title": "Click \"Submit for signing\"",
+        "body": ""
+      },
+      "bDirector": {
+        "title": "Pick how the director signs",
+        "body": "",
+        "list": [
+          "Press the logo next to the director",
+          "Cas ID (default): CCCD only. VNeID: CCCD and email",
+          "Press \"+\" and drag the box into place"
+        ]
+      },
+      "bEmail": {
+        "title": "Open the signing email and click the link",
+        "body": "The link opens a page asking for the CCCD."
+      },
+      "bRead": {
+        "title": "Read the document",
+        "body": "See its content, the sender and the signing deadline on the right."
+      },
+      "b9": {
+        "title": "Tick the agreement, click \"Sign with VNeID\"",
+        "body": "Signers pay nothing."
+      },
+      "bNoCertLink": {
+        "title": "Press \"Sign with VNeID\": KysoQR says there is no certificate",
+        "body": "After you tick the agreement and press the button, the right panel shows the 5 registration steps on VNeID."
+      },
+      "bGuideLink": {
+        "title": "Press \"Step-by-step guide\"",
+        "body": "Screenshots of each step in VNeID appear."
+      },
+      "bRecheckLink": {
+        "title": "Back on the link, press \"Check again\"",
+        "body": "The button unlocks after 5 minutes. Once the certificate shows up, continue with the steps below."
+      },
+      "bPickConfirm": {
+        "title": "Pick the certificate, confirm in VNeID within 5 minutes",
+        "body": "",
+        "list": [
+          "On the link, pick a valid certificate",
+          "In the VNeID app, open \"Notifications\" → \"Confirm signing request\"",
+          "Tick \"I have read and understood\", press \"Confirm sharing\""
+        ]
+      },
+      "bReject": {
+        "title": "Do not agree to sign",
+        "body": "Press \"Decline to sign\" and add a reason if you like. The workflow stops, later signers can no longer sign and the sender gets an email. This cannot be undone."
+      },
+      "bDirNotify": {
+        "title": "Open the \"Document signing request\" notification in Cas ID",
+        "body": "The director is notified once the employee has signed. Not there? Open \"Signing requests\" → \"Signing list\". No email or link."
+      },
+      "b11": {
+        "title": "Open the \"Document signing request\" notification in Cas ID",
+        "body": "The company representative is notified once the previous signer is done. Not there? Open \"Signing requests\" → \"Signing list\"."
+      },
+      "iNoEmail": {
+        "title": "A signer cannot find the email",
+        "body": "Click \"Send a new link\" on their step."
+      },
+      "iLocked": {
+        "title": "The link is locked after 3 wrong CCCDs",
+        "body": "Click \"Unlock\", or \"Send a new link\"."
+      },
+      "iExpired": {
+        "title": "The link has expired",
+        "body": "Click \"Send a new link\"."
+      },
+      "iRejected": {
+        "title": "A signer refused",
+        "body": "The workflow stops and you get an email. Fix the document if needed, then click \"Submit again from the start\"."
+      },
+      "iCancel": {
+        "title": "Want to stop halfway",
+        "body": "Click \"Cancel request\". Signers who have not signed yet can no longer sign."
+      },
+      "iQrExpired": {
+        "title": "The confirmation QR code expired (after 3 minutes)",
+        "body": "Click \"Refresh QR code\"."
+      },
+      "iNoCredit": {
+        "title": "The business is out of workflow credits",
+        "body": "When scanning in Cas ID, tap \"Mua thêm lượt\" (buy more). Each VNeID signer uses 1 credit."
+      },
+      "bNotActLink": {
+        "title": "KysoQR says the certificate is not activated",
+        "body": "",
+        "list": [
+          "Open VNeID, go to \"Other services\" → \"Digital signature certificates\" → \"Registered certificates\"",
+          "Pick the one \"Pending activation\"",
+          "Tick \"I have read and understood…\", press \"Confirm\"",
+          "Press \"Activate now\"",
+          "Back on the link, press \"Check again\""
+        ]
+      },
+      "bDirNoCert": {
+        "title": "The director has no certificate on VNeID",
+        "body": "Pressing \"Sign with VNeID\", the link shows the registration guide.",
+        "list": [
+          "Open VNeID, go to \"Other services\" → \"Digital signature certificates\", press \"Register\"",
+          "Pick an issuer, confirm, press \"Activate now\"",
+          "Back on the link, press \"Check again\" and sign"
+        ]
       }
     },
     "termsHead": {
@@ -349,11 +773,11 @@
       },
       "codes": {
         "term": "Passcode / PIN",
-        "meaning": "The passcode opens VNeID. The VNeID signature PIN is asked only when needed. The Cas ID PIN confirms a business workflow. Never share them."
+        "meaning": "The passcode opens VNeID. The VNeID signature PIN is asked only when needed. The Cas ID PIN confirms signing with Cas ID and business workflows. Never share them."
       },
       "qr": {
         "term": "What scans the QR",
-        "meaning": "Payment code: your banking app. Workflow and review codes: the Cas ID app. Signing with VNeID: nothing to scan."
+        "meaning": "Payment code: your banking app. Cas ID signing, workflow and review codes: the Cas ID app. Signing with VNeID: nothing to scan."
       },
       "verify": {
         "term": "Verify a document",
@@ -389,6 +813,55 @@
         "issue": "Workflow QR expired",
         "fix": "Click Refresh QR code."
       }
+    },
+    "termsTitle": "Terms",
+    "errorsTitle": "Common problems",
+    "issuesHead": {
+      "issue": "Situation",
+      "fix": "What to do"
+    },
+    "appliesTo": "When:",
+    "note": {
+      "tip": "Tip",
+      "warn": "Note"
+    },
+    "choose": {
+      "intro": "Upload a PDF on the home page and KysoQR asks how you want to sign. The table below helps you pick, then read that part.",
+      "imageAlt": "The signing method screen",
+      "aspect": "",
+      "go": "See part {{num}}",
+      "rows": {
+        "who": {
+          "label": "Best when",
+          "casid": "The signer already has a certificate in the Cas ID app, personal or business",
+          "vneid": "You sign your own document with VNeID",
+          "business": "A business sends a document to an employee, director and company to sign in turn"
+        },
+        "cost": {
+          "label": "Cost",
+          "casid": "No signing credits",
+          "vneid": "10,000 VND per signing, bought in packs",
+          "business": "The business pays 1 workflow credit per VNeID signer; signers pay nothing"
+        },
+        "needs": {
+          "label": "The signer needs",
+          "casid": "The Cas ID app and a certificate in it",
+          "vneid": "The VNeID app, a CCCD and an active certificate on VNeID",
+          "business": "Sender: the business's Cas ID app. Signers: VNeID or Cas ID, depending on the method"
+        },
+        "notify": {
+          "label": "The signer gets the request",
+          "casid": "By scanning the QR code on your screen, or as a Cas ID notification if you enter a CCCD",
+          "vneid": "Right in your browser, confirmed in the VNeID app",
+          "business": "An email with the signing link (VNeID), or a Cas ID notification"
+        }
+      }
+    },
+    "sharedLabel": "First, in every case",
+    "next": {
+      "nextCompany": "Once signed, the document moves on to the company.",
+      "nextDirector": "Once signed, the document moves on to the director.",
+      "nextCompanyAfterDirector": "Once signed, the document moves on to the company."
     }
   },
   "footer": {
@@ -951,19 +1424,27 @@
       "options": {
         "casid": {
           "title": "Sign with Cas ID",
-          "audiences": ["Individual", "Business"],
+          "audiences": [
+            "Individual",
+            "Business"
+          ],
           "desc": "Sign with a certificate bought on the Cas ID app. Scan the QR code and confirm the signature with Cas ID.",
           "fee": "Free"
         },
         "vneid": {
           "title": "Sign yourself with VNeID",
-          "audiences": ["Individual"],
+          "audiences": [
+            "Individual"
+          ],
           "desc": "For individuals who want to sign quickly with a certificate bought in the VNeID app. The signature is confirmed in VNeID.",
           "fee": "10.000đ per VNeID signing"
         },
         "business": {
           "title": "Send for signing via VNeID",
-          "audiences": ["Business", "Individual"],
+          "audiences": [
+            "Business",
+            "Individual"
+          ],
           "desc": "For businesses sending documents to employees to sign on VNeID. Employees confirm in VNeID, the business confirms with Cas ID.",
           "fee": "10.000đ per VNeID signing"
         }
