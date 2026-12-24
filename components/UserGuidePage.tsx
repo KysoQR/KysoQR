@@ -3,6 +3,7 @@
 import '@/lib/i18n/init';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { GUIDE_IMAGES, type GuideImage } from '@/lib/userGuideImages';
 import Header from './Header';
 import Footer from './Footer';
 
@@ -11,7 +12,7 @@ const IMG_DIR = '/userguide/';
 
 /** One numbered step: text from `steps.<key>.{title,body}`, then its screenshots.
  * A step with `note` is an "if…" aside: shown as a callout after the numbered steps. */
-type Step = { key: string; images: string[]; note?: 'tip' | 'warn' };
+type Step = { key: string; images: GuideImage[]; note?: 'tip' | 'warn' };
 /** A case the reader may be in: `cases.<key>.{title,when}`, then either its own
  * steps or sub-cases. `id` is the page anchor, so it is unique even when two
  * cases share a `key` (the same role in two workflow templates). */
@@ -51,7 +52,7 @@ const CHOICE_STEP: Record<Exclude<CasidChoice, null>, Step> = {
 
 function casidSteps(
   placeKey: string,
-  panel: string,
+  panel: GuideImage,
   notified: boolean,
   choice: CasidChoice
 ): Step[] {
@@ -275,9 +276,10 @@ const COMPANY_SIGN: Step[] = [
   DOWNLOAD_FINAL,
 ];
 
-/** The director on Cas ID: personal by default, so no identity step. */
-const DIRECTOR_CASID: Step[] = [
-  { key: 'bDirNotify', images: ['casid-ky-03.webp', 'casid-ky-04.webp'] },
+/** An employee or director on Cas ID: always signs as a person, so there is no
+ * identity step. Only the notification step differs. */
+const personalCasidSteps = (notifyKey: 'bEmpNotify' | 'bDirNotify'): Step[] => [
+  { key: notifyKey, images: ['casid-ky-03.webp', 'casid-ky-04.webp'] },
   { key: 'kTap', images: ['casid-personal-01.webp'] },
   ...CASID_APP_SIGN,
 ];
@@ -297,6 +299,12 @@ function templateCase(id: string, key: string, template: Template): Case {
     { id: `${id}-link`, key: 'roleLink', steps: LINK_OPEN },
     { id: `${id}-no-cert`, key: 'roleNoCert', steps: withFinal(LINK_NO_CERT), next },
     { id: `${id}-has-cert`, key: 'roleHasCert', steps: withFinal(LINK_SIGN), next },
+    {
+      id: `${id}-employee-casid`,
+      key: 'roleEmployeeCasid',
+      steps: withFinal(personalCasidSteps('bEmpNotify')),
+      next,
+    },
   ];
   if (template === 'employeeDirectorCompany') {
     children.push(
@@ -309,7 +317,7 @@ function templateCase(id: string, key: string, template: Template): Case {
       {
         id: `${id}-director-casid`,
         key: 'roleDirectorCasid',
-        steps: DIRECTOR_CASID,
+        steps: personalCasidSteps('bDirNotify'),
         next: 'nextCompanyAfterDirector',
       }
     );
@@ -526,8 +534,17 @@ function TocList({
 }
 
 /** One screenshot in a rounded frame; a click opens it full size. */
-function Shot({ file, alt, onOpen }: { file: string; alt: string; onOpen: (src: string) => void }) {
+function Shot({
+  file,
+  alt,
+  onOpen,
+}: {
+  file: GuideImage;
+  alt: string;
+  onOpen: (src: string) => void;
+}) {
   const { t } = useTranslation();
+  const [width, height] = GUIDE_IMAGES[file];
   const phone = isPhone(file);
   const panel = isPanel(file);
   return (
@@ -543,6 +560,8 @@ function Shot({ file, alt, onOpen }: { file: string; alt: string; onOpen: (src: 
       <img
         src={IMG_DIR + file}
         alt={alt}
+        width={width}
+        height={height}
         loading="lazy"
         className={`block h-auto w-full border border-slate-200 ${phone ? 'rounded-xl' : 'rounded-lg'}`}
       />

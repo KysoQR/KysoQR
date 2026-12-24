@@ -198,7 +198,7 @@
     "link": "User guide",
     "hint": "Not sure how to sign?",
     "title": "User guide",
-    "lead": "Sign a PDF right in your browser and confirm on your phone. No account needed. Every step below has a screenshot; click it to enlarge.",
+    "lead": "Sign a PDF right in your browser and confirm on your phone. No account needed. Most steps below have a screenshot; click one to enlarge it.",
     "tocLabel": "Contents",
     "toc": {
       "prepare": "What you need",
@@ -210,7 +210,7 @@
     "prepare": {
       "pdf": "The PDF to sign, up to 10 MB.",
       "vneid": "The VNeID app (App Store or Google Play) and the signer's 12-digit citizen ID (CCCD).",
-      "casid": "The Cas ID app, if you sign with Cas ID (individuals, directors) or are a business sending a document for signing."
+      "casid": "The Cas ID app, if you sign with Cas ID (individuals, employees, directors) or are a business sending a document for signing."
     },
     "sections": {
       "casid": {
@@ -346,29 +346,29 @@
       },
       "tplEmployee": {
         "title": "Employee only",
-        "when": "Template \"Employee signs\": one employee signs with VNeID.",
+        "when": "Template \"Employee signs\": one employee signs with VNeID (default) or Cas ID.",
         "short": "Employee",
         "cells": {
-          "order": "Employee (VNeID)",
-          "credits": "1 credit"
+          "order": "Employee (VNeID or Cas ID)",
+          "credits": "1 credit if VNeID is picked, 0 if Cas ID is"
         }
       },
       "tplEmployeeCompany": {
         "title": "Employee - Company",
-        "when": "The employee signs with VNeID first, the company signs last with Cas ID.",
+        "when": "The employee signs first with VNeID (default) or Cas ID, the company signs last with Cas ID.",
         "short": "Employee → Company",
         "cells": {
-          "order": "Employee (VNeID) → Company (Cas ID)",
-          "credits": "1 credit"
+          "order": "Employee (VNeID or Cas ID) → Company (Cas ID)",
+          "credits": "1 credit if VNeID is picked, 0 if Cas ID is"
         }
       },
       "tplEmployeeDirectorCompany": {
         "title": "Employee - Director - Company",
-        "when": "The employee signs with VNeID, the director with Cas ID (default) or VNeID, the company last with Cas ID.",
+        "when": "The employee signs with VNeID (default) or Cas ID, the director with Cas ID (default) or VNeID, the company last with Cas ID.",
         "short": "Employee → Director → Company",
         "cells": {
-          "order": "Employee (VNeID) → Director (Cas ID or VNeID) → Company (Cas ID)",
-          "credits": "1 credit, or 2 if the director signs with VNeID"
+          "order": "Employee (VNeID or Cas ID) → Director (Cas ID or VNeID) → Company (Cas ID)",
+          "credits": "1 credit per signer set to VNeID: 1 by default, 2 at most"
         }
       },
       "roleSender": {
@@ -378,7 +378,7 @@
       },
       "roleLink": {
         "title": "The employee gets the signing link by email",
-        "when": "Once the business has confirmed, the employee gets an email with the signing link. Signers who already have a Cas ID account are notified and sign in the Cas ID app instead, with no email.",
+        "when": "The employee signs with VNeID (default). Once the business has confirmed, the employee gets an email with the signing link. Signers who already have a Cas ID account are notified and sign in the Cas ID app instead, with no email.",
         "short": "Open the signing link"
       },
       "roleNoCert": {
@@ -390,6 +390,11 @@
         "title": "The employee has a certificate on VNeID",
         "when": "The employee has an active certificate on VNeID.",
         "short": "Certificate ready"
+      },
+      "roleEmployeeCasid": {
+        "title": "The employee signs with Cas ID",
+        "when": "The sender picked Cas ID for the employee, or the employee already has a Cas ID account. The employee signs personally in the Cas ID app, with no email or link.",
+        "short": "Employee signs with Cas ID"
       },
       "roleDirectorVneid": {
         "title": "The director signs with VNeID",
@@ -697,6 +702,10 @@
         "title": "Do not agree to sign",
         "body": "Press \"Decline to sign\" and add a reason if you like. The workflow stops, later signers can no longer sign and the sender gets an email. This cannot be undone."
       },
+      "bEmpNotify": {
+        "title": "Open the \"Document signing request\" notification in Cas ID",
+        "body": "The employee is notified once the business has confirmed. Not there? Open \"Signing requests\" → \"Signing list\". No email or link."
+      },
       "bDirNotify": {
         "title": "Open the \"Document signing request\" notification in Cas ID",
         "body": "The director is notified once the employee has signed. Not there? Open \"Signing requests\" → \"Signing list\". No email or link."
@@ -828,7 +837,6 @@
     "choose": {
       "intro": "Upload a PDF on the home page and KysoQR asks how you want to sign. The table below helps you pick, then read that part.",
       "imageAlt": "The signing method screen",
-      "aspect": "",
       "go": "See part {{num}}",
       "rows": {
         "who": {

@@ -197,7 +197,7 @@
     "link": "Hướng dẫn sử dụng",
     "hint": "Chưa rõ cách ký?",
     "title": "Hướng dẫn sử dụng",
-    "lead": "Ký PDF ngay trên trình duyệt, xác nhận trên điện thoại. Không cần tài khoản. Mỗi bước dưới đây có ảnh minh hoạ, bấm vào ảnh để phóng to.",
+    "lead": "Ký PDF ngay trên trình duyệt, xác nhận trên điện thoại. Không cần tài khoản. Hầu hết các bước dưới đây có ảnh minh hoạ, bấm vào ảnh để phóng to.",
     "tocLabel": "Mục lục",
     "toc": {
       "prepare": "Cần chuẩn bị",
@@ -209,7 +209,7 @@
     "prepare": {
       "pdf": "Tệp PDF cần ký, tối đa 10 MB.",
       "vneid": "App VNeID (tải trên App Store hoặc CH Play) và số CCCD 12 số của người ký.",
-      "casid": "App Cas ID nếu ký qua Cas ID (cá nhân, giám đốc) hoặc là doanh nghiệp trình ký."
+      "casid": "App Cas ID nếu ký qua Cas ID (cá nhân, nhân viên, giám đốc) hoặc là doanh nghiệp trình ký."
     },
     "sections": {
       "casid": {
@@ -345,29 +345,29 @@
       },
       "tplEmployee": {
         "title": "Chỉ nhân viên ký",
-        "when": "Mẫu \"Nhân viên ký\": một nhân viên ký bằng VNeID.",
+        "when": "Mẫu \"Nhân viên ký\": một nhân viên ký bằng VNeID (mặc định) hoặc Cas ID.",
         "short": "Nhân viên",
         "cells": {
-          "order": "Nhân viên (VNeID)",
-          "credits": "1 lượt"
+          "order": "Nhân viên (VNeID hoặc Cas ID)",
+          "credits": "1 lượt nếu chọn VNeID, 0 lượt nếu chọn Cas ID"
         }
       },
       "tplEmployeeCompany": {
         "title": "Nhân viên ký - Công ty ký",
-        "when": "Nhân viên ký bằng VNeID trước, công ty ký sau cùng bằng Cas ID.",
+        "when": "Nhân viên ký trước bằng VNeID (mặc định) hoặc Cas ID, công ty ký sau cùng bằng Cas ID.",
         "short": "Nhân viên → Công ty",
         "cells": {
-          "order": "Nhân viên (VNeID) → Công ty (Cas ID)",
-          "credits": "1 lượt"
+          "order": "Nhân viên (VNeID hoặc Cas ID) → Công ty (Cas ID)",
+          "credits": "1 lượt nếu chọn VNeID, 0 lượt nếu chọn Cas ID"
         }
       },
       "tplEmployeeDirectorCompany": {
         "title": "Nhân viên ký - Giám đốc ký - Công ty ký",
-        "when": "Nhân viên ký bằng VNeID, giám đốc ký bằng Cas ID (mặc định) hoặc VNeID, công ty ký sau cùng bằng Cas ID.",
+        "when": "Nhân viên ký bằng VNeID (mặc định) hoặc Cas ID, giám đốc ký bằng Cas ID (mặc định) hoặc VNeID, công ty ký sau cùng bằng Cas ID.",
         "short": "Nhân viên → Giám đốc → Công ty",
         "cells": {
-          "order": "Nhân viên (VNeID) → Giám đốc (Cas ID hoặc VNeID) → Công ty (Cas ID)",
-          "credits": "1 lượt, hoặc 2 lượt nếu Giám đốc ký bằng VNeID"
+          "order": "Nhân viên (VNeID hoặc Cas ID) → Giám đốc (Cas ID hoặc VNeID) → Công ty (Cas ID)",
+          "credits": "1 lượt cho mỗi người chọn VNeID: mặc định 1, tối đa 2"
         }
       },
       "roleSender": {
@@ -377,7 +377,7 @@
       },
       "roleLink": {
         "title": "Nhân viên nhận link ký qua email",
-        "when": "Sau khi doanh nghiệp xác nhận, nhân viên nhận email có link ký. Người đã có tài khoản Cas ID thì nhận thông báo và ký trong app Cas ID, không có email.",
+        "when": "Nhân viên ký bằng VNeID (mặc định). Sau khi doanh nghiệp xác nhận, nhân viên nhận email có link ký. Người đã có tài khoản Cas ID thì nhận thông báo và ký trong app Cas ID, không có email.",
         "short": "Mở link ký"
       },
       "roleNoCert": {
@@ -389,6 +389,11 @@
         "title": "Nhân viên đã đăng ký chứng thư số trên VNeID",
         "when": "Nhân viên có chứng thư số đang hoạt động trên VNeID.",
         "short": "Đã có chứng thư số"
+      },
+      "roleEmployeeCasid": {
+        "title": "Nhân viên ký qua Cas ID",
+        "when": "Người trình ký chọn Cas ID cho nhân viên, hoặc nhân viên đã có tài khoản Cas ID. Nhân viên ký cá nhân trên app Cas ID, không có email hay link.",
+        "short": "Nhân viên ký bằng Cas ID"
       },
       "roleDirectorVneid": {
         "title": "Giám đốc ký qua VNeID",
@@ -696,6 +701,10 @@
         "title": "Không đồng ý ký",
         "body": "Bấm \"Từ chối ký\", nhập lý do nếu muốn. Quy trình dừng, người ký sau không ký được nữa và bên gửi nhận email báo. Không hoàn tác được."
       },
+      "bEmpNotify": {
+        "title": "Mở thông báo \"Yêu cầu ký tài liệu\" trong app Cas ID",
+        "body": "Nhân viên nhận thông báo sau khi doanh nghiệp xác nhận trình ký. Không thấy thì vào \"Yêu cầu ký số\" → \"Danh sách ký số\". Không có email hay link."
+      },
       "bDirNotify": {
         "title": "Mở thông báo \"Yêu cầu ký tài liệu\" trong app Cas ID",
         "body": "Giám đốc nhận thông báo sau khi nhân viên ký xong. Không thấy thì vào \"Yêu cầu ký số\" → \"Danh sách ký số\". Không có email hay link."
@@ -827,7 +836,6 @@
     "choose": {
       "intro": "Tải PDF lên ở trang chủ, KysoQR hỏi bạn muốn ký theo cách nào. Bảng dưới giúp chọn đúng cách, rồi đọc phần tương ứng.",
       "imageAlt": "Màn hình chọn cách ký",
-      "aspect": "",
       "go": "Xem phần {{num}}",
       "rows": {
         "who": {
