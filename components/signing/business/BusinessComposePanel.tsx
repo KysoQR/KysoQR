@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import { ButtonSpinner } from '@/components/signing/Spinners';
 import { cccdDigits, formatCccd } from '@/lib/vneid/client';
+import { BusinessFlowExampleDialog } from './BusinessFlowExampleDialog';
 import { SignerMethodLogo } from './SignerMethodLogo';
 import {
   CHOOSABLE_METHODS,
@@ -26,7 +27,7 @@ import type { WorkflowStepMethod } from '@/lib/cas/CasProvider';
  * Business workflow via VNeID -- the compose pane: pick one of the fixed
  * templates, order the signers (drag, or the arrow buttons), give each
  * VNeID signer a CCCD (citizen ID) + the email CAS sends the signing link
- * to, place each signer's boxes ("+ Box" -- in that signer's color on the
+ * to, place each signer's boxes ("+" -- in that signer's color on the
  * PDF), then submit. The business itself (Cas ID) needs no input: it
  * confirms by QR after the workflow is submitted.
  */
@@ -56,6 +57,7 @@ export function BusinessComposePanel({
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
   const [attempted, setAttempted] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [showExample, setShowExample] = useState(false);
 
   const issues = useMemo(() => composeIssues(draft, fields), [draft, fields]);
   const ready = [...issues.values()].every((list) => list.length === 0);
@@ -114,9 +116,23 @@ export function BusinessComposePanel({
       </label>
 
       <div>
-        <p className="text-xs font-semibold text-text-main">{t('business.compose.signersTitle')}</p>
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-xs font-semibold text-text-main">
+            {t('business.compose.signersTitle')}
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowExample(true)}
+            className="shrink-0 text-xs font-semibold text-primary-strong underline-offset-2 hover:underline"
+          >
+            {t('business.flowExample.link')}
+          </button>
+        </div>
         <p className="mt-0.5 text-[11px] text-text-muted">{t('business.compose.reorderHint')}</p>
       </div>
+      {showExample && (
+        <BusinessFlowExampleDialog signers={draft.signers} onClose={() => setShowExample(false)} />
+      )}
 
       <ol className="flex flex-col gap-2" aria-label={t('business.compose.signersTitle')}>
         {draft.signers.map((signer, index) => {
@@ -195,8 +211,9 @@ export function BusinessComposePanel({
                   onClick={() => onAddField(signer.id)}
                   disabled={submitting}
                   aria-label={t('business.compose.addFieldAria', { role })}
+                  title={t('business.compose.addFieldAria', { role })}
                   // Filled while this signer has no box yet: the next thing to press.
-                  className={`inline-flex shrink-0 items-center gap-0.5 rounded-full border px-2 py-1 text-[11px] font-semibold shadow-sm transition disabled:opacity-50 ${
+                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border shadow-sm transition disabled:opacity-50 ${
                     noField ? 'text-white hover:opacity-90' : 'hover:bg-gray-50'
                   }`}
                   style={
@@ -205,10 +222,28 @@ export function BusinessComposePanel({
                       : { borderColor: color, color }
                   }
                 >
-                  <Icon icon="lucide:plus" className="h-3 w-3" />
-                  {t('business.compose.addField')}
+                  {/* pointer-events-none: leaving an input re-renders the panel, which
+                      replaces the icon's paths mid-click -- pressed on one of them,
+                      the button would never get its click. */}
+                  <Icon
+                    icon="lucide:plus"
+                    aria-hidden="true"
+                    className="pointer-events-none h-4 w-4"
+                  />
                 </button>
               </div>
+
+              {/* Where this signer hears about the request and confirms it:
+                  follows the method, so it changes with the picker. */}
+              <p
+                className="ml-8 mt-1.5 rounded-md px-2 py-1 text-xs leading-snug text-text-main"
+                style={{ backgroundColor: `${color}14` }}
+              >
+                <Trans
+                  i18nKey={`business.compose.channelHint.${signer.method}`}
+                  components={{ b: <strong className="font-semibold" style={{ color }} /> }}
+                />
+              </p>
 
               {needsCccd(signer) && (
                 <div className="mt-2 flex flex-col gap-1.5 pl-8">
@@ -261,15 +296,11 @@ export function BusinessComposePanel({
                   needs a box. A hint at first, an error once submit was pressed. */}
               {noField && (
                 <p
-                  className={`mt-1.5 flex items-start gap-1 pl-8 text-[11px] ${
+                  className={`mt-1.5 pl-8 text-[11px] leading-snug ${
                     attempted ? 'text-error-text' : 'text-amber-700'
                   }`}
                 >
-                  <Icon
-                    icon={attempted ? 'lucide:circle-alert' : 'lucide:mouse-pointer-click'}
-                    className="mt-px h-3.5 w-3.5 shrink-0"
-                  />
-                  <span>{t('business.issues.noField')}</span>
+                  {t('business.issues.noField')}
                 </p>
               )}
             </li>

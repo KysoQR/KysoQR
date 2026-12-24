@@ -106,21 +106,21 @@
   },
   "verifyPage": {
     "title": "Xác minh tài liệu ký",
-    "lead": "Hai cách kiểm tra một tệp đã ký: tra phiên Ký số QR bằng mã in trên tài liệu, hoặc tải PDF lên để kiểm tra chữ ký theo chuỗi chứng thư tới Root CA quốc gia.",
+    "lead": "Hai cách kiểm tra một tệp đã ký: tra phiên Ký số QR bằng mã in trên tài liệu, hoặc tải PDF lên để kiểm tra chữ ký theo chuỗi chứng thư tới Root CA Việt Nam.",
     "session": {
       "kicker": "Ký số QR",
       "description": "Dùng cho tài liệu đã ký bằng Ký số QR. Nhập mã phiên ký in trên tệp để xem ai đã ký, lúc nào, và trên thiết bị nào."
     },
     "chain": {
       "kicker": "Chuỗi chứng thư",
-      "title": "Xác minh theo Root CA quốc gia",
-      "description": "Dùng cho mọi PDF đã ký bằng chứng thư số hợp lệ, kể cả USB Token, HSM hay SIM PKI. Tải tệp lên để kiểm tra chữ ký và tra ngược chuỗi chứng thư tới Root CA của Việt Nam.",
+      "title": "Xác minh theo Root CA Việt Nam",
+      "description": "Dùng cho mọi PDF đã ký bằng chứng thư số hợp lệ, kể cả USB Token, HSM hay SIM PKI. Tải tệp lên để kiểm tra chữ ký và tra ngược chuỗi chứng thư tới Root CA Việt Nam.",
       "dropzoneTitle": "Kéo thả PDF đã ký vào đây",
       "dropzoneSubtitle": "hoặc chọn tệp từ máy của bạn để xác minh"
     },
     "explain": {
       "eyebrow": "Cách chữ ký số được kiểm tra",
-      "title": "Tra ngược chuỗi chứng thư tới Root CA quốc gia",
+      "title": "Tra ngược chuỗi chứng thư tới Root CA Việt Nam",
       "intro": "Chữ ký số trên PDF không phải là hình ảnh chữ ký. Đó là chứng thư số của người ký, gắn với nội dung tệp bằng mật mã. Để biết chữ ký có đáng tin hay không, hệ thống tra ngược chuỗi chứng thư cho tới chứng thư gốc do Nhà nước công nhận.",
       "steps": {
         "read": {
@@ -140,8 +140,8 @@
           "description": "Chứng thư người ký do một tổ chức chứng thực (CA) cấp. CA đó có thể do CA cấp cao hơn cấp. Chuỗi đi từ chứng thư người ký, qua các CA trung gian, tới chứng thư gốc."
         },
         "root": {
-          "title": "Khớp Root CA quốc gia",
-          "description": "Chuỗi chỉ được tin cậy khi chứng thư gốc đúng là Root CA Việt Nam do NEAC công bố tại rootca.gov.vn (Bộ Thông tin và Truyền thông). KysoQR dùng bản SHA-256 thế hệ G2 và G3. Trùng tên nhà cung cấp là chưa đủ: từng mắt xích phải được chứng thư phía trên ký đúng bằng khóa của chứng thư đó."
+          "title": "Khớp Root CA Việt Nam",
+          "description": "Chuỗi chỉ được tin cậy khi chứng thư gốc đúng là Root CA Việt Nam: Root CA quốc gia do NEAC công bố tại rootca.gov.vn (chữ ký số công cộng), hoặc Root CA chuyên dùng Chính phủ của Ban Cơ yếu Chính phủ (chữ ký số chuyên dùng công vụ, dùng cho văn bản của cơ quan nhà nước). Trùng tên nhà cung cấp là chưa đủ: từng mắt xích phải được chứng thư phía trên ký đúng bằng khóa của chứng thư đó."
         },
         "time": {
           "title": "Xét tại thời điểm ký",
@@ -197,136 +197,569 @@
     "link": "Hướng dẫn sử dụng",
     "hint": "Chưa rõ cách ký?",
     "title": "Hướng dẫn sử dụng",
-    "lead": "Ký PDF ngay trên trình duyệt, xác nhận trên điện thoại. Không cần tài khoản. Mỗi bước dưới đây có ảnh minh hoạ, bấm vào ảnh để phóng to.",
+    "lead": "Ký PDF ngay trên trình duyệt, xác nhận trên điện thoại. Không cần tài khoản. Hầu hết các bước dưới đây có ảnh minh hoạ, bấm vào ảnh để phóng to.",
     "tocLabel": "Mục lục",
     "toc": {
       "prepare": "Cần chuẩn bị",
-      "personal": "Tự ký qua VNeID",
-      "noCert": "Chưa có chứng thư số trên VNeID",
-      "business": "Doanh nghiệp trình ký",
-      "glossary": "Cần biết"
+      "choose": "Chọn cách ký phù hợp",
+      "glossary": "Thuật ngữ & lỗi thường gặp"
     },
     "zoom": "Phóng to ảnh: {{name}}",
     "zoomTitle": "Ảnh phóng to",
     "prepare": {
       "pdf": "Tệp PDF cần ký, tối đa 10 MB.",
       "vneid": "App VNeID (tải trên App Store hoặc CH Play) và số CCCD 12 số của người ký.",
-      "casid": "App Cas ID nếu là doanh nghiệp trình ký."
+      "casid": "App Cas ID nếu ký qua Cas ID (cá nhân, nhân viên, giám đốc) hoặc là doanh nghiệp trình ký."
     },
-    "personalIntro": "Phí 10.000đ/lượt ký. Mất khoảng 5 phút.",
-    "noCertIntro": "KysoQR sẽ báo như hình dưới. Lượt ký đã mua và tài liệu vẫn được giữ. Đăng ký trên VNeID mất khoảng 3–5 phút, rồi quay lại ký tiếp.",
-    "noCertAlt": "KysoQR báo chưa có chứng thư số",
-    "businessIntro": "Nhân viên và giám đốc ký bằng VNeID qua link trong email. Công ty ký sau cùng bằng Cas ID. Mỗi người ký bằng VNeID dùng 1 lượt trình ký của doanh nghiệp.",
-    "groups": {
-      "nguoi-soan": "Người soạn, trên web",
-      "nguoi-dai-dien": "Người đại diện, trên Cas ID",
-      "nguoi-ky": "Người ký, mở link trong email",
-      "cong-ty-ky": "Công ty, trên Cas ID"
+    "sections": {
+      "casid": {
+        "title": "Ký qua Cas ID",
+        "intro": "Không tốn lượt ký: người ký dùng chứng thư số đã có trên app Cas ID. Chưa có chứng thư số thì đăng ký Cas Cert ngay trong app Cas ID (popup mã QR có link hướng dẫn). Kết quả phụ thuộc vào Loại ký và thông tin bạn nhập khi đặt ô ký, xem bảng dưới để chọn đúng mục.",
+        "cols": {
+          "case": "Trường hợp",
+          "input": "Bạn nhập",
+          "notify": "Người ký nhận yêu cầu",
+          "as": "Ký bằng"
+        }
+      },
+      "vneid": {
+        "title": "Tự ký qua VNeID",
+        "intro": "Phí 10.000đ/lượt ký, mất khoảng 5 phút. Sau khi bạn bấm \"Ký qua VNeID\", KysoQR kiểm tra lượt ký trước, rồi đến chứng thư số trên VNeID. Làm các bước chung, rồi đọc mục ứng với kết quả kiểm tra.",
+        "cols": {
+          "case": "Kết quả kiểm tra",
+          "shows": "KysoQR hiện"
+        }
+      },
+      "business": {
+        "title": "Doanh nghiệp trình ký",
+        "intro": "Doanh nghiệp gửi tài liệu cho nhiều người ký theo thứ tự. Người ký không tốn tiền: mỗi người ký bằng VNeID dùng 1 lượt trình ký của doanh nghiệp. Làm các bước chung, rồi đọc mục ứng với mẫu quy trình bạn chọn; mỗi mẫu chia theo từng người tham gia.",
+        "cols": {
+          "case": "Mẫu quy trình",
+          "order": "Thứ tự ký",
+          "credits": "Lượt trình ký dùng"
+        }
+      }
+    },
+    "cases": {
+      "casidNone": {
+        "title": "Không chọn Loại ký",
+        "when": "Dùng khi chưa biết người ký sẽ ký cá nhân hay doanh nghiệp: người ký quét mã QR rồi tự chọn trên app Cas ID.",
+        "short": "Không chọn Loại ký",
+        "cells": {
+          "input": "Không nhập",
+          "notify": "Quét mã QR trên màn hình của bạn",
+          "as": "Người ký tự chọn cá nhân hoặc doanh nghiệp"
+        }
+      },
+      "casidPersonal": {
+        "title": "Cá nhân",
+        "when": "Người ký bắt buộc ký bằng chứng thư số cá nhân.",
+        "short": "Cá nhân"
+      },
+      "casidPersonalCccd": {
+        "title": "Có nhập CCCD",
+        "when": "Người ký nhận thông báo ký qua Cas ID, không cần ở cạnh bạn để quét mã.",
+        "short": "Có CCCD",
+        "cells": {
+          "input": "CCCD",
+          "notify": "Thông báo trong app Cas ID (hoặc quét mã QR)",
+          "as": "Chứng thư số cá nhân"
+        }
+      },
+      "casidPersonalEmpty": {
+        "title": "Để trống CCCD",
+        "when": "Người ký quét mã QR trên màn hình của bạn để ký.",
+        "short": "Không nhập CCCD",
+        "cells": {
+          "input": "Không nhập",
+          "notify": "Quét mã QR trên màn hình của bạn",
+          "as": "Chứng thư số cá nhân"
+        }
+      },
+      "casidBusiness": {
+        "title": "Doanh nghiệp",
+        "when": "Người ký bắt buộc ký bằng chứng thư số doanh nghiệp.",
+        "short": "Doanh nghiệp"
+      },
+      "casidBusinessCccd": {
+        "title": "Có nhập CCCD",
+        "when": "Người ký nhận thông báo ký qua Cas ID và được chọn doanh nghiệp mình đang xác thực để ký.",
+        "short": "Có CCCD",
+        "cells": {
+          "input": "CCCD",
+          "notify": "Thông báo trong app Cas ID (hoặc quét mã QR)",
+          "as": "Doanh nghiệp người ký chọn"
+        }
+      },
+      "casidBusinessCccdMst": {
+        "title": "Có nhập CCCD và MST",
+        "when": "Người ký nhận thông báo ký qua Cas ID và chỉ được ký bằng đúng doanh nghiệp có MST đã nhập.",
+        "short": "Có CCCD và MST",
+        "cells": {
+          "input": "CCCD + MST",
+          "notify": "Thông báo trong app Cas ID (hoặc quét mã QR)",
+          "as": "Đúng doanh nghiệp có MST đã nhập"
+        }
+      },
+      "casidBusinessEmpty": {
+        "title": "Để trống",
+        "when": "Người ký quét mã QR trên màn hình của bạn, rồi chọn doanh nghiệp mình đang xác thực để ký.",
+        "short": "Không nhập gì",
+        "cells": {
+          "input": "Không nhập",
+          "notify": "Quét mã QR trên màn hình của bạn",
+          "as": "Doanh nghiệp người ký chọn"
+        }
+      },
+      "vNoCredit": {
+        "title": "Chưa có lượt ký",
+        "when": "CCCD này chưa có lượt ký nên KysoQR mở popup mua lượt. Đã mua trước đó thì dán mã lượt ký vào ô \"Mã lượt ký\" trước khi bấm \"Ký qua VNeID\", không cần mua lại.",
+        "short": "Chưa có lượt ký",
+        "cells": {
+          "shows": "Popup mua lượt ký"
+        }
+      },
+      "vNoCert": {
+        "title": "Chưa có chứng thư số trên VNeID",
+        "when": "Có lượt ký nhưng CCCD này chưa đăng ký chứng thư số trên VNeID.",
+        "short": "Chưa có chứng thư số",
+        "cells": {
+          "shows": "Popup báo chưa có chứng thư số, kèm hướng dẫn đăng ký"
+        }
+      },
+      "vNotActivated": {
+        "title": "Chưa kích hoạt chứng thư số trên VNeID",
+        "when": "Đã đăng ký chứng thư số trên VNeID nhưng chưa kích hoạt.",
+        "short": "Chưa kích hoạt chứng thư số",
+        "cells": {
+          "shows": "Popup hướng dẫn kích hoạt chứng thư số"
+        }
+      },
+      "vHasCert": {
+        "title": "Đã có chứng thư số trên VNeID",
+        "when": "Có lượt ký và chứng thư số đang hoạt động: KysoQR mở danh sách chứng thư để chọn.",
+        "short": "Đã có chứng thư số",
+        "cells": {
+          "shows": "Danh sách chứng thư số để chọn và ký"
+        }
+      },
+      "tplEmployee": {
+        "title": "Chỉ nhân viên ký",
+        "when": "Mẫu \"Nhân viên ký\": một nhân viên ký bằng VNeID (mặc định) hoặc Cas ID.",
+        "short": "Nhân viên",
+        "cells": {
+          "order": "Nhân viên (VNeID hoặc Cas ID)",
+          "credits": "1 lượt nếu chọn VNeID, 0 lượt nếu chọn Cas ID"
+        }
+      },
+      "tplEmployeeCompany": {
+        "title": "Nhân viên ký - Công ty ký",
+        "when": "Nhân viên ký trước bằng VNeID (mặc định) hoặc Cas ID, công ty ký sau cùng bằng Cas ID.",
+        "short": "Nhân viên → Công ty",
+        "cells": {
+          "order": "Nhân viên (VNeID hoặc Cas ID) → Công ty (Cas ID)",
+          "credits": "1 lượt nếu chọn VNeID, 0 lượt nếu chọn Cas ID"
+        }
+      },
+      "tplEmployeeDirectorCompany": {
+        "title": "Nhân viên ký - Giám đốc ký - Công ty ký",
+        "when": "Nhân viên ký bằng VNeID (mặc định) hoặc Cas ID, giám đốc ký bằng Cas ID (mặc định) hoặc VNeID, công ty ký sau cùng bằng Cas ID.",
+        "short": "Nhân viên → Giám đốc → Công ty",
+        "cells": {
+          "order": "Nhân viên (VNeID hoặc Cas ID) → Giám đốc (Cas ID hoặc VNeID) → Công ty (Cas ID)",
+          "credits": "1 lượt cho mỗi người chọn VNeID: mặc định 1, tối đa 2"
+        }
+      },
+      "roleSender": {
+        "title": "Người trình ký xác nhận lượt ký",
+        "when": "Người soạn làm trên web, người đại diện doanh nghiệp xác nhận và trả lượt trên app Cas ID.",
+        "short": "Người trình ký"
+      },
+      "roleLink": {
+        "title": "Nhân viên nhận link ký qua email",
+        "when": "Nhân viên ký bằng VNeID (mặc định). Sau khi doanh nghiệp xác nhận, nhân viên nhận email có link ký. Người đã có tài khoản Cas ID thì nhận thông báo và ký trong app Cas ID, không có email.",
+        "short": "Mở link ký"
+      },
+      "roleNoCert": {
+        "title": "Nhân viên chưa đăng ký chứng thư số trên VNeID",
+        "when": "Khi bấm \"Ký qua VNeID\" trên link, KysoQR báo chưa có chứng thư số.",
+        "short": "Chưa có chứng thư số"
+      },
+      "roleHasCert": {
+        "title": "Nhân viên đã đăng ký chứng thư số trên VNeID",
+        "when": "Nhân viên có chứng thư số đang hoạt động trên VNeID.",
+        "short": "Đã có chứng thư số"
+      },
+      "roleEmployeeCasid": {
+        "title": "Nhân viên ký qua Cas ID",
+        "when": "Người trình ký chọn Cas ID cho nhân viên, hoặc nhân viên đã có tài khoản Cas ID. Nhân viên ký cá nhân trên app Cas ID, không có email hay link.",
+        "short": "Nhân viên ký bằng Cas ID"
+      },
+      "roleDirectorVneid": {
+        "title": "Giám đốc ký qua VNeID",
+        "when": "Giám đốc nhận email có link ký sau khi nhân viên ký xong, rồi ký trên link bằng VNeID.",
+        "short": "Giám đốc ký bằng VNeID"
+      },
+      "roleDirectorCasid": {
+        "title": "Giám đốc ký qua Cas ID",
+        "when": "Giám đốc mặc định ký cá nhân trên app Cas ID, không có bước chọn định danh.",
+        "short": "Giám đốc ký bằng Cas ID"
+      },
+      "roleCompany": {
+        "title": "Công ty ký qua Cas ID",
+        "when": "Người ký cuối cùng: doanh nghiệp ký bằng chứng thư số doanh nghiệp trên app Cas ID.",
+        "short": "Công ty ký"
+      },
+      "issues": {
+        "title": "Tình huống phát sinh",
+        "when": "Dùng cho cả 3 mẫu quy trình. Người trình ký xử lý trong popup \"Trạng thái trình ký\".",
+        "short": "Tình huống phát sinh"
+      }
     },
     "steps": {
-      "p1": {
-        "title": "Tải PDF lên.",
-        "body": "Vào kysoqr.com, kéo thả tệp PDF vào khung."
+      "kUpload": {
+        "title": "Tải PDF lên, chọn \"Ký qua Cas ID\"",
+        "body": "Trên màn hình chọn cách ký, bấm \"Chọn cách này\" ở thẻ đầu tiên."
       },
-      "p2": {
-        "title": "Chọn \"Tự ký qua VNeID\".",
-        "body": "Bấm \"Chọn cách này\" trên thẻ đầu tiên."
+      "kPlace": {
+        "none": {
+          "title": "Đặt ô ký, không chọn Loại ký",
+          "body": "Bấm \"Thêm vị trí ký\", rồi kéo ô tới chỗ cần ký. Để nguyên phần Loại ký, không bấm Cá nhân hay Doanh nghiệp."
+        },
+        "personalCccd": {
+          "title": "Đặt ô ký, chọn \"Cá nhân\" và nhập CCCD",
+          "body": "Bấm \"Thêm vị trí ký\", rồi kéo ô tới chỗ cần ký. Ở Loại ký, bấm \"Cá nhân\", rồi nhập CCCD của người ký vào ô \"CCCD người ký\"."
+        },
+        "personalEmpty": {
+          "title": "Đặt ô ký, chọn \"Cá nhân\", để trống CCCD",
+          "body": "Bấm \"Thêm vị trí ký\", rồi kéo ô tới chỗ cần ký. Ở Loại ký, bấm \"Cá nhân\" và để trống ô \"CCCD người ký\"."
+        },
+        "businessCccd": {
+          "title": "Đặt ô ký, chọn \"Doanh nghiệp\" và nhập CCCD",
+          "body": "Bấm \"Thêm vị trí ký\", rồi kéo ô tới chỗ cần ký. Ở Loại ký, bấm \"Doanh nghiệp\", nhập CCCD của người ký và để trống ô MST."
+        },
+        "businessCccdMst": {
+          "title": "Đặt ô ký, chọn \"Doanh nghiệp\", nhập CCCD và MST",
+          "body": "Bấm \"Thêm vị trí ký\", rồi kéo ô tới chỗ cần ký. Ở Loại ký, bấm \"Doanh nghiệp\", nhập CCCD của người ký và MST của doanh nghiệp (10 số, có thể kèm 3 số chi nhánh)."
+        },
+        "businessEmpty": {
+          "title": "Đặt ô ký, chọn \"Doanh nghiệp\", để trống",
+          "body": "Bấm \"Thêm vị trí ký\", rồi kéo ô tới chỗ cần ký. Ở Loại ký, bấm \"Doanh nghiệp\" và để trống cả CCCD lẫn MST."
+        }
+      },
+      "kQr": {
+        "title": "Bấm \"Ký\" để hiện mã QR",
+        "body": "Trang tự cập nhật khi người ký ký xong. Lỡ đóng popup thì bấm \"Mở lại mã QR\"."
+      },
+      "kScan": {
+        "title": "Người ký quét mã QR bằng app Cas ID",
+        "body": "Mở app Cas ID, chọn Quét QR rồi đưa mã vào khung. Không dùng camera thường."
+      },
+      "kNotify": {
+        "title": "Người ký mở thông báo trong app Cas ID",
+        "body": "Thông báo \"Yêu cầu ký tài liệu\" hiện trên điện thoại. Không thấy thì vào \"Yêu cầu ký số\" → \"Danh sách ký số\". Nếu đang ở cạnh bạn, người ký quét mã QR trên màn hình cũng được."
+      },
+      "kTap": {
+        "title": "Bấm \"Chạm để ký\" trên ô ký",
+        "body": "Tài liệu mở ra trong app Cas ID; ô cần ký có nút \"Chạm để ký\"."
+      },
+      "kIdentity": {
+        "title": "Chọn định danh để ký",
+        "body": "Người ký chọn Cá nhân, hoặc một doanh nghiệp mình đang xác thực trên Cas ID."
+      },
+      "kPickBusiness": {
+        "title": "Chọn doanh nghiệp để ký",
+        "body": "Người ký chọn một doanh nghiệp mình đang xác thực. Không đổi sang ký cá nhân được."
+      },
+      "kFixedBusiness": {
+        "title": "Không có bước chọn doanh nghiệp",
+        "body": "App ký luôn bằng doanh nghiệp có MST đã nhập. Người ký cần có chứng thư số của đúng doanh nghiệp đó."
+      },
+      "kSignature": {
+        "title": "Chọn chữ ký tay, bấm \"Ký số\"",
+        "body": "Bấm \"Dùng chữ ký này\" để dùng lại chữ ký trước, hoặc \"Tạo chữ ký khác\"."
+      },
+      "kCertPin": {
+        "title": "Chọn chứng thư số, nhập mã PIN",
+        "body": "Chọn chứng thư số trong danh sách, nhập mã PIN Cas ID rồi bấm \"Xác nhận\"."
+      },
+      "kSeal": {
+        "title": "Chọn hình con dấu, bấm \"Ký số\"",
+        "body": "Bấm \"Dùng chữ ký này\" để dùng lại con dấu đã dùng trước, hoặc \"Tạo chữ ký khác\"."
+      },
+      "kBizCertPin": {
+        "title": "Chọn chứng thư số của doanh nghiệp, nhập mã PIN",
+        "body": "Trong \"Chọn chữ ký số CA\", chọn chứng thư số mang tên doanh nghiệp, nhập mã PIN Cas ID rồi bấm \"Xác nhận\"."
+      },
+      "kWait": {
+        "title": "Chờ app ký xong",
+        "body": "Không đóng app khi đang hiện \"Đang xử lý\". Xong sẽ hiện \"Đã ký xong\"."
+      },
+      "kDownload": {
+        "title": "Tải PDF đã ký",
+        "body": "Quay lại trình duyệt, bấm \"Tải file PDF đã ký\". Hãy tải về ngay, vì tệp tự xoá sau 24 giờ."
       },
       "p3": {
-        "title": "Đặt ô ký.",
+        "title": "Đặt ô ký",
         "body": "Bấm \"Thêm vị trí ký\", rồi kéo ô tới chỗ cần ký."
       },
       "p4": {
-        "title": "Nhập CCCD, bấm \"Ký qua VNeID\".",
+        "title": "Nhập CCCD, bấm \"Ký qua VNeID\"",
         "body": "Đã mua lượt trước thì dán mã lượt ký vào ô bên dưới."
       },
       "p5": {
-        "title": "Mua lượt ký",
-        "body": "(chỉ khi CCCD chưa có lượt). Chọn gói 3 / 5 / 10 lượt, dùng trong 90 ngày, rồi bấm \"Tạo mã thanh toán\"."
+        "title": "Chọn gói lượt ký",
+        "body": "Chọn gói 3 / 5 / 10 lượt (dùng trong 90 ngày), rồi bấm \"Tạo mã thanh toán\"."
       },
       "p6": {
-        "title": "Quét mã bằng app ngân hàng.",
-        "body": "Mở app ngân hàng → Quét QR → xác nhận chuyển khoản. Mã hết hạn sau 15 phút. Trang tự nhận khi tiền về."
+        "title": "Quét mã bằng app ngân hàng",
+        "body": "Mã hết hạn sau 15 phút. Trang tự nhận khi tiền về.",
+        "list": [
+          "Mở app ngân hàng, chọn quét QR",
+          "Quét mã trên màn hình, xác nhận chuyển khoản"
+        ]
       },
       "p7": {
-        "title": "Lưu mã lượt ký.",
-        "body": "Bấm \"Tải file .txt\", tích ô đã lưu, rồi bấm \"Tiếp tục ký\". Giữ kín mã này: cần nó để dùng các lượt còn lại."
+        "title": "Lưu mã lượt ký",
+        "body": "Giữ kín mã này: cần nó để dùng các lượt còn lại.",
+        "list": [
+          "Bấm \"Tải file .txt\" để lưu mã",
+          "Tích ô xác nhận đã lưu",
+          "Bấm \"Tiếp tục ký\""
+        ]
       },
       "p8": {
-        "title": "Chọn chứng thư số.",
+        "title": "Chọn chứng thư số",
         "body": "Chọn một chứng thư còn hạn, rồi bấm \"Gửi yêu cầu ký\"."
       },
       "p9": {
-        "title": "Xác nhận trên VNeID trong 5 phút.",
+        "title": "Xác nhận trên VNeID trong 5 phút",
         "body": "Giữ trang này mở và cầm điện thoại lên."
       },
       "p10": {
-        "title": "Trên app VNeID:",
-        "body": "vào Thông báo → Xác nhận yêu cầu ký số → tích \"Tôi đã đọc và hiểu rõ\" → Xác nhận chia sẻ."
+        "title": "Xác nhận trên app VNeID",
+        "body": "",
+        "list": [
+          "Mở \"Thông báo\", chọn \"Xác nhận yêu cầu ký số\"",
+          "Tích \"Tôi đã đọc và hiểu rõ\"",
+          "Bấm \"Xác nhận chia sẻ\""
+        ]
       },
       "p11": {
-        "title": "Tải PDF đã ký.",
+        "title": "Tải PDF đã ký",
         "body": "Quay lại trình duyệt, bấm \"Tải file PDF đã ký\". Hãy tải về ngay, vì tệp tự xoá sau 24 giờ."
       },
       "n1": {
-        "title": "Mở VNeID → Dịch vụ khác → Chứng thư chữ ký số → Đăng ký.",
-        "body": "Chọn một nhà phát hành; nhiều nơi miễn phí 12 tháng."
+        "title": "Đăng ký chứng thư số trên VNeID",
+        "body": "",
+        "list": [
+          "Mở app VNeID, vào \"Dịch vụ khác\" → \"Chứng thư chữ ký số\"",
+          "Bấm \"Đăng ký\"",
+          "Chọn một nhà phát hành (nhiều nơi miễn phí 12 tháng)"
+        ]
       },
       "n2": {
-        "title": "Xác nhận, nhập passcode, rồi bấm \"Xác nhận kích hoạt ngay\".",
-        "body": "Khi trạng thái hiện \"Hoạt động\" là dùng được."
-      },
-      "n3": {
-        "title": "Quay lại KysoQR, bấm \"Kiểm tra lại\".",
-        "body": "Nút mở sau 5 phút kể từ lần tra cứu đầu. Chứng thư mới hiện ra, làm tiếp từ bước 8 của phần Tự ký."
-      },
-      "b1": {
-        "title": "Tải PDF, chọn \"Trình ký qua VNeID\".",
-        "body": ""
+        "title": "Xác nhận và kích hoạt",
+        "body": "",
+        "list": [
+          "Xác nhận thông tin, nhập passcode VNeID",
+          "Bấm \"Xác nhận kích hoạt ngay\"",
+          "Chờ trạng thái chuyển sang \"Hoạt động\" là dùng được"
+        ]
       },
       "b2": {
-        "title": "Chọn mẫu quy trình,",
-        "body": "ví dụ Nhân viên ký - Giám đốc ký - Công ty ký."
+        "title": "Chọn mẫu quy trình",
+        "body": "Mẫu quyết định ai ký và theo thứ tự nào, ví dụ Nhân viên ký - Giám đốc ký - Công ty ký."
       },
       "b3": {
-        "title": "Với từng người ký:",
-        "body": "nhập CCCD và email, bấm \"+ Ô ký\", rồi kéo ô tới chỗ ký."
+        "title": "Nhập thông tin từng người ký",
+        "body": "Khung màu dưới tên cho biết người đó nhận thông báo và ký ở đâu. Bấm \"Xem ví dụ\" để xem cả luồng.",
+        "list": [
+          "Bấm logo cạnh tên để chọn cách ký: VNeID hoặc Cas ID",
+          "Nhập CCCD; ký qua VNeID thì nhập thêm email",
+          "Bấm nút \"+\" cạnh tên rồi kéo ô tới chỗ ký"
+        ]
       },
       "b4": {
-        "title": "Công ty: chỉ đặt ô ký,",
-        "body": "rồi bấm \"Trình ký ngay\"."
+        "title": "Đặt ô ký cho Công ty, bấm \"Trình ký ngay\"",
+        "body": "Bấm nút \"+\" cạnh Công ty rồi kéo ô tới chỗ đóng dấu."
       },
       "b5": {
-        "title": "Mã QR hiện ra.",
-        "body": "Quét bằng app Cas ID, không dùng camera thường. Mã hết hạn sau 3 phút."
+        "title": "Quét mã QR xác nhận bằng app Cas ID",
+        "body": "Không dùng camera thường. Mã hết hạn sau 3 phút."
       },
       "b6": {
-        "title": "Quét mã → chọn doanh nghiệp → Xác nhận → nhập mã PIN.",
-        "body": "Hết lượt thì bấm \"+ Mua thêm lượt\"."
+        "title": "Xác nhận trên app Cas ID",
+        "body": "Hết lượt trình ký thì bấm \"+ Mua thêm lượt\".",
+        "list": [
+          "Chọn doanh nghiệp trình ký",
+          "Bấm \"Xác nhận\"",
+          "Nhập mã PIN Cas ID"
+        ]
       },
       "b7": {
-        "title": "Theo dõi tiến độ trên web.",
-        "body": "Người ký đầu tiên nhận email ngay. Người nào không thấy email thì bấm \"Tạo link mới\"."
+        "title": "Theo dõi tiến độ trên web",
+        "body": "Người ký đầu tiên nhận thông báo ngay, qua email hoặc app Cas ID tuỳ cách ký. Người ký qua VNeID không thấy email thì bấm \"Tạo link mới\"."
       },
       "b8": {
-        "title": "Nhập CCCD của mình để mở tài liệu.",
-        "body": "Nhập sai 3 lần thì link bị khoá."
-      },
-      "b9": {
-        "title": "Đọc tài liệu, tích đồng ý, bấm \"Ký qua VNeID\".",
-        "body": "Sau đó chọn chứng thư và xác nhận trên VNeID như bước 8–10 của phần Tự ký. Người ký không tốn tiền."
+        "title": "Nhập CCCD để mở tài liệu",
+        "body": "Nhập sai 3 lần thì link bị khoá; người trình ký có thể mở khoá."
       },
       "b10": {
-        "title": "Xong phần của mình.",
-        "body": "Link tự chuyển sang người ký tiếp theo."
-      },
-      "b11": {
-        "title": "Mở thông báo \"Yêu cầu ký tài liệu\"",
-        "body": "(hoặc vào Yêu cầu ký số → Danh sách ký số). Bấm \"Chạm để ký\" → \"Ký số\" → chọn chứng thư số doanh nghiệp → chờ đến khi hiện \"Đã ký xong\"."
+        "title": "Hoàn tất phần ký của mình",
+        "body": "Tài liệu tự chuyển sang người ký tiếp theo."
       },
       "b12": {
-        "title": "Tải PDF hoàn chỉnh trên web.",
-        "body": "Ai cũng đã ký: bấm \"Tải file PDF đã ký\"."
+        "title": "Tải PDF hoàn chỉnh trên web",
+        "body": "Khi mọi người đã ký, người trình ký bấm \"Tải file PDF đã ký\"."
+      },
+      "n3": {
+        "title": "Quay lại KysoQR, bấm \"Kiểm tra lại\"",
+        "body": "Nút mở sau 5 phút kể từ lần tra cứu đầu. Chứng thư hiện ra thì làm tiếp các bước bên dưới."
+      },
+      "vChoose": {
+        "title": "Tải PDF lên, chọn \"Tự ký qua VNeID\"",
+        "body": "Trên màn hình chọn cách ký, bấm \"Chọn cách này\" ở thẻ thứ hai."
+      },
+      "vAfterPay": {
+        "title": "KysoQR tự kiểm tra chứng thư số",
+        "body": "Đã có chứng thư số đang hoạt động thì danh sách chứng thư hiện ra: làm tiếp các bước bên dưới. Chưa có hoặc chưa kích hoạt thì KysoQR hiện hướng dẫn ngay trên màn hình; làm theo rồi bấm \"Kiểm tra lại\"."
+      },
+      "vNoCertPopup": {
+        "title": "KysoQR báo chưa có chứng thư số",
+        "body": "Lượt ký đã mua và tài liệu vẫn được giữ. Đăng ký trên VNeID mất khoảng 3–5 phút, rồi quay lại ký tiếp."
+      },
+      "vNotActPopup": {
+        "title": "KysoQR báo có chứng thư số chưa kích hoạt",
+        "body": "Popup hướng dẫn kích hoạt hiện ra, bấm mũi tên để xem từng bước."
+      },
+      "vActivate": {
+        "title": "Kích hoạt chứng thư số trên VNeID",
+        "body": "",
+        "list": [
+          "Mở app VNeID, vào \"Dịch vụ khác\" → \"Chứng thư chữ ký số\" → \"Chứng thư chữ ký số đã đăng ký\"",
+          "Chọn chứng thư đang \"Chờ kích hoạt\"",
+          "Tích \"Tôi đã đọc và hiểu rõ…\", bấm \"Xác nhận\"",
+          "Bấm \"Xác nhận kích hoạt ngay\""
+        ]
+      },
+      "vTimeout": {
+        "title": "Quá 5 phút chưa xác nhận",
+        "body": "Bấm \"Gửi lại\" (nút ghi rõ miễn phí hay tốn thêm lượt ký), rồi xác nhận trên VNeID lần nữa."
+      },
+      "bChoose": {
+        "title": "Tải PDF lên, chọn \"Trình ký qua VNeID\"",
+        "body": "Trên màn hình chọn cách ký, bấm \"Chọn cách này\" ở thẻ thứ ba."
+      },
+      "bSubmit": {
+        "title": "Bấm \"Trình ký ngay\"",
+        "body": ""
+      },
+      "bDirector": {
+        "title": "Chọn cách ký cho Giám đốc",
+        "body": "",
+        "list": [
+          "Bấm logo cạnh tên Giám đốc",
+          "Cas ID (mặc định): chỉ nhập CCCD. VNeID: nhập CCCD và email",
+          "Bấm nút \"+\" rồi kéo ô tới chỗ ký"
+        ]
+      },
+      "bEmail": {
+        "title": "Mở email yêu cầu ký, bấm vào link",
+        "body": "Link mở ra trang nhập CCCD."
+      },
+      "bRead": {
+        "title": "Đọc tài liệu",
+        "body": "Xem nội dung, người gửi và thời hạn ký ở khung bên phải."
+      },
+      "b9": {
+        "title": "Tích đồng ý, bấm \"Ký qua VNeID\"",
+        "body": "Người ký không tốn tiền."
+      },
+      "bNoCertLink": {
+        "title": "Bấm \"Ký qua VNeID\", KysoQR báo chưa có chứng thư số",
+        "body": "Sau khi tích đồng ý và bấm nút, khung bên phải hiện 5 bước đăng ký trên VNeID."
+      },
+      "bGuideLink": {
+        "title": "Bấm \"Xem hướng dẫn từng bước\"",
+        "body": "Ảnh minh hoạ từng thao tác trên VNeID hiện ra."
+      },
+      "bRecheckLink": {
+        "title": "Quay lại link, bấm \"Kiểm tra lại\"",
+        "body": "Nút mở sau 5 phút. Chứng thư hiện ra thì làm tiếp các bước bên dưới."
+      },
+      "bPickConfirm": {
+        "title": "Chọn chứng thư số, xác nhận trên VNeID trong 5 phút",
+        "body": "",
+        "list": [
+          "Trên link, chọn một chứng thư số còn hạn",
+          "Trên app VNeID, mở \"Thông báo\" → \"Xác nhận yêu cầu ký số\"",
+          "Tích \"Tôi đã đọc và hiểu rõ\", bấm \"Xác nhận chia sẻ\""
+        ]
+      },
+      "bReject": {
+        "title": "Không đồng ý ký",
+        "body": "Bấm \"Từ chối ký\", nhập lý do nếu muốn. Quy trình dừng, người ký sau không ký được nữa và bên gửi nhận email báo. Không hoàn tác được."
+      },
+      "bEmpNotify": {
+        "title": "Mở thông báo \"Yêu cầu ký tài liệu\" trong app Cas ID",
+        "body": "Nhân viên nhận thông báo sau khi doanh nghiệp xác nhận trình ký. Không thấy thì vào \"Yêu cầu ký số\" → \"Danh sách ký số\". Không có email hay link."
+      },
+      "bDirNotify": {
+        "title": "Mở thông báo \"Yêu cầu ký tài liệu\" trong app Cas ID",
+        "body": "Giám đốc nhận thông báo sau khi nhân viên ký xong. Không thấy thì vào \"Yêu cầu ký số\" → \"Danh sách ký số\". Không có email hay link."
+      },
+      "b11": {
+        "title": "Mở thông báo \"Yêu cầu ký tài liệu\" trong app Cas ID",
+        "body": "Người đại diện công ty nhận thông báo sau khi người ký trước đã ký xong. Không thấy thì vào \"Yêu cầu ký số\" → \"Danh sách ký số\"."
+      },
+      "iNoEmail": {
+        "title": "Người ký không thấy email",
+        "body": "Bấm \"Tạo link mới\" ở bước của người đó."
+      },
+      "iLocked": {
+        "title": "Link bị khoá vì nhập sai CCCD 3 lần",
+        "body": "Bấm \"Mở khoá\", hoặc \"Tạo link mới\"."
+      },
+      "iExpired": {
+        "title": "Link hết hạn",
+        "body": "Bấm \"Tạo link mới\"."
+      },
+      "iRejected": {
+        "title": "Người ký từ chối",
+        "body": "Quy trình dừng và bạn nhận email báo. Sửa tài liệu nếu cần, rồi bấm \"Trình ký lại từ đầu\"."
+      },
+      "iCancel": {
+        "title": "Muốn dừng giữa chừng",
+        "body": "Bấm \"Huỷ yêu cầu\". Người chưa ký sẽ không ký được nữa."
+      },
+      "iQrExpired": {
+        "title": "Mã QR xác nhận hết hạn (sau 3 phút)",
+        "body": "Bấm \"Làm mới mã QR\"."
+      },
+      "iNoCredit": {
+        "title": "Doanh nghiệp hết lượt trình ký",
+        "body": "Khi quét mã trên Cas ID, bấm \"+ Mua thêm lượt\". Mỗi người ký bằng VNeID dùng 1 lượt."
+      },
+      "bNotActLink": {
+        "title": "KysoQR báo chứng thư chưa kích hoạt",
+        "body": "",
+        "list": [
+          "Mở app VNeID, vào \"Dịch vụ khác\" → \"Chứng thư chữ ký số\" → \"Chứng thư chữ ký số đã đăng ký\"",
+          "Chọn chứng thư đang \"Chờ kích hoạt\"",
+          "Tích \"Tôi đã đọc và hiểu rõ…\", bấm \"Xác nhận\"",
+          "Bấm \"Xác nhận kích hoạt ngay\"",
+          "Quay lại link, bấm \"Kiểm tra lại\""
+        ]
+      },
+      "bDirNoCert": {
+        "title": "Giám đốc chưa có chứng thư số trên VNeID",
+        "body": "Khi bấm \"Ký qua VNeID\", link hiện hướng dẫn đăng ký.",
+        "list": [
+          "Mở app VNeID, vào \"Dịch vụ khác\" → \"Chứng thư chữ ký số\", bấm \"Đăng ký\"",
+          "Chọn nhà phát hành, xác nhận, bấm \"Xác nhận kích hoạt ngay\"",
+          "Quay lại link, bấm \"Kiểm tra lại\" rồi ký tiếp"
+        ]
       }
     },
     "termsHead": {
@@ -348,11 +781,11 @@
       },
       "codes": {
         "term": "Passcode / mã PIN",
-        "meaning": "Passcode dùng để mở VNeID. Mã PIN chữ ký số VNeID chỉ hỏi khi cần. Mã PIN Cas ID dùng khi xác nhận trình ký. Không chia sẻ cho ai."
+        "meaning": "Passcode dùng để mở VNeID. Mã PIN chữ ký số VNeID chỉ hỏi khi cần. Mã PIN Cas ID dùng khi ký qua Cas ID và khi xác nhận trình ký. Không chia sẻ cho ai."
       },
       "qr": {
         "term": "Quét QR bằng gì",
-        "meaning": "Mã thanh toán: app ngân hàng. Mã trình ký và xem lại yêu cầu: app Cas ID. Ký bằng VNeID: không cần quét."
+        "meaning": "Mã thanh toán: app ngân hàng. Mã ký qua Cas ID, mã trình ký và xem lại yêu cầu: app Cas ID. Ký bằng VNeID: không cần quét."
       },
       "verify": {
         "term": "Xác minh tài liệu",
@@ -388,6 +821,54 @@
         "issue": "Mã QR trình ký hết hạn",
         "fix": "Bấm Làm mới mã QR."
       }
+    },
+    "termsTitle": "Thuật ngữ",
+    "errorsTitle": "Lỗi thường gặp",
+    "issuesHead": {
+      "issue": "Tình huống",
+      "fix": "Cách xử lý"
+    },
+    "appliesTo": "Áp dụng khi:",
+    "note": {
+      "tip": "Mẹo",
+      "warn": "Lưu ý"
+    },
+    "choose": {
+      "intro": "Tải PDF lên ở trang chủ, KysoQR hỏi bạn muốn ký theo cách nào. Bảng dưới giúp chọn đúng cách, rồi đọc phần tương ứng.",
+      "imageAlt": "Màn hình chọn cách ký",
+      "go": "Xem phần {{num}}",
+      "rows": {
+        "who": {
+          "label": "Phù hợp khi",
+          "casid": "Người ký đã có chứng thư số trên app Cas ID, cá nhân hoặc doanh nghiệp",
+          "vneid": "Bạn tự ký tài liệu của mình bằng VNeID",
+          "business": "Doanh nghiệp gửi tài liệu cho nhân viên, giám đốc, công ty ký lần lượt"
+        },
+        "cost": {
+          "label": "Chi phí",
+          "casid": "Không tốn lượt ký",
+          "vneid": "10.000đ/lượt ký, mua theo gói",
+          "business": "Doanh nghiệp trả 1 lượt trình ký cho mỗi người ký bằng VNeID; người ký không tốn tiền"
+        },
+        "needs": {
+          "label": "Người ký cần",
+          "casid": "App Cas ID và chứng thư số trên Cas ID",
+          "vneid": "App VNeID, CCCD và chứng thư số đang hoạt động trên VNeID",
+          "business": "Người trình ký: app Cas ID của doanh nghiệp. Người ký: VNeID hoặc Cas ID, tuỳ cách ký"
+        },
+        "notify": {
+          "label": "Người ký nhận yêu cầu ở",
+          "casid": "Quét mã QR trên màn hình của bạn, hoặc thông báo trong app Cas ID nếu bạn nhập CCCD",
+          "vneid": "Ngay trên trình duyệt của bạn, xác nhận trên app VNeID",
+          "business": "Email có link ký (VNeID), hoặc thông báo trong app Cas ID"
+        }
+      }
+    },
+    "sharedLabel": "Làm trước ở mọi trường hợp",
+    "next": {
+      "nextCompany": "Ký xong, tài liệu tự chuyển cho Công ty ký.",
+      "nextDirector": "Ký xong, tài liệu tự chuyển cho Giám đốc ký.",
+      "nextCompanyAfterDirector": "Ký xong, tài liệu tự chuyển cho Công ty ký."
     }
   },
   "footer": {
@@ -942,23 +1423,36 @@
       "providersVneid": "Chứng thư số trên VNeID",
       "providersEmployee": "Chứng thư số trên VNeID",
       "providersBusiness": "Chứng thư số trên Cas ID",
+      "providersCasId": "Chứng thư số trên Cas ID",
       "choose": "Chọn cách này",
       "options": {
+        "casid": {
+          "title": "Ký qua Cas ID",
+          "audiences": [
+            "Cá nhân",
+            "Doanh nghiệp"
+          ],
+          "desc": "Ký bằng chứng thư số đã mua trên ứng dụng Cas ID. Quét mã QR và xác thực ký bằng Cas ID.",
+          "fee": "Miễn phí"
+        },
         "vneid": {
           "title": "Tự ký qua VNeID",
-          "audiences": ["Cá nhân"],
+          "audiences": [
+            "Cá nhân"
+          ],
           "desc": "Cá nhân muốn ký nhanh tài liệu thông qua các chứng thư số mua trên ứng dụng VNeID. Xác thực ký bằng VNeID.",
-          "fee": "10.000đ/lượt ký bằng VNeID"
+          "fee": "10.000đ/lượt ký VNeID"
         },
         "business": {
           "title": "Trình ký qua VNeID",
-          "audiences": ["Doanh nghiệp", "Cá nhân"],
+          "audiences": [
+            "Doanh nghiệp",
+            "Cá nhân"
+          ],
           "desc": "Doanh nghiệp muốn trình ký tài liệu cho nhân viên qua VNeID. Nhân viên xác thực ký bằng VNeID, doanh nghiệp xác thực ký bằng Cas ID.",
-          "fee": "10.000đ/lượt ký bằng VNeID"
+          "fee": "10.000đ/lượt ký VNeID"
         }
-      },
-      "casIdLink": "Hoặc ký qua Cas ID",
-      "casIdLinkNote": "· Miễn phí lượt ký, dùng chứng thư số đã mua trên Cas ID"
+      }
     },
     "cccdLabel": "CCCD người ký",
     "cccdPlaceholder": "Nhập CCCD 12 số",
@@ -1189,19 +1683,38 @@
       "reorderHint": "Kéo thả để đổi thứ tự ký.",
       "dragHandle": "Kéo để đổi thứ tự",
       "stepBadge": "Bước {{n}}",
-      "addField": "Ô ký",
       "addFieldAria": "Thêm ô ký cho {{role}}",
       "cccdLabel": "Số CCCD của {{role}}",
       "emailLabel": "Email nhận link ký của {{role}}",
       "cccdPlaceholder": "Nhập CCCD 12 số",
       "emailPlaceholder": "Nhập Email",
       "submit": "Trình ký ngay",
-      "unassigned": "{{count}} ô ký chưa gán người ký. Xoá ô đó rồi thêm lại bằng nút “+ Ô ký” của từng người.",
+      "unassigned": "{{count}} ô ký chưa gán người ký. Xoá ô đó rồi thêm lại bằng nút “+” của từng người.",
       "switchConfirm": "Đổi mẫu sẽ xoá CCCD, email và ô ký đã đặt. Tiếp tục?",
       "methodLabel": "Cách ký của {{role}}",
       "methodVneid": "VNeID",
       "methodCasId": "Cas ID",
-      "addingFor": "Ô ký mới thuộc: {{role}}"
+      "addingFor": "Ô ký mới thuộc: {{role}}",
+      "channelHint": {
+        "VNEID": "Thông báo qua <b>email</b> và ký trên <b>VNeID</b>. Nếu đã có tài khoản Cas ID: thông báo và ký trên <b>app Cas ID</b>",
+        "CAS_ID": "Thông báo qua <b>Cas ID</b> và ký trên <b>Cas ID</b>",
+        "CASID_ORG": "Thông báo qua <b>Cas ID</b> và ký trên <b>Cas ID</b>"
+      }
+    },
+    "flowExample": {
+      "link": "Xem ví dụ",
+      "title": "Luồng ký đang chọn",
+      "intro": "Mỗi người chỉ nhận thông báo khi người trước đã ký xong.",
+      "businessTitle": "Doanh nghiệp xác nhận trình ký",
+      "business": "Sau khi bấm Trình ký ngay, doanh nghiệp quét mã QR bằng app <app>Cas ID</app> để xác nhận gửi cho người ký.",
+      "method": {
+        "VNEID": "Nhận thông báo qua <b>email</b> có link ký, mở link và ký trên <b>VNeID</b>. Người đã có tài khoản Cas ID thì nhận thông báo và ký trong app <app>Cas ID</app>, không có email.",
+        "CAS_ID": "Nhận thông báo qua <app>Cas ID</app> và ký trên <app>Cas ID</app>.",
+        "CASID_ORG": "Doanh nghiệp nhận thông báo qua <app>Cas ID</app> và ký trên <app>Cas ID</app>."
+      },
+      "ifOther": "Nếu chọn <b>{{method}}</b>:",
+      "done": "Người cuối cùng ký xong thì tài liệu hoàn tất.",
+      "gotIt": "Đã hiểu"
     },
     "issues": {
       "cccdMissing": "Nhập số CCCD.",
@@ -1209,7 +1722,7 @@
       "cccdDuplicate": "Trùng CCCD với bước {{step}}.",
       "emailMissing": "Nhập email nhận link ký.",
       "emailInvalid": "Email không hợp lệ.",
-      "noField": "Chưa có ô ký. Bấm “+ Ô ký” để đặt vị trí ký trên tài liệu."
+      "noField": "Chưa có ô ký, bấm vào dấu “+” để đặt ô ký"
     },
     "qr": {
       "title": "Xác thực doanh nghiệp để trình ký",

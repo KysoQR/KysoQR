@@ -39,15 +39,15 @@ test('loading a PDF asks how to sign', async ({ page }) => {
   await expect(dialog.getByRole('button', { name: /Tự ký qua VNeID/ })).toContainText(
     '10.000đ/lượt ký'
   );
-  // Two cards, VNeID then the business workflow; Cas ID is a small link below.
+  // Three cards: Cas ID first, then VNeID, then the business workflow.
   await expect(
-    dialog.getByRole('button', { name: /^(Tự ký qua VNeID|Trình ký qua VNeID)$/ })
-  ).toHaveText([/Tự ký qua VNeID/, /Trình ký qua VNeID/]);
+    dialog.getByRole('button', { name: /^(Ký qua Cas ID|Tự ký qua VNeID|Trình ký qua VNeID)$/ })
+  ).toHaveText([/Ký qua Cas ID/, /Tự ký qua VNeID/, /Trình ký qua VNeID/]);
   await expect(dialog.getByText('Miễn phí lượt ký đầu tiên trên kysoqr.com')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Trình ký qua VNeID' })).toContainText(
     '10.000đ/lượt ký'
   );
-  await expect(dialog.getByRole('button', { name: 'Hoặc ký qua Cas ID' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Ký qua Cas ID', exact: true })).toBeVisible();
   await expect(dialog.getByText('Mới', { exact: true })).toHaveCount(0);
   await expect(dialog.getByText('Sắp có')).toHaveCount(0);
 });
@@ -57,7 +57,7 @@ test('"change signing method" reopens the choice', async ({ page }) => {
   await expect(page.getByText('Ký cá nhân bằng VNeID')).toBeVisible();
   await page.getByRole('button', { name: 'Đổi cách ký' }).click();
   await methodDialog(page)
-    .getByRole('button', { name: /Hoặc ký qua Cas ID/ })
+    .getByRole('button', { name: 'Ký qua Cas ID', exact: true })
     .click();
   await expect(page.getByText('Ký bằng Cas ID')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Ký$/ })).toBeVisible();

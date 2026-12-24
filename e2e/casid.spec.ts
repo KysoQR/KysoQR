@@ -10,11 +10,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const how of ['link', 'close'] as const) {
-  test(`Cas ID flow (${how === 'link' ? 'via the Cas ID link' : 'popup closed'})`, async ({ page }) => {
+  test(`Cas ID flow (${how === 'link' ? 'via the Cas ID card' : 'popup closed'})`, async ({ page }) => {
     await uploadSample(page);
     const dialog = methodDialog(page);
     await expect(dialog).toBeVisible({ timeout: 60_000 });
-    if (how === 'link') await dialog.getByRole('button', { name: /Hoặc ký qua Cas ID/ }).click();
+    if (how === 'link') await dialog.getByRole('button', { name: 'Ký qua Cas ID', exact: true }).click();
     else await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
