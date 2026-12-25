@@ -13,6 +13,13 @@ import {
   sameValue,
 } from './pdfObjects';
 import {
+  expectStandardXrefTable,
+  type ObjectHeader,
+  scanObjectHeaders,
+  scanTrailerKeywords,
+  skipSpaceForward,
+} from './physicalScan';
+import {
   dictGet,
   integerOf,
   nameOf,
@@ -21,6 +28,7 @@ import {
   type Revision,
   sameEntry,
   type XrefEntry,
+  type XrefSection,
 } from './pdfXref';
 
 /**
@@ -51,6 +59,17 @@ export type RevisionStep =
   | { kind: 'undetermined'; reason: string };
 
 class ContentChanged extends Error {}
+
+/** Runs `check`; returns the `PdfStructureError` it threw, if any. */
+function structureError(check: () => void): PdfStructureError | null {
+  try {
+    check();
+    return null;
+  } catch (error) {
+    if (error instanceof PdfStructureError) return error;
+    throw error;
+  }
+}
 
 const MAX_PAGES = 20_000;
 /** Rounding slack: a box drawn at exactly the maximum size stays allowed. */
@@ -92,7 +111,14 @@ const SIGNATURE_WIDGET_KEYS = new Set([
 /** What signing may change on a signature field that was already there, empty. */
 const SIGNED_FIELD_KEYS = new Set(['V', 'AP', 'AS', 'M', 'F', 'MK', 'Lock']);
 
-const OBJECT_HEADER = /\d\s+\d+\s+obj/;
+/** ISO 32000-1 Annex C: the highest object number a file may use. */
+const MAX_OBJECT_NUMBER = 8_388_607;
+
+/** An integer written as plain digits: `12`, not `12.0` or `+12`, which some
+ * viewers read as a number and others ignore. */
+function plainInteger(value: PdfValue | undefined): number | null {
+  return value?.kind === 'number' && /^\d{1,10}$/.test(value.raw) ? value.value : null;
+}
 
 const FLAG_HIDDEN = 2;
 /** Invisible, Hidden, Print, NoView, ReadOnly, Locked, LockedContents. The
@@ -145,6 +171,8 @@ class RevisionDiffer {
   private refsAt = -1;
   /** The page tree, while every step so far left it alone. */
   private pages: Map<number, PageInfo> | null = null;
+  /** The file was found to scan the same as its tables read, up to here. */
+  private scannedTo = -1;
 
   constructor(private readonly file: PdfFile) {}
 
@@ -166,10 +194,18 @@ class RevisionDiffer {
     if (to.end <= from.end) throw new PdfStructureError('REVISIONS_OVERLAP');
     const older = this.file.revision(from.end);
     const newer = this.file.revision(to.end);
-    const appended = this.appendedEntries(older, newer);
+    const { entries: appended, added, listed } = this.appendedEntries(older, newer);
     this.checkTrailers(older, newer);
 
     const refs = this.references(older);
+    // A file that scans differently from how its tables read is not vouched
+    // for. The comparison below still runs: a change it finds is a fact
+    // whichever way the file is read, and the clearer thing to report.
+    const unreliable = structureError(() => {
+      this.checkAppendedBytes(older, newer, added, listed);
+      this.checkSignedBytes(older, refs);
+      this.scannedTo = newer.end;
+    });
     const redefined = new Map(
       [...appended].filter(([num, entry]) => {
         const before = this.file.lookup(older, num) ?? { kind: 'free' };
@@ -196,6 +232,7 @@ class RevisionDiffer {
       // Counted from scratch next time; a verdict already reached stands.
       failure ??= error;
     }
+    if (unreliable && !(failure instanceof ContentChanged)) throw unreliable;
     if (failure) throw failure;
     return boxes;
   }
@@ -220,74 +257,210 @@ class RevisionDiffer {
   }
 
   /** The newest entry of every object the update (re)defines, after checking
-   * that it is a plain incremental update of `older` and nothing is hidden
-   * in the added bytes. */
-  private appendedEntries(older: Revision, newer: Revision): Map<number, XrefEntry> {
+   * that it is a plain incremental update of `older`. */
+  private appendedEntries(
+    older: Revision,
+    newer: Revision
+  ): {
+    entries: Map<number, XrefEntry>;
+    added: XrefSection[];
+    /** Offset in the update -> the objects listed there, with their generation. */
+    listed: Map<number, Map<number, number>>;
+  } {
     const base = newer.sections.findIndex((section) => section.offset === older.startxref);
     if (base < 1) throw new PdfStructureError('NOT_AN_INCREMENTAL_UPDATE');
     const added = newer.sections.slice(0, base);
     if (added.some((s) => s.hybrid)) throw new PdfStructureError('HYBRID_UPDATE');
     if (added.some((s) => s.offset < older.end)) throw new PdfStructureError('XREF_BEFORE_UPDATE');
 
-    const listed = new Map<number, Set<number>>();
+    const listed = new Map<number, Map<number, number>>();
     const entries = new Map<number, XrefEntry>();
     for (const section of added) {
+      this.checkAddedTrailer(older, section);
       for (const [num, entry] of section.entries) {
         if (!entries.has(num)) entries.set(num, entry);
         if (entry.kind !== 'offset') continue;
-        const nums = listed.get(entry.offset) ?? new Set();
-        listed.set(entry.offset, nums.add(num));
-        const before = this.file.lookup(older, num);
-        if (entry.offset < older.end && !(before && sameEntry(before, entry))) {
-          throw new PdfStructureError('ENTRY_POINTS_BEFORE_UPDATE');
+        if (entry.offset < older.end) {
+          const before = this.file.lookup(older, num);
+          if (!(before && sameEntry(before, entry))) {
+            throw new PdfStructureError('ENTRY_POINTS_BEFORE_UPDATE');
+          }
+          continue;
         }
+        const nums = listed.get(entry.offset) ?? new Map<number, number>();
+        listed.set(entry.offset, nums.set(num, entry.gen));
       }
     }
-    this.checkAppendedBytes(older, newer, new Set(added.map((s) => s.offset)), listed);
-    return entries;
+    return { entries, added, listed };
+  }
+
+  /** A trailer some viewers would reject makes them rebuild the table by
+   * scanning the file, while others carry on reading it. */
+  private checkAddedTrailer(older: Revision, section: XrefSection): void {
+    const size = plainInteger(section.trailer.entries.get('Size'));
+    const olderSize = integerOf(older.sections[0]!.trailer.entries.get('Size')) ?? 0;
+    if (size === null || size < olderSize || size > MAX_OBJECT_NUMBER + 1) {
+      throw new PdfStructureError('INVALID_TRAILER_SIZE');
+    }
+    for (const num of section.entries.keys()) {
+      if (num >= size) throw new PdfStructureError('ENTRY_BEYOND_TRAILER_SIZE');
+    }
+    const prev = section.trailer.entries.get('Prev');
+    if (prev && plainInteger(prev) === null) throw new PdfStructureError('INVALID_XREF_OFFSET');
   }
 
   /**
-   * Walks the added bytes from end to end. A viewer that rebuilds a damaged
-   * cross-reference table scans for `N G obj`, so an object the table doesn't
-   * list -- loose, in a comment or inside another object -- could still end up
-   * on screen there.
+   * Walks the added bytes from end to end: they must be the listed objects
+   * and cross-reference sections, written in the standard way, and nothing
+   * else. Then scans them like a viewer that rebuilds a damaged table, which
+   * finds `N G obj` wherever it stands -- loose, in a comment, or inside
+   * another object's string or stream.
    */
   private checkAppendedBytes(
     older: Revision,
     newer: Revision,
-    sectionOffsets: Set<number>,
-    listed: Map<number, Set<number>>
+    added: XrefSection[],
+    listed: Map<number, Map<number, number>>
   ): void {
-    const reader = new PdfReader(this.file.bytes, older.end, newer.end);
+    const { bytes } = this.file;
+    const sectionOffsets = new Set(added.map((section) => section.offset));
+    const topLevel = new Set<number>();
+    const reader = new PdfReader(bytes, older.end, newer.end);
     const checkComment = (text: string) => {
       if (text.includes('obj')) throw new PdfStructureError('OBJECT_IN_COMMENT');
     };
     for (;;) {
       reader.skipSpace(checkComment);
-      if (reader.pos >= newer.end) return;
+      if (reader.pos >= newer.end) break;
       const start = reader.pos;
       if (reader.takeWord('startxref')) {
         reader.expectInteger();
       } else if (reader.peekWord() === 'xref') {
         if (!sectionOffsets.has(start)) throw new PdfStructureError('UNLISTED_XREF_SECTION');
-        reader.pos += 4;
-        while (!reader.takeWord('trailer')) {
-          if (reader.takeInteger() === null && !reader.takeWord('n')) reader.expectWord('f');
-        }
+        reader.pos = expectStandardXrefTable(bytes, start, newer.end) + 'trailer'.length;
         reader.readValue();
       } else {
         const header = reader.takeObjectHeader();
         if (!header) throw new PdfStructureError('UNEXPECTED_BYTES_IN_UPDATE');
-        if (!sectionOffsets.has(start) && !listed.get(start)?.has(header.num)) {
-          throw new PdfStructureError('UNLISTED_OBJECT');
+        const nums = listed.get(start);
+        if (!sectionOffsets.has(start) && !nums) throw new PdfStructureError('UNLISTED_OBJECT');
+        for (const [num, gen] of nums ?? []) {
+          if (num !== header.num || gen !== header.gen) {
+            throw new PdfStructureError('OBJECT_HEADER_MISMATCH');
+          }
         }
-        const bodyStart = reader.pos;
+        topLevel.add(start);
         reader.pos = this.file.readObjectAt(start, newer.end, newer).span!.end;
-        if (OBJECT_HEADER.test(this.file.bytes.toString('latin1', bodyStart, reader.pos))) {
-          throw new PdfStructureError('OBJECT_INSIDE_OBJECT');
+      }
+    }
+    for (const offset of listed.keys()) {
+      if (!topLevel.has(offset)) throw new PdfStructureError('ENTRY_POINTS_AT_NO_OBJECT');
+    }
+
+    const headers = scanObjectHeaders(bytes, older.end, newer.end);
+    for (const header of headers) {
+      if (!topLevel.has(header.start)) throw new PdfStructureError('OBJECT_INSIDE_OBJECT');
+    }
+    const trailers = new Set(added.map((section) => section.trailerAt));
+    for (const at of scanTrailerKeywords(bytes, older.end, newer.end)) {
+      if (!trailers.has(at)) throw new PdfStructureError('TRAILER_OUTSIDE_XREF_SECTION');
+    }
+    this.checkScanAgrees(
+      newer,
+      headers.filter((header) => !sectionOffsets.has(header.start)),
+      null
+    );
+  }
+
+  /**
+   * The same scan over what the older signer signed. That part can't be
+   * changed any more, but a file prepared for the attack can hold a second
+   * version of an object there, out of the tables' sight, waiting for an
+   * update that makes viewers rebuild the table.
+   */
+  private checkSignedBytes(older: Revision, refs: References): void {
+    if (this.scannedTo === older.end) return;
+    const { bytes } = this.file;
+    const listed = new Set<string>();
+    const sectionStarts = new Set<number>();
+    for (const section of older.sections) {
+      sectionStarts.add(skipSpaceForward(bytes, section.offset));
+      if (section.hybridAt !== null) sectionStarts.add(skipSpaceForward(bytes, section.hybridAt));
+      for (const [num, entry] of section.entries) {
+        if (entry.kind === 'offset') listed.add(`${num}@${skipSpaceForward(bytes, entry.offset)}`);
+      }
+    }
+    const headers = scanObjectHeaders(bytes, 0, older.end).filter(
+      (header) => !sectionStarts.has(header.start)
+    );
+    for (const header of headers) {
+      if (!listed.has(`${header.num}@${header.start}`)) {
+        throw new PdfStructureError('OBJECT_NOT_IN_XREF');
+      }
+    }
+    const trailers = new Set(older.sections.map((section) => section.trailerAt));
+    for (const at of scanTrailerKeywords(bytes, 0, older.end)) {
+      if (!trailers.has(at)) throw new PdfStructureError('TRAILER_OUTSIDE_XREF_SECTION');
+    }
+    this.checkScanAgrees(older, headers, refs);
+  }
+
+  /**
+   * A viewer that scans takes, for each object, the definition that comes
+   * last in the file -- as an object of its own or packed in an object
+   * stream. That must be the one `revision`'s table uses. An object the table
+   * calls removed may still be in the file when nothing refers to it
+   * (`olderRefs`); in an update, not at all.
+   */
+  private checkScanAgrees(
+    revision: Revision,
+    headers: ObjectHeader[],
+    olderRefs: References | null
+  ): void {
+    const { bytes } = this.file;
+    const last = new Map<number, { at: number; packed: boolean; index: number }>();
+    for (const header of headers)
+      last.set(header.num, { at: header.start, packed: false, index: 0 });
+    for (const header of headers) {
+      if (!this.isObjectStream(header, revision.end)) continue;
+      for (const [num, index] of this.file.packedNumbers(header.start, revision)) {
+        const known = last.get(num);
+        if (!known || known.at < header.start) {
+          last.set(num, { at: header.start, packed: true, index });
         }
       }
+    }
+    for (const [num, definition] of last) {
+      const entry = this.file.lookup(revision, num);
+      if (!entry || entry.kind === 'free') {
+        if (!olderRefs || (olderRefs.counts.get(num) ?? 0) > 0) {
+          throw new PdfStructureError('REMOVED_OBJECT_STILL_IN_FILE');
+        }
+        continue;
+      }
+      let current = entry;
+      if (entry.kind === 'compressed') {
+        const container = this.file.lookup(revision, entry.container);
+        if (container?.kind !== 'offset') throw new PdfStructureError('INVALID_OBJECT_STREAM');
+        current = container;
+      }
+      if (
+        definition.packed !== (entry.kind === 'compressed') ||
+        (entry.kind === 'compressed' && definition.index !== entry.index) ||
+        skipSpaceForward(bytes, (current as { offset: number }).offset) !== definition.at
+      ) {
+        throw new PdfStructureError('OLDER_DEFINITION_COMES_LAST');
+      }
+    }
+  }
+
+  private isObjectStream(header: ObjectHeader, end: number): boolean {
+    try {
+      const value = new PdfReader(this.file.bytes, header.end, end).readValue();
+      return nameOf(dictGet(value, 'Type')) === 'ObjStm';
+    } catch (error) {
+      if (error instanceof PdfStructureError) return false;
+      throw error;
     }
   }
 

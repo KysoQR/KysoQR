@@ -13,6 +13,7 @@ import {
   isAddressAllowed,
   setAiaRetryDelaysForTests,
 } from './aiaCertFetcher';
+import { runWithAbortSignal } from './abortScope';
 
 /**
  * Exercises the real network+security layer (`node:http`/`node:https` with a
@@ -208,6 +209,45 @@ describe('fetchBytesWithGuards', () => {
       isAddressAllowed: () => true,
     });
     expect(Buffer.from(bytes).toString('utf8')).toBe('final content');
+  });
+
+  /** Answers at once, then sends one more byte every 20ms for as long as the
+   * client stays: the connection is never silent and never finishes. */
+  const slowServer = () =>
+    startServer((_req, res) => {
+      res.writeHead(200);
+      res.write('x');
+      const drip = setInterval(() => res.write('x'), 20);
+      res.on('close', () => clearInterval(drip));
+    });
+  const guards = { maxRedirects: 0, maxBytes: 1_000_000, isAddressAllowed: () => true };
+
+  it('gives up on a server that keeps the connection alive one byte at a time', async () => {
+    const url = await slowServer();
+    const started = Date.now();
+    await expect(fetchBytesWithGuards(url, { ...guards, timeoutMs: 200 })).rejects.toThrow(
+      /timed out/
+    );
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
+
+  it('ends a download when the verification it belongs to is stopped', async () => {
+    const url = await slowServer();
+    const stop = new AbortController();
+    const started = Date.now();
+    const download = runWithAbortSignal(stop.signal, () =>
+      fetchBytesWithGuards(url, { ...guards, timeoutMs: 30_000 })
+    );
+    setTimeout(() => stop.abort(), 100);
+    await expect(download).rejects.toThrow(/verification stopped/);
+    expect(Date.now() - started).toBeLessThan(1500);
+
+    // ...and starts no new one afterwards.
+    await expect(
+      runWithAbortSignal(stop.signal, () =>
+        fetchBytesWithGuards(url, { ...guards, timeoutMs: 30_000 })
+      )
+    ).rejects.toThrow(/verification stopped/);
   });
 
   it('throws once redirects exceed maxRedirects', async () => {

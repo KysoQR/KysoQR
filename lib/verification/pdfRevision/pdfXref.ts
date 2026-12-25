@@ -22,6 +22,10 @@ export interface XrefSection {
   prev: number | null;
   /** Has a /XRefStm: viewers without support for it see other objects. */
   hybrid: boolean;
+  /** Offset of the `trailer` keyword; null for a cross-reference stream. */
+  trailerAt: number | null;
+  /** Offset of the /XRefStm stream of a hybrid section. */
+  hybridAt: number | null;
 }
 
 export interface PdfObject {
@@ -122,6 +126,7 @@ export class PdfFile {
   private readonly containers = new Map<number, ObjectContainer>();
   private entryCount = 0;
   private inflatedBytes = 0;
+  private readonly inflatedAt = new Set<number>();
   private objectReads = 0;
 
   constructor(readonly bytes: Buffer) {}
@@ -184,18 +189,28 @@ export class PdfFile {
         this.addEntry(entries, first + i, entry);
       }
     }
+    const trailerAt = reader.pos - 'trailer'.length;
     const trailer = reader.readValue();
     if (trailer.kind !== 'dict') throw new PdfStructureError('INVALID_TRAILER');
 
-    const hybridAt = trailer.entries.get('XRefStm');
-    if (hybridAt) {
-      const extra = this.readXrefStream(this.requireOffset(hybridAt), end);
+    const hybridValue = trailer.entries.get('XRefStm');
+    const hybridAt = hybridValue ? this.requireOffset(hybridValue) : null;
+    if (hybridAt !== null) {
+      const extra = this.readXrefStream(hybridAt, end);
       for (const [num, entry] of extra.entries) {
         const own = entries.get(num);
         if (!own || own.kind === 'free') entries.set(num, entry);
       }
     }
-    return { offset, entries, trailer, prev: this.prevOf(trailer), hybrid: hybridAt !== undefined };
+    return {
+      offset,
+      entries,
+      trailer,
+      prev: this.prevOf(trailer),
+      hybrid: hybridAt !== null,
+      trailerAt,
+      hybridAt,
+    };
   }
 
   private readXrefStream(offset: number, end: number): XrefSection {
@@ -245,7 +260,15 @@ export class PdfFile {
         else throw new PdfStructureError('INVALID_XREF_STREAM');
       }
     }
-    return { offset, entries, trailer: dict, prev: this.prevOf(dict), hybrid: false };
+    return {
+      offset,
+      entries,
+      trailer: dict,
+      prev: this.prevOf(dict),
+      hybrid: false,
+      trailerAt: null,
+      hybridAt: null,
+    };
   }
 
   /** Two entries for one object in a single section: viewers disagree. */
@@ -281,7 +304,9 @@ export class PdfFile {
     });
   }
 
-  private decodeStream(dict: PdfDict, data: Buffer): Buffer {
+  /** `countOnceAt`: the stream's offset, for one that may be decoded again --
+   * its size then counts towards the file's total only the first time. */
+  private decodeStream(dict: PdfDict, data: Buffer, countOnceAt?: number): Buffer {
     const single = (value: PdfValue | undefined): PdfValue | undefined => {
       if (value?.kind !== 'array') return value;
       if (value.items.length > 1) throw new PdfStructureError('UNSUPPORTED_FILTER');
@@ -296,9 +321,12 @@ export class PdfFile {
     } catch {
       throw new PdfStructureError('INFLATE_FAILED');
     }
-    this.inflatedBytes += inflated.length;
-    if (this.inflatedBytes > MAX_TOTAL_INFLATED_BYTES)
-      throw new PdfStructureError('INFLATED_TOO_LARGE');
+    if (countOnceAt === undefined || !this.inflatedAt.has(countOnceAt)) {
+      if (countOnceAt !== undefined) this.inflatedAt.add(countOnceAt);
+      this.inflatedBytes += inflated.length;
+      if (this.inflatedBytes > MAX_TOTAL_INFLATED_BYTES)
+        throw new PdfStructureError('INFLATED_TOO_LARGE');
+    }
     return undoPredictor(inflated, single(dict.entries.get('DecodeParms')));
   }
 
@@ -373,16 +401,27 @@ export class PdfFile {
   private container(revision: Revision, num: number): ObjectContainer {
     const entry = this.lookup(revision, num);
     if (entry?.kind !== 'offset') throw new PdfStructureError('INVALID_OBJECT_STREAM');
-    const cached = this.containers.get(entry.offset);
+    return this.containerAt(entry.offset, revision, num, entry.gen);
+  }
+
+  /** What the object stream at `offset` holds (object number -> index),
+   * whether or not the cross-reference table still uses it. */
+  packedNumbers(offset: number, revision: Revision): Map<number, number> {
+    const packed = new Map<number, number>();
+    for (const [num, { index }] of this.containerAt(offset, revision)) packed.set(num, index);
+    return packed;
+  }
+
+  private containerAt(
+    offset: number,
+    revision: Revision,
+    num?: number,
+    gen?: number
+  ): ObjectContainer {
+    const cached = this.containers.get(offset);
     if (cached) return cached;
 
-    const { value: dict, stream } = this.readObjectAt(
-      entry.offset,
-      revision.end,
-      revision,
-      num,
-      entry.gen
-    );
+    const { value: dict, stream } = this.readObjectAt(offset, revision.end, revision, num, gen);
     const count = integerOf(this.resolve(revision, dictGet(dict, 'N')) ?? undefined);
     const first = integerOf(this.resolve(revision, dictGet(dict, 'First')) ?? undefined);
     if (
@@ -394,7 +433,7 @@ export class PdfFile {
     ) {
       throw new PdfStructureError('INVALID_OBJECT_STREAM');
     }
-    const data = this.decodeStream(dict, stream);
+    const data = this.decodeStream(dict, stream, offset);
     this.objectReads += count;
     if (this.objectReads > MAX_OBJECT_READS) throw new PdfStructureError('TOO_MANY_OBJECTS');
 
@@ -410,7 +449,7 @@ export class PdfFile {
     if (this.containers.size >= CONTAINER_CACHE_SIZE) {
       this.containers.delete(this.containers.keys().next().value!);
     }
-    this.containers.set(entry.offset, objects);
+    this.containers.set(offset, objects);
     return objects;
   }
 }
