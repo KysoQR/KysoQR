@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createVerifyGate } from './verifyGate';
 
-const later = <T>(ms: number, value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
+const later = <T>(ms: number, value: T) =>
+  new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
 
 describe('createVerifyGate', () => {
   it('runs the work and returns its value', async () => {
@@ -30,6 +31,26 @@ describe('createVerifyGate', () => {
     await work;
     await later(0, null);
     expect(gate.running).toBe(0);
+  });
+
+  it('tells the work to stop at the deadline, and the slot is free once it does', async () => {
+    const gate = createVerifyGate({ maxConcurrent: 1, deadlineMs: 10 });
+    const untilStopped = (signal: AbortSignal) =>
+      new Promise<string>((resolve) => signal.addEventListener('abort', () => resolve('stopped')));
+    await expect(gate.run(untilStopped)).resolves.toEqual({ kind: 'timeout' });
+    await later(0, null);
+    expect(gate.running).toBe(0);
+  });
+
+  it('does not stop work that ends in time', async () => {
+    const gate = createVerifyGate({ maxConcurrent: 1, deadlineMs: 1000 });
+    let seen!: AbortSignal;
+    await gate.run((signal) => {
+      seen = signal;
+      return later(5, 'ok');
+    });
+    await later(20, null);
+    expect(seen.aborted).toBe(false);
   });
 
   it('passes a failure through and frees the slot', async () => {

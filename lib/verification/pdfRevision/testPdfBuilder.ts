@@ -50,6 +50,10 @@ export interface ReviseOptions {
   entriesAt?: Record<number, number>;
   /** Raw text written before the xref section. */
   raw?: string;
+  /** Rewrites the xref table, from `xref` up to `trailer`. */
+  rewriteTable?: (table: string) => string;
+  /** Rewrites the trailer's entries (`/Size 9 /Root 1 0 R /Prev 123`). */
+  rewriteTrailer?: (entries: string) => string;
 }
 
 const latin1 = (text: string): Buffer => Buffer.from(text, 'latin1');
@@ -78,10 +82,12 @@ export function revise(
     ...Object.keys(objects).map((num) => Number(num) + 1),
     ...earlierSizes.map((match) => Number(match[1])),
   ].reduce((max, value) => Math.max(max, value), 0);
-  const trailerEntries =
+  const rewriteTrailer = options.rewriteTrailer ?? ((entries: string) => entries);
+  const trailerEntries = rewriteTrailer(
     `/Size ${size} /Root ${options.root ?? 1} 0 R` +
-    (prev === null ? '' : ` /Prev ${prev}`) +
-    (options.trailer ? ` ${options.trailer}` : '');
+      (prev === null ? '' : ` /Prev ${prev}`) +
+      (options.trailer ? ` ${options.trailer}` : '')
+  );
 
   for (const [num, body] of Object.entries(options.unlisted ?? {})) {
     push(latin1(`${num} 0 obj\n${body}\nendobj\n`));
@@ -111,6 +117,7 @@ export function revise(
     for (const [num, offset] of listed) {
       table += `${num} 1\n${String(offset).padStart(10, '0')} 00000 n \n`;
     }
+    if (options.rewriteTable) table = options.rewriteTable(table);
     push(latin1(`${table}trailer\n<< ${trailerEntries} >>\nstartxref\n${start}\n%%EOF\n`));
     return Buffer.concat(chunks);
   }

@@ -4,7 +4,8 @@ export type PdfSignatureExtractionError =
   | { kind: 'NO_SIGNATURE_FIELD_FOUND' }
   | { kind: 'MALFORMED_BYTE_RANGE'; detail?: string }
   | { kind: 'MALFORMED_CONTENTS'; detail?: string }
-  | { kind: 'MALFORMED_SIGNATURE_DICTIONARY'; detail?: string };
+  | { kind: 'MALFORMED_SIGNATURE_DICTIONARY'; detail?: string }
+  | { kind: 'TOO_MANY_SIGNATURES'; count: number };
 
 export type ExtractCmsSuccess = {
   cmsDer: Buffer;
@@ -187,18 +188,29 @@ function extractContents(
  * - Supports CMS-based signatures (adbe.pkcs7.detached, ETSI.CAdES.detached);
  *   any other SubFilter is still extracted, flagged `supported: false`.
  * - Returns a trimmed DER buffer (without trailing null padding) per signature.
+ *
+ * `maxSignatures`: more signed /ByteRange entries than this is answered with
+ * `TOO_MANY_SIGNATURES` before any /Contents is decoded -- an entry costs 20
+ * bytes of upload, and decoding copies its /Contents.
  */
-export function extractAllCmsFromSignedPdf(pdfBytes: Buffer): ExtractAllCmsResult {
+export function extractAllCmsFromSignedPdf(
+  pdfBytes: Buffer,
+  maxSignatures = Number.POSITIVE_INFINITY
+): ExtractAllCmsResult {
   const byteRangeMatches = findByteRanges(pdfBytes);
   const signedMatches = byteRangeMatches.filter(
     ({ range }) => range.length === 4 && range.every((value) => /^\d+$/.test(value))
   );
+  if (signedMatches.length > maxSignatures) {
+    return { ok: false, error: { kind: 'TOO_MANY_SIGNATURES', count: signedMatches.length } };
+  }
 
   if (signedMatches.length === 0) {
     return { ok: false, error: { kind: 'NO_SIGNATURE_FIELD_FOUND' } };
   }
 
   const values: ExtractCmsSuccess[] = [];
+  const contentsSeen = new Set<number>();
   let searchOffset = 0;
 
   for (const { range, rangeString } of signedMatches) {
@@ -224,6 +236,22 @@ export function extractAllCmsFromSignedPdf(pdfBytes: Buffer): ExtractAllCmsResul
     searchOffset = byteRangePosition + byteRangeBuf.length;
 
     const scope = findSignatureObjectScope(pdfBytes, byteRangePosition);
+    // A signature dictionary has one /ByteRange and one /Contents. Looked at
+    // before decoding: many /ByteRange entries sharing one large /Contents
+    // would have it copied once for each of them.
+    const contentsAt = pdfBytes.indexOf('/Contents', scope.start, 'latin1');
+    if (contentsAt !== -1 && contentsAt < scope.end) {
+      if (contentsSeen.has(contentsAt)) {
+        return {
+          ok: false,
+          error: {
+            kind: 'MALFORMED_SIGNATURE_DICTIONARY',
+            detail: 'Several /ByteRange entries share one /Contents',
+          },
+        };
+      }
+      contentsSeen.add(contentsAt);
+    }
     const subFilterRaw = extractSubFilter(pdfBytes, scope);
     if (!subFilterRaw) {
       return {

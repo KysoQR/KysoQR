@@ -178,6 +178,32 @@ describe('verifyPdfSignatures — many signatures in one file', () => {
     ).rejects.toBeInstanceOf(TooManySignaturesError);
   });
 
+  it('refuses too many signatures before decoding any of them', async () => {
+    // 20 bytes of upload per entry, each of which would copy the 4MB /Contents.
+    const pdf = Buffer.from(
+      `%PDF-1.7\n1 0 obj\n<< /Type /Sig /SubFilter /adbe.pkcs7.detached /Contents <3080${'00'.repeat(4_000_000)}>\n` +
+        `${'/ByteRange [0 1 2 3]\n'.repeat(400)}>>\nendobj\n%%EOF\n`,
+      'latin1'
+    );
+    const before = process.memoryUsage().arrayBuffers;
+    const started = Date.now();
+    await expect(verifyPdfSignatures(pdf, trustStore)).rejects.toMatchObject({ count: 400 });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(50_000_000);
+  });
+
+  it('refuses several /ByteRange entries that share one /Contents', async () => {
+    const pdf = Buffer.from(
+      `%PDF-1.7\n1 0 obj\n<< /Type /Sig /SubFilter /adbe.pkcs7.detached /Contents <3080${'00'.repeat(64)}>\n` +
+        `${'/ByteRange [0 1 2 3]\n'.repeat(MAX_SIGNATURES_PER_PDF)}>>\nendobj\n%%EOF\n`,
+      'latin1'
+    );
+    const detailed = await verifyPdfSignaturesDetailed(pdf, trustStore);
+    expect(detailed).toHaveLength(1);
+    expect(detailed[0]!.result.status).toBe('SIGNATURE_INVALID');
+    expect(detailed[0]!.detail?.reason).toBe('MALFORMED_SIGNATURE_DICTIONARY');
+  });
+
   it('flags ALL signatures when bytes are appended after the newest signature', async () => {
     const pdf = Buffer.concat([
       buildPdfWithSequentialSignatures(12, cert, privateKey),

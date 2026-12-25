@@ -9,6 +9,7 @@ import {
   TooManySignaturesError,
   verifyPdfSignaturesDetailed,
 } from '@/lib/verification/verifyPdfSignatures';
+import { runWithAbortSignal } from '@/lib/verification/abortScope';
 import { createVerifyGate } from '@/lib/verification/verifyGate';
 
 export const runtime = 'nodejs';
@@ -96,7 +97,9 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const outcome = await gate.run(() => verifyPdfSignaturesDetailed(buffer, getTrustStore()));
+    const outcome = await gate.run((signal) =>
+      runWithAbortSignal(signal, () => verifyPdfSignaturesDetailed(buffer, getTrustStore()))
+    );
     if (outcome.kind === 'busy') {
       return unavailable({
         error: 'SERVER_BUSY',

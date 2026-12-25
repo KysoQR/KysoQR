@@ -6,6 +6,7 @@ import {
   buildSelfSignedSigner,
   buildSignedContract,
   CONTRACT,
+  contractObjects,
   cosign,
   lastStartXref,
   OBJECT_STREAM_NUM,
@@ -289,10 +290,18 @@ describe('diffSignedRevisions — updates that only sign', () => {
     steps(pdf).forEach((result) => clean(result));
   });
 
-  it('accepts an object stream written again with the same objects', () => {
-    const base = buildSignedContract(signer, {}, { xref: 'stream' });
-    const update = { [OBJECT_STREAM_NUM]: repackObjectStream(base) };
-    steps(cosign(base, 1, signer, update)).forEach((result) => clean(result));
+  it.each<[string, (table: string) => string]>([
+    ['a blank line before the trailer', (table) => `${table}\n`],
+    ['entries ending in CR LF', (table) => table.replace(/ n \n/g, ' n\r\n')],
+    ['the usual entry for object 0', (table) => `${table}0 1\n0000000000 65535 f \n`],
+  ])('accepts an xref table with %s', (_, rewriteTable) => {
+    clean(step({}, {}, { rewriteTable }));
+  });
+
+  it('accepts a removed object left in the signed file when nothing refers to it', () => {
+    const draft = revise(null, contractObjects({ 30: APPEARANCE }));
+    const base = signRevision(revise(draft, {}, { free: [30] }), signer);
+    clean(steps(cosign(base, 1, signer))[0]!);
   });
 
   it('accepts many signatures on a long document', () => {
@@ -515,6 +524,152 @@ describe('diffSignedRevisions — files that cannot be read reliably', () => {
   ])('does not vouch for %s', (_, reason, options) => {
     const update: TestObjects = reason === 'OBJECT_INSIDE_OBJECT' ? { 40: streamBody(hidden) } : {};
     expect(step(update, {}, options)).toEqual(undetermined(reason));
+  });
+
+  // Viewers read an xref table by column or word by word, and rebuild it by
+  // scanning the file when they find it damaged -- each by its own rules.
+  it.each<[string, string, ReviseOptions]>([
+    [
+      'an xref entry cut short by a comment that hides another entry',
+      'NON_STANDARD_XREF_TABLE',
+      {
+        rewriteTable: (table) =>
+          table.replace(' 00000 n \n', ' 00000 n %4 1 0000000999 00000 n  \n'),
+      },
+    ],
+    [
+      'xref entries shorter than 20 bytes',
+      'NON_STANDARD_XREF_TABLE',
+      { rewriteTable: (table) => table.replace(/ n \n/g, ' n\n') },
+    ],
+    [
+      'xref entries without their leading zeros',
+      'NON_STANDARD_XREF_TABLE',
+      { rewriteTable: (table) => table.replace(/\n0+(\d+) 00000 n /g, '\n$1 0 n ') },
+    ],
+    [
+      'text after the xref keyword',
+      'NON_STANDARD_XREF_TABLE',
+      { rewriteTable: (table) => table.replace('xref\n', 'xref %x\n') },
+    ],
+    [
+      'a trailer without /Size',
+      'INVALID_TRAILER_SIZE',
+      { rewriteTrailer: (entries) => entries.replace(/\/Size \d+ /, '') },
+    ],
+    [
+      'a trailer whose /Size is below the signed one',
+      'INVALID_TRAILER_SIZE',
+      { rewriteTrailer: (entries) => entries.replace(/\/Size \d+/, '/Size 3') },
+    ],
+    [
+      'an xref entry for an object number past /Size',
+      'ENTRY_BEYOND_TRAILER_SIZE',
+      { free: [9000] },
+    ],
+    [
+      'a /Prev that is not a plain integer',
+      'INVALID_XREF_OFFSET',
+      { rewriteTrailer: (entries) => entries.replace(/(\/Prev \d+)/, '$1.0') },
+    ],
+  ])('does not vouch for %s', (_, reason, options) => {
+    expect(step({}, {}, options)).toEqual(undetermined(reason));
+  });
+
+  it('does not vouch for a trailer of a cross-reference stream that viewers reject', () => {
+    const base = buildSignedContract(signer, {}, { xref: 'stream' });
+    const rewriteTrailer = (entries: string) => entries.replace(/(\/Prev \d+)/, '$1.0');
+    expect(steps(cosign(base, 1, signer, {}, { xref: 'stream', rewriteTrailer }))).toEqual([
+      undetermined('INVALID_XREF_OFFSET'),
+    ]);
+  });
+
+  it.each<[string, string, string]>([
+    ['a NUL as the space', '4 0\0obj', 'OBJECT_INSIDE_OBJECT'],
+    ['a form feed as the space', '4 0\fobj', 'OBJECT_INSIDE_OBJECT'],
+    ['no space before obj', '4 0obj', 'OBJECT_INSIDE_OBJECT'],
+    ['a comment before obj', '4 0%x\nobj', 'AMBIGUOUS_OBJECT_HEADER'],
+  ])('does not vouch for an object hidden in a stream with %s', (_, header, reason) => {
+    const update = { 40: streamBody(`${header}\n${CONTRACT.text('900')}\nendobj`) };
+    expect(step(update)).toEqual(undetermined(reason));
+  });
+
+  it('does not vouch for an xref entry that points at no object', () => {
+    const base = buildSignedContract(signer);
+    const options = { entriesAt: { 40: base.length + 3 } };
+    expect(steps(cosign(base, 1, signer, { 41: APPEARANCE }, options))).toEqual([
+      undetermined('ENTRY_POINTS_AT_NO_OBJECT'),
+    ]);
+  });
+
+  it('does not vouch for an update that writes an object stream again', () => {
+    // The stream still holds the page as it was before this signature. A viewer
+    // that scans the file finds that copy after the new page object.
+    const base = buildSignedContract(signer, {}, { xref: 'stream' });
+    const update = { [OBJECT_STREAM_NUM]: repackObjectStream(base) };
+    expect(steps(cosign(base, 1, signer, update))).toEqual([
+      undetermined('OLDER_DEFINITION_COMES_LAST'),
+    ]);
+  });
+
+  /** Files prepared before the first signature: a second version of the
+   * content waits in the signed bytes, out of the xref tables' sight. A later
+   * update needs no trick of its own, only something that makes a viewer
+   * rebuild the table. Each of these showed the other content in a real
+   * viewer (PDFium, MuPDF or Poppler). */
+  describe('with other content waiting in the signed bytes', () => {
+    const other = CONTRACT.text('900');
+
+    it('does not vouch when an object is in the file but in no xref table', () => {
+      const base = buildSignedContract(signer, {}, { unlisted: { 4: other } });
+      expect(steps(cosign(base, 1, signer))).toEqual([undetermined('OBJECT_NOT_IN_XREF')]);
+    });
+
+    it('does not vouch when an object is hidden inside a stream', () => {
+      const base = buildSignedContract(signer, { 60: streamBody(`4 0 obj\n${other}\nendobj`) });
+      expect(steps(cosign(base, 1, signer))).toEqual([undetermined('OBJECT_NOT_IN_XREF')]);
+    });
+
+    it('does not vouch when the object in use is not the last one in the file', () => {
+      // Both versions are listed, by two tables; the newer table picks the first.
+      const draft = revise(null, contractObjects({ 4: other }), {
+        unlisted: { 4: CONTRACT.text('100.000.000') },
+      });
+      const inUse = draft.indexOf('4 0 obj');
+      const base = signRevision(revise(draft, {}, { entriesAt: { 4: inUse } }), signer);
+      expect(steps(cosign(base, 1, signer))).toEqual([undetermined('OLDER_DEFINITION_COMES_LAST')]);
+    });
+
+    it('does not vouch when the page still draws an object marked as removed', () => {
+      const contents = '[4 0 R 30 0 R]';
+      const page = (annots: string) => CONTRACT.page(annots, { contents });
+      const draft = revise(null, contractObjects({ 3: page('8 0 R 20 0 R'), 30: other }));
+      const base = signRevision(revise(draft, {}, { free: [30] }), signer);
+      expect(steps(cosign(base, 1, signer, { 3: page(ANNOTS) }))).toEqual([
+        undetermined('REMOVED_OBJECT_STILL_IN_FILE'),
+      ]);
+    });
+
+    it('does not vouch when an unused object stream holds another page object', () => {
+      const page = CONTRACT.page('8 0 R 20 0 R', { contents: '40 0 R' });
+      const packed = streamBody(`3 0 ${page}`, '/Type /ObjStm /N 1 /First 4');
+      const base = buildSignedContract(signer, { 40: other, 50: packed });
+      expect(steps(cosign(base, 1, signer))).toEqual([undetermined('OLDER_DEFINITION_COMES_LAST')]);
+    });
+
+    it('does not vouch when a stream holds a trailer', () => {
+      const base = buildSignedContract(signer, { 60: streamBody('trailer\n<< /Root 40 0 R >>') });
+      expect(steps(cosign(base, 1, signer))).toEqual([
+        undetermined('TRAILER_OUTSIDE_XREF_SECTION'),
+      ]);
+    });
+
+    it('still reports a change of content as a change', () => {
+      const base = buildSignedContract(signer, {}, { unlisted: { 4: other } });
+      expect(steps(cosign(base, 1, signer, { 4: other }))).toEqual([
+        { kind: 'content-changed', reason: 'OBJECT_CHANGED' },
+      ]);
+    });
   });
 
   it('does not vouch for an entry pointing back into the signed bytes', () => {

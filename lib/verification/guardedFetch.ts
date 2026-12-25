@@ -9,6 +9,7 @@ import {
 } from 'node:dns';
 import { BlockList, isIPv4, isIPv6 } from 'node:net';
 import { isCloudflareWorkers } from '@/lib/runtime';
+import { currentAbortSignal } from './abortScope';
 
 /**
  * SSRF-safe fetch core, shared by any caller that must fetch a URL taken from
@@ -205,6 +206,7 @@ function requestOnce(
       reject(error);
       return;
     }
+    const signal = currentAbortSignal();
     const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const req = transport(
       {
@@ -245,7 +247,18 @@ function requestOnce(
         res.on('error', reject);
       }
     );
-    req.on('timeout', () => req.destroy(new Error(`Guarded fetch to ${url.hostname} timed out`)));
+    // `timeout` only fires on a socket that went silent. A server that sends
+    // one byte every few seconds never trips it, so the whole request gets a
+    // limit too, and ends at once when the verification it serves is stopped.
+    const timedOut = () => req.destroy(new Error(`Guarded fetch to ${url.hostname} timed out`));
+    const total = setTimeout(timedOut, guards.timeoutMs);
+    const stopped = () => req.destroy(new Error('Guarded fetch: verification stopped'));
+    signal?.addEventListener('abort', stopped, { once: true });
+    req.on('close', () => {
+      clearTimeout(total);
+      signal?.removeEventListener('abort', stopped);
+    });
+    req.on('timeout', timedOut);
     req.on('error', reject);
     if (requestOptions.body) req.write(requestOptions.body);
     req.end();
@@ -335,6 +348,7 @@ async function fetchBytesWithGuardsOnWorkers(
   requestOptions: GuardedRequestOptions
 ): Promise<ArrayBuffer> {
   const allow = guards.isAddressAllowed ?? isAddressAllowed;
+  const stop = currentAbortSignal();
   let currentUrl = url;
 
   for (let redirectCount = 0; ; redirectCount += 1) {
@@ -363,12 +377,15 @@ async function fetchBytesWithGuardsOnWorkers(
         headers: requestOptions.headers,
         body: requestOptions.body ? new Uint8Array(requestOptions.body) : undefined,
         redirect: 'manual',
-        signal: AbortSignal.timeout(guards.timeoutMs),
+        signal: stop
+          ? AbortSignal.any([AbortSignal.timeout(guards.timeoutMs), stop])
+          : AbortSignal.timeout(guards.timeoutMs),
       });
     } catch (error) {
       if (error instanceof Error && error.name === 'TimeoutError') {
         throw new Error(`Guarded fetch to ${parsed.hostname} timed out`);
       }
+      if (stop?.aborted) throw new Error('Guarded fetch: verification stopped');
       throw error;
     }
 
@@ -419,6 +436,8 @@ export async function fetchBytesWithGuards(
   guards: FetchGuards,
   requestOptions: GuardedRequestOptions = {}
 ): Promise<ArrayBuffer> {
+  // Stopped work starts no new download; the ones in flight end on the signal.
+  if (currentAbortSignal()?.aborted) throw new Error('Guarded fetch: verification stopped');
   return isCloudflareWorkers()
     ? fetchBytesWithGuardsOnWorkers(url, guards, requestOptions)
     : fetchBytesWithGuardsOnNode(url, guards, requestOptions);

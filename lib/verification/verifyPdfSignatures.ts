@@ -436,9 +436,12 @@ export async function verifyPdfSignaturesDetailed(
   pdfBytes: Buffer,
   trustStore: TrustStore
 ): Promise<DetailedVerificationResult[]> {
-  const extraction = extractAllCmsFromSignedPdf(pdfBytes);
+  const extraction = extractAllCmsFromSignedPdf(pdfBytes, MAX_SIGNATURES_PER_PDF);
   if (!extraction.ok) {
     if (extraction.error.kind === 'NO_SIGNATURE_FIELD_FOUND') return [];
+    if (extraction.error.kind === 'TOO_MANY_SIGNATURES') {
+      throw new TooManySignaturesError(extraction.error.count);
+    }
     return [
       {
         result: {
@@ -451,7 +454,6 @@ export async function verifyPdfSignaturesDetailed(
   }
 
   const all = extraction.values;
-  if (all.length > MAX_SIGNATURES_PER_PDF) throw new TooManySignaturesError(all.length);
   // Signatures of this one PDF share intermediate-certificate downloads (one
   // fetch per CA, not one per signature); never shared across requests.
   const aiaInFlight: AiaInFlight = new Map();
