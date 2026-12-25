@@ -3,16 +3,24 @@ import type { CasSignatureField } from '../cas/CasProvider';
 const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-/** Ratio limits ported from x-sign-web/src/utils/signatureFields.ts ("Size
- * limits match CAS's own reference client"). MAX_WIDTH_RATIO is our own
- * addition — the old app only bounded height on both ends, not width. */
-export const MIN_WIDTH_RATIO = 0.16;
-export const MAX_WIDTH_RATIO = 0.6;
+/** Size of a box we place, as a share of the page: settled on 2026-12-25 after
+ * two rounds of test signing on CAS, which refuses anything outside it. In a
+ * smaller box the signer's name, date and ID no longer fit. The verifier has
+ * its own, wider limit (pdfRevision/revisionDiff.ts): files signed under the
+ * earlier limits must keep verifying. */
+export const MIN_WIDTH_RATIO = 0.25;
+export const MAX_WIDTH_RATIO = 0.4;
+export const MIN_HEIGHT_RATIO = 0.07;
+export const MAX_HEIGHT_RATIO = 0.14;
+/** A box is at least this many times wider than it is high, on paper (not in
+ * ratios). It takes the page size to tell, so only the placement UI holds
+ * boxes to it (`fitField`). */
+export const MIN_BOX_ASPECT = 2;
+/** `1 - width + width` can land just above 1: not a box outside the page. */
+const RATIO_TOLERANCE = 1e-6;
 /** Most boxes in one request (or one workflow step): far above any real
  * document, low enough that a request can't forward tens of thousands to CAS. */
 export const MAX_SIGNATURE_FIELDS = 50;
-export const MIN_HEIGHT_RATIO = 0.055;
-export const MAX_HEIGHT_RATIO = 0.22;
 
 export interface SignatureFieldProps {
   /** 1-based page index. */
@@ -73,10 +81,17 @@ export class SignatureField {
         `heightRatio must be between ${MIN_HEIGHT_RATIO} and ${MAX_HEIGHT_RATIO}, got ${heightRatio}`
       );
     }
+    const xRatio = clamp01(props.xRatio);
+    const yRatio = clamp01(props.yRatio);
+    if (xRatio + widthRatio > 1 + RATIO_TOLERANCE || yRatio + heightRatio > 1 + RATIO_TOLERANCE) {
+      throw new SignatureFieldValidationError(
+        'the box must be inside the page: xRatio + widthRatio and yRatio + heightRatio must be at most 1'
+      );
+    }
     return new SignatureField({
       page: props.page,
-      xRatio: clamp01(props.xRatio),
-      yRatio: clamp01(props.yRatio),
+      xRatio,
+      yRatio,
       widthRatio,
       heightRatio,
     });
@@ -148,6 +163,49 @@ export function fromCasConvention(raw: unknown): SignatureFieldProps | null {
 // ---------------------------------------------------------------------------
 // Client-side placement helpers — ported from x-sign-web/src/utils/signatureFields.ts
 // ---------------------------------------------------------------------------
+
+/**
+ * The nearest box we may place: size within the limits, then moved so it is
+ * inside the page. With `pageAspect` (page width / height, as displayed) it is
+ * also at least MIN_BOX_ASPECT times wider than high: the height gives way
+ * first, and on a page so narrow that even the lowest box is too high, the
+ * width grows up to its maximum. Anything else on `field` is kept.
+ */
+export function fitField<T extends SignatureFieldProps>(field: T, pageAspect?: number): T {
+  let widthRatio = clamp(field.widthRatio, MIN_WIDTH_RATIO, MAX_WIDTH_RATIO);
+  let heightRatio = clamp(field.heightRatio, MIN_HEIGHT_RATIO, MAX_HEIGHT_RATIO);
+  if (pageAspect) {
+    const highest = (widthRatio * pageAspect) / MIN_BOX_ASPECT;
+    heightRatio = clamp(heightRatio, MIN_HEIGHT_RATIO, Math.max(highest, MIN_HEIGHT_RATIO));
+    const narrowest = (heightRatio * MIN_BOX_ASPECT) / pageAspect;
+    widthRatio = clamp(narrowest, widthRatio, MAX_WIDTH_RATIO);
+  }
+  return {
+    ...field,
+    xRatio: clamp(field.xRatio, 0, 1 - widthRatio),
+    yRatio: clamp(field.yRatio, 0, 1 - heightRatio),
+    widthRatio,
+    heightRatio,
+  };
+}
+
+/**
+ * Boxes read back from browser storage, never trusted as-is: a malformed one
+ * is dropped, one saved under earlier size limits is brought within today's.
+ * Dropping that one too would silently lose a box the user placed.
+ */
+export function restoreFields(raw: unknown): SignatureFieldProps[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item: SignatureFieldProps) => {
+    try {
+      const field = fitField(item);
+      SignatureField.create(field);
+      return [field];
+    } catch {
+      return [];
+    }
+  });
+}
 
 const DEFAULT_SLOTS = [
   { xRatio: 0.52, yRatio: 0.78 },

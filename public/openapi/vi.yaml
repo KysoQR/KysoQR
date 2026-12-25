@@ -258,7 +258,7 @@ paths:
                   value: { error: DOCUMENT_TOO_LARGE_FOR_CAS, message: File exceeds the 10MB limit CAS enforces }
                 invalid_signature_fields:
                   summary: signatureFields sai
-                  value: { error: INVALID_SIGNATURE_FIELDS, message: 'widthRatio must be between 0.16 and 0.6, got 0.9' }
+                  value: { error: INVALID_SIGNATURE_FIELDS, message: 'widthRatio must be between 0.25 and 0.4, got 0.9' }
                 invalid_signer_config:
                   summary: Thông tin người ký sai
                   value: { error: INVALID_SIGNER_CONFIG, message: identificationNumber must be 9 or 12 digits }
@@ -2127,7 +2127,10 @@ components:
 
     SignatureFieldInput:
       type: object
-      description: Một ô chữ ký. Toạ độ là tỉ lệ 0–1 so với trang, gốc ở góc trên bên trái (quy ước DOM). Server tự đổi sang quy ước của CAS.
+      description: |-
+        Một ô chữ ký. Toạ độ là tỉ lệ 0–1 so với trang, gốc ở góc trên bên trái (quy ước DOM). Server tự đổi sang quy ước của CAS.
+
+        Ô phải nằm trọn trong trang: `xRatio + widthRatio ≤ 1` và `yRatio + heightRatio ≤ 1`. Nên để ô rộng ít nhất gấp đôi cao (tính theo mm trên trang); server không kiểm tra điều này.
       required: [page, xRatio, yRatio, widthRatio, heightRatio]
       properties:
         page:
@@ -2142,13 +2145,13 @@ components:
           description: Mép **trên** của ô, tính từ mép **trên** trang. Số hữu hạn; bị kẹp về 0–1.
         widthRatio:
           type: number
-          minimum: 0.16
-          maximum: 0.6
+          minimum: 0.25
+          maximum: 0.4
           description: Chiều rộng ô.
         heightRatio:
           type: number
-          minimum: 0.055
-          maximum: 0.22
+          minimum: 0.07
+          maximum: 0.14
           description: Chiều cao ô.
 
     SignRequestResponse:

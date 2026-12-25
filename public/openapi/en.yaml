@@ -258,7 +258,7 @@ paths:
                   value: { error: DOCUMENT_TOO_LARGE_FOR_CAS, message: File exceeds the 10MB limit CAS enforces }
                 invalid_signature_fields:
                   summary: Bad signatureFields
-                  value: { error: INVALID_SIGNATURE_FIELDS, message: 'widthRatio must be between 0.16 and 0.6, got 0.9' }
+                  value: { error: INVALID_SIGNATURE_FIELDS, message: 'widthRatio must be between 0.25 and 0.4, got 0.9' }
                 invalid_signer_config:
                   summary: Bad signer details
                   value: { error: INVALID_SIGNER_CONFIG, message: identificationNumber must be 9 or 12 digits }
@@ -2135,7 +2135,10 @@ components:
 
     SignatureFieldInput:
       type: object
-      description: One signature box. Coordinates are 0–1 fractions of the page, origin at the top-left (DOM convention). The server converts to CAS's convention.
+      description: |-
+        One signature box. Coordinates are 0–1 fractions of the page, origin at the top-left (DOM convention). The server converts to CAS's convention.
+
+        The box must be inside the page: `xRatio + widthRatio ≤ 1` and `yRatio + heightRatio ≤ 1`. It should be at least twice as wide as it is high (in millimetres on the page); the server does not check that.
       required: [page, xRatio, yRatio, widthRatio, heightRatio]
       properties:
         page:
@@ -2150,13 +2153,13 @@ components:
           description: '**Top** edge, from the page''s **top** edge. Finite; clamped to 0–1.'
         widthRatio:
           type: number
-          minimum: 0.16
-          maximum: 0.6
+          minimum: 0.25
+          maximum: 0.4
           description: Box width.
         heightRatio:
           type: number
-          minimum: 0.055
-          maximum: 0.22
+          minimum: 0.07
+          maximum: 0.14
           description: Box height.
 
     SignRequestResponse:

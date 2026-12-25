@@ -487,6 +487,16 @@ describe('diffSignedRevisions — updates that only sign', () => {
     );
   });
 
+  it.each([
+    ['at the maximum of 0.6 x 0.22', '60 100 420 276', true],
+    ['wider than that', '60 100 430 276', false],
+    ['higher than that', '60 100 420 284', false],
+  ])('judges a later box %s by its own limit, not by what we place today', (_label, rect, ok) => {
+    const result = step({ 22: widgetBody(1, { rect }) });
+    expect(result.kind).toBe(ok ? 'signatures-only' : 'content-changed');
+    if (!ok) expect(result).toMatchObject({ reason: 'SIGNATURE_BOX_TOO_LARGE' });
+  });
+
   it('places boxes as they are seen on a rotated page', () => {
     const extra = '/Rotate 90';
     const result = step(

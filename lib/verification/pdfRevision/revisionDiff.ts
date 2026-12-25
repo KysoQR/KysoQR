@@ -1,8 +1,4 @@
-import {
-  MAX_HEIGHT_RATIO,
-  MAX_WIDTH_RATIO,
-  type SignatureFieldProps,
-} from '../../domain/SignatureField';
+import type { SignatureFieldProps } from '../../domain/SignatureField';
 import {
   changedKeys,
   forEachRef,
@@ -72,6 +68,12 @@ function structureError(check: () => void): PdfStructureError | null {
 }
 
 const MAX_PAGES = 20_000;
+/** Largest box a later signer may add, as a share of the page: a larger one can
+ * cover what was signed. Wider than what we place today
+ * (domain/SignatureField.ts) on purpose: files signed with boxes up to this
+ * size exist, and lowering it would report them as changed. */
+const MAX_LATER_BOX_WIDTH_RATIO = 0.6;
+const MAX_LATER_BOX_HEIGHT_RATIO = 0.22;
 /** Rounding slack: a box drawn at exactly the maximum size stays allowed. */
 const RATIO_TOLERANCE = 0.005;
 
@@ -759,8 +761,8 @@ class StepChecker {
     const box = toPageRatios(rect, this.model.pages.get(pageNum)!);
     if (!box || (flags & FLAG_HIDDEN) !== 0) return;
     if (
-      box.widthRatio > MAX_WIDTH_RATIO + RATIO_TOLERANCE ||
-      box.heightRatio > MAX_HEIGHT_RATIO + RATIO_TOLERANCE
+      box.widthRatio > MAX_LATER_BOX_WIDTH_RATIO + RATIO_TOLERANCE ||
+      box.heightRatio > MAX_LATER_BOX_HEIGHT_RATIO + RATIO_TOLERANCE
     ) {
       throw new ContentChanged('SIGNATURE_BOX_TOO_LARGE');
     }

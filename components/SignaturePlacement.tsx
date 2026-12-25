@@ -24,10 +24,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@iconify/react';
 import {
-  MAX_HEIGHT_RATIO,
-  MIN_HEIGHT_RATIO,
-  MIN_WIDTH_RATIO,
   clamp,
+  fitField,
   makeAvailableField,
   type SignatureFieldProps,
   type VisibleBand,
@@ -712,10 +710,13 @@ function SignaturePlacementInner(
       if (disabled || !metrics) return;
       // Lands in the part of the page the user is looking at (not a fixed
       // slot near the page bottom, which made the view jump down).
-      const placed = makeAvailableField(
-        visiblePage,
-        fieldsOnVisiblePage.map(({ field }) => field),
-        visibleBandOf(visiblePage)
+      const placed = fitField(
+        makeAvailableField(
+          visiblePage,
+          fieldsOnVisiblePage.map(({ field }) => field),
+          visibleBandOf(visiblePage)
+        ),
+        metrics.widthPx / metrics.heightPx
       );
       const next: SignatureFieldProps = extra ? { ...extra, ...placed } : placed;
       onFieldsChange((current) => [...current, next]);
@@ -810,20 +811,19 @@ function SignaturePlacementInner(
         if (!target) return;
         currentPage = target.pageNumber;
         const live = target.el.getBoundingClientRect();
-        updateField(index, {
-          ...field,
-          page: target.pageNumber,
-          xRatio: clamp(
-            (clientX - live.left - grab.x) / target.size.widthPx,
-            0,
-            Math.max(1 - field.widthRatio, 0)
-          ),
-          yRatio: clamp(
-            (clientY - live.top - grab.y) / target.size.heightPx,
-            0,
-            Math.max(1 - field.heightRatio, 0)
-          ),
-        });
+        // Pages can differ in size: the box is fitted to the one it is over.
+        updateField(
+          index,
+          fitField(
+            {
+              ...field,
+              page: target.pageNumber,
+              xRatio: (clientX - live.left - grab.x) / target.size.widthPx,
+              yRatio: (clientY - live.top - grab.y) / target.size.heightPx,
+            },
+            target.size.widthPx / target.size.heightPx
+          )
+        );
       };
 
       // Holding a box blocks touch scrolling (`touch-none`), so near the top
@@ -876,19 +876,20 @@ function SignaturePlacementInner(
           return;
         }
         const live = overlay.getBoundingClientRect();
-        updateField(index, {
-          ...field,
-          widthRatio: clamp(
-            (moveEvent.clientX - live.left) / metrics.widthPx - field.xRatio,
-            MIN_WIDTH_RATIO,
-            Math.max(1 - field.xRatio, MIN_WIDTH_RATIO)
-          ),
-          heightRatio: clamp(
-            (moveEvent.clientY - live.top) / metrics.heightPx - field.yRatio,
-            MIN_HEIGHT_RATIO,
-            Math.min(MAX_HEIGHT_RATIO, Math.max(1 - field.yRatio, MIN_HEIGHT_RATIO))
-          ),
-        });
+        // The top-left corner stays put: the box grows up to the page's edge.
+        const right = Math.min((moveEvent.clientX - live.left) / metrics.widthPx, 1);
+        const bottom = Math.min((moveEvent.clientY - live.top) / metrics.heightPx, 1);
+        updateField(
+          index,
+          fitField(
+            {
+              ...field,
+              widthRatio: right - field.xRatio,
+              heightRatio: bottom - field.yRatio,
+            },
+            metrics.widthPx / metrics.heightPx
+          )
+        );
       };
 
       const endGesture = (endEvent?: Event) => {
