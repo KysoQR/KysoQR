@@ -26,7 +26,7 @@ export const DRAFT_TTL_MS = 30 * 60 * 1000;
 export interface PaymentDraft {
   pdfCode: string;
   name: string;
-  /** Validated by the wizard (validStoredFields) on restore, never trusted as-is. */
+  /** Validated by the wizard (restoreFields) on restore, never trusted as-is. */
   signatureFields: unknown[];
   /** The 12-digit CCCD the credits are bought for. */
   cccd: string;

@@ -68,7 +68,7 @@ import { SignRequestErrorModal } from '@/components/SignRequestErrorModal';
 import { VerificationPopup } from '@/components/VerificationPopup';
 import { SigningRoundResult } from '@/components/SigningRoundResult';
 import { SignatureHistorySidebar } from '@/components/SignatureHistorySidebar';
-import { SignatureField, type SignatureFieldProps } from '@/lib/domain/SignatureField';
+import { restoreFields, type SignatureFieldProps } from '@/lib/domain/SignatureField';
 import { parseJsonSafely } from '@/lib/http';
 import {
   addRecentSignature,
@@ -193,20 +193,6 @@ function discardPaymentDraft() {
   const draft = getPaymentDraft();
   clearPaymentDraft();
   if (draft) void deleteSignedPdf(draft.pdfCode);
-}
-
-/** Boxes read back from browser storage: anything malformed is dropped
- * (same checks the server applies), never trusted as-is. */
-function validStoredFields(fields: unknown): SignatureFieldProps[] {
-  if (!Array.isArray(fields)) return [];
-  return fields.filter((field): field is SignatureFieldProps => {
-    try {
-      SignatureField.create(field as SignatureFieldProps);
-      return true;
-    } catch {
-      return false;
-    }
-  });
 }
 
 /** A round ended without a signature: it leaves the recent list (explicit
@@ -601,7 +587,7 @@ export function SigningWizard({
       const savedName = getSessionItem(LS_KEYS.documentName) || 'document.pdf';
       // ...and the boxes that were sent, from the round's recent-list entry.
       setSignatureFields(
-        validStoredFields(
+        restoreFields(
           getRecentSignatures().find((e) => e.code === pendingCode(savedId))?.signatureFields
         )
       );
@@ -630,7 +616,7 @@ export function SigningWizard({
         const restored = new File([blob], draft.name, { type: 'application/pdf' });
         draftFileRef.current = restored;
         setFile(restored);
-        setSignatureFields(validStoredFields(draft.signatureFields));
+        setSignatureFields(restoreFields(draft.signatureFields));
         setSignMethod('VNEID');
         setVneidRestore({ cccd: draft.cccd, paymentOpen: draft.paymentOpen });
       });
@@ -662,7 +648,7 @@ export function SigningWizard({
           );
         } else {
           setStatus(active.status ?? 'FAILED');
-          setSignatureFields(validStoredFields(active.signatureFields));
+          setSignatureFields(restoreFields(active.signatureFields));
           setStep('done');
         }
       });
